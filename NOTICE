@@ -1,5 +1,20 @@
 TECHO5 includes code derived from other open-source projects.
 
+Optional native audio (tools/weddle)
+  Copyright (c) 2026 EchoRefurb Contributors
+  The DSP, Echo Neural Engine library snapshots and native adapter are provided
+  under the terms of the MIT License in LICENSE, with the above copyright
+  notice. The board profiles follow TECHO5's channel layout. The imported
+  TECHO5 and EchoLocal code retains its existing notices. Model plans and
+  device firmware are not included in these snapshots.
+
+Crown kernel patch 0150 (tools/linux/mt8163/kernel/patches)
+  Modified 2026-12-28 by weddle; GPL-2.0-only, not the userspace MIT license.
+  Based on Linux 6.18.56 and TECHO5's Amazon gating and OV9734 patches 0052
+  and 0057. Requires a confirmed latch release before enabling the camera.
+  See tools/linux/mt8163/kernel/README.md and tools/linux/licenses/mesa/GPL-2.0-only
+  for the kernel licensing rules and GPL v2 text.
+
 echod
   Derived from EchoLocal, https://github.com/ygelfand/echolocal
   Copyright (c) 2026 Yuri Gelfand — MIT License

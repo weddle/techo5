@@ -1,3 +1,5 @@
+**Experimental `weddle` branch.** [Build the native audio and Crown 6.18 changes](tools/weddle/README.md). The upstream release links and installation instructions below do not install this branch.
+
 <p align="center">
   <img src="logo/TECHO5_logo.png" alt="TECHO5" width="220">
 </p>

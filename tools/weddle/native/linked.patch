@@ -1,0 +1,249 @@
+--- a/internal/hardware/mic/mic.go
++++ b/internal/hardware/mic/mic.go
+@@ -62,6 +62,9 @@
+ 	pcm   capture
+ 
+ 	mu sync.Mutex
++
++	// The first two are fixed at startup. skipping tracks the stock DSP gap.
++	exclusive, strict, skipping bool
+ 
+ 	// Resident External session: synchronized with final shared mono publish.
+ 	aspParent        context.Context
+@@ -168,17 +171,15 @@
+ 		stamped:     map[int]*stampedListener{},
+ 		aspSelected: config.ASPBuiltin,
+ 		aspActive:   config.ASPBuiltin,
+-		aspOpen: func(ctx context.Context, d asp.Descriptor) (aspProcess, error) {
+-			return asp.Start(ctx, d)
+-		},
+-		raw:       map[int]chan []byte{},
+-		mixer:     mixer,
+-		mixing:    mixing,
+-		leveler:   newLeveler(),
+-		finder:    NewBeamformer(),
+-		cancel:    newBoardCanceller(),
+-		canceling: config.Get().Microphone.Cancel,
+-		denoiser:  denoise.NewStream(Rate),
++		aspOpen:     openLinkedDSP,
++		raw:         map[int]chan []byte{},
++		mixer:       mixer,
++		mixing:      mixing,
++		leveler:     newLeveler(),
++		finder:      NewBeamformer(),
++		cancel:      newBoardCanceller(),
++		canceling:   config.Get().Microphone.Cancel,
++		denoiser:    denoise.NewStream(Rate),
+ 	}
+ 	s.finder.hold = 1
+ 	s.facing.Store(-1)
+@@ -186,7 +187,8 @@
+ 	if commandCenter {
+ 		s.command = newCommandMic()
+ 	}
+-	if config.Get().Microphone.ASP == config.ASPExternal && providerOps.installed() {
++	s.initExclusive()
++	if !s.exclusive && config.Get().Microphone.ASP == config.ASPExternal && providerOps.installed() {
+ 		// Before the first open: a DSP may not get the microphones once echod has read them.
+ 		s.aspSelected = config.ASPExternal
+ 		s.askProviderLocked(true)
+@@ -576,6 +578,12 @@
+ 	//
+ 	// The recent history is kept whether or not anyone is listening: a wake word is only recognized
+ 	// once it has been said, so by the time a turn starts, the words after it are already past.
++	if s.exclusive {
++		if frame := s.exclusiveFrameLocked(raw, cut, external); frame != nil {
++			s.publishLocked(raw, nil, cut, frame, nil)
++			return
++		}
++	}
+ 	mics := Decode(raw)
+ 	frame := mixFrame(s.mixer, raw, mics)
+ 
+@@ -657,6 +665,13 @@
+ 	// synchronized selection governs all history, wake, STT and mono listeners.
+ 	stock := frame
+ 	frame = s.aspFrameLocked(external, frame)
++	if s.exclusive && (cut || silentMics(raw)) {
++		clear(frame)
++	}
++	s.publishLocked(raw, mics, cut, frame, stock)
++}
++
++func (s *Source) publishLocked(raw []byte, mics [][]int16, cut bool, frame, stock []int16) {
+ 	pos := s.remember(frame)
+ 	spectrum.Mic.Push(frame)
+ 
+--- a/internal/hardware/mic/asp_control.go
++++ b/internal/hardware/mic/asp_control.go
+@@ -25,7 +25,6 @@
+ const defaultASPHealthyReset = 10 * time.Minute
+ 
+-// Only the PCM-only ASP session is used in production. Tests substitute
+-// this narrow interface without ever invoking a privileged device launcher.
++// The linked processor exchanges a block synchronously with the capture loop.
+ type aspProcess interface {
+ 	Exchange(context.Context, [][]byte) ([]byte, error)
+ 	Cancel()
+@@ -59,13 +58,16 @@
+ type aspResponse struct {
+ 	attempt *aspAttempt
+-	pcm     []byte // independently owned by Session.Exchange
++	pcm     []byte // borrowed until the next capture read
+ }
+ 
+ // BindASP is for the resident echod lifetime, never a capture Run/Close lifetime.
+ func (s *Source) BindASP(ctx context.Context) {
+ 	s.mu.Lock()
+ 	s.aspParent = ctx
+ 	s.mu.Unlock()
++	if s.exclusive {
++		go s.voiceHealth(ctx)
++	}
+ }
+ 
+ func (s *Source) SelectedASP() config.ASPMode {
+@@ -147,7 +149,7 @@
+ 	s.aspSelected = v
+ 	s.aspRetries = 0
+ 	s.aspRetryAfter = time.Time{}
+-	provider := providerOps.installed() // used instead of the PCM helper
++	provider := !s.exclusive && providerOps.installed()
+ 	s.askProviderLocked(provider && v == config.ASPExternal)
+ 	s.aspLaunchWanted = !provider && v == config.ASPExternal
+ 	s.activeASPLocked(config.ASPBuiltin)
+@@ -184,10 +186,15 @@
+ 	}
+ 	s.aspCurrent = nil
+ 	now := s.aspClock()
+-	if retryable {
++	if retryable || s.strict {
+ 		if !a.healthySince.IsZero() && now.Sub(a.healthySince) >= defaultASPHealthyReset {
+ 			s.aspRetries = 0
+ 		}
++		if s.strict {
++			s.retryStrictLocked(err, now)
++			s.endASPLocked(a)
++			return
++		}
+ 		if s.aspRetries < len(defaultASPBackoffs) {
+ 			delay := defaultASPBackoffs[s.aspRetries]
+ 			s.aspRetries++
+@@ -296,7 +303,7 @@
+ 	return &aspResponse{attempt: a, pcm: pcm}
+ }
+ 
+-// aspFrameLocked is called AFTER stock DSP/sensors and under the SAME lock as
++// aspFrameLocked is called under the same lock as
+ // mode changes and history/spectrum/listener publication. No blocking IPC or
+ // reaper wait holds this lock; stale results can never pass final publication.
+ func (s *Source) aspFrameLocked(r *aspResponse, stock []int16) []int16 {
+@@ -351,8 +358,12 @@
+ 			s.aspCurrent = nil
+ 			s.endASPLocked(a)
+ 		}
+-		s.activeASPLocked(config.ASPBuiltin)
+-		slog.Warn("external ASP fallback", "reason", err)
++		if s.strict {
++			s.retryStrictLocked(err, s.aspClock())
++		} else {
++			s.activeASPLocked(config.ASPBuiltin)
++			slog.Warn("external ASP fallback", "reason", err)
++		}
+ 	}
+ 	s.mu.Unlock()
+ }
+--- a/internal/hardware/mic/cancel.go
++++ b/internal/hardware/mic/cancel.go
+@@ -490,15 +490,19 @@
+ 	if old.Taps() == taps {
+ 		return
+ 	}
++	slog.Info("echo cancellation filter length", "from", old.Taps(), "to", taps)
++	c.resetFilter(taps)
++}
++
++func (c *canceller) resetFilter(taps int) {
+ 	f, err := newFilter(taps)
+ 	if err != nil {
+ 		slog.Error("echo cancellation: keeping the filter as it is", "taps", taps, "err", err)
+ 		return
+ 	}
+ 	f.SetAdapting(c.adapting.Load())
+ 	c.filter.Store(&filterSlot{f})
+ 	f.SetAdapting(c.adapting.Load()) // a SetAdapting between the two lines above reached the old filter
+-	slog.Info("echo cancellation filter length", "from", old.Taps(), "to", taps)
+ }
+ 
+ // resetStats clears per-run ERLE, convergence, sliding window, leakage, tail-envelope, and
+@@ -573,10 +577,8 @@
+ 	return out, f.ERLE(), nil
+ }
+ 
+-// apply returns mic, one fixed path (see cancelInput), with the echo removed, or nil when there is
+-// nothing playing and the caller should use the mix it already has.
+-func (c *canceller) apply(raw []byte, mic []int16) []int16 {
+-	n := len(mic)
++// Reference activity also drives wake sensitivity while stock AEC is idle.
++func (c *canceller) referenceActive(raw []byte, n int) bool {
+ 	if cap(c.ref) < n {
+ 		c.ref = make([]int16, n)
+ 	}
+@@ -590,6 +592,14 @@
+ 		// Still inside the tail of what just played.
+ 		c.hold -= n
+ 	default:
++		return false
++	}
++	return true
++}
++
++// apply returns a fixed path with echo removed, or nil while idle.
++func (c *canceller) apply(raw []byte, mic []int16) []int16 {
++	if !c.referenceActive(raw, len(mic)) {
+ 		// Nothing to cancel. The filter keeps what it learned: the room has not changed just because
+ 		// the reply ended, so the next one starts converged rather than from nothing. Track the idle
+ 		// local room noise floor on the same fixed microphone path.
+--- a/internal/feature/microphone/microphone.go
++++ b/internal/feature/microphone/microphone.go
+@@ -260,7 +260,7 @@
+ // it when it opens the device, which is the only moment it can be set.
+ func (m *Microphone) Restore(c config.Config) {
+ 	source := mic.Get()
+-	m.aspSelected.Set(source.SetASP(c.Microphone.ASP).Label())
++	m.aspSelected.Set(source.RestoreASP(c.Microphone.ASP).Label())
+ 	component.Restore(m.mixing, c.Microphone.Mixing, source.SetMixing)
+ 
+ 	m.leveling.Set(c.Microphone.Leveling)
+--- a/internal/feature/detect/backends.go
++++ b/internal/feature/detect/backends.go
+@@ -56,6 +56,9 @@
+ 
+ // newBackend builds the engine for one of them.
+ func newBackend(k wake.Kind) (backend, error) {
++	if k == wake.KindNative {
++		return &eneBackend{}, nil
++	}
+ 	if k == wake.KindVendor {
+ 		return newVendorBackend(), nil
+ 	}
+--- a/internal/feature/detect/engine.go
++++ b/internal/feature/detect/engine.go
+@@ -716,7 +716,16 @@
+ // judge turns one slot's score into a detection, a near miss, or nothing. Held with mu.
+ func (e *Engine) judge(n int, s *slot, score float64, now time.Time, source *mic.Source) {
+ 	cutoff := config.DefaultThreshold
+-	if e.Threshold != nil {
++	if s.model.Kind == wake.KindNative {
++		// These posteriors are not on the stock sensitivity slider's scale.
++		cutoff = 0.06
++		if wake.NativeCrown {
++			cutoff = 0.925
++			if source != nil && source.Canceling() {
++				cutoff = 0.915
++			}
++		}
++	} else if e.Threshold != nil {
+ 		cutoff = e.Threshold(n)
+ 	}
+ 	// Every score, the held back ones too, for somebody watching on the setup page, and for whoever is

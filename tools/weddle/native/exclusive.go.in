@@ -1,0 +1,211 @@
+package mic
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/audio"
+)
+
+const voiceDir = "/run/techo5/voice/"
+
+func voiceBoard(env, file string) string {
+	if board := os.Getenv(env); board != "" {
+		return board
+	}
+	b, _ := os.ReadFile(voiceDir + file)
+	return string(b)
+}
+
+func (s *Source) initExclusive() {
+	board := linkedBoard()
+	s.exclusive = board != "" && voiceBoard("TECHO5_EXCLUSIVE_ASP", "board") == board
+	s.strict = s.exclusive && strings.TrimSpace(voiceBoard("TECHO5_EXCLUSIVE_ASP_STRICT", "strict")) == board
+	if s.strict && board == "crown" {
+		s.SetASP(config.ASPExternal)
+	}
+}
+
+// RestoreASP honors a volatile Crown opt-in without changing saved settings.
+// Explicit later commands still use SetASP. Biscuit follows the saved choice.
+func (s *Source) RestoreASP(saved config.ASPMode) config.ASPMode {
+	if s.strict && layout.Board == "crown" {
+		saved = config.ASPExternal
+	}
+	return s.SetASP(saved)
+}
+
+// Strict retries indefinitely at the last backoff instead of switching to
+// Built-in. The native tap will try again on a fresh block after the delay.
+func (s *Source) retryStrictLocked(err error, now time.Time) {
+	delay := defaultASPBackoffs[min(s.aspRetries, len(defaultASPBackoffs)-1)]
+	s.aspRetries++
+	s.aspRetryAfter = now.Add(delay)
+	s.aspLaunchWanted = true
+	s.activeASPLocked(config.ASPBuiltin)
+	slog.Warn("external ASP strict silence; relaunch scheduled", "reason", err, "retry", s.aspRetries, "after", delay)
+}
+
+func (s *Source) voiceHealthMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case s.aspSelected != config.ASPExternal:
+		return "builtin"
+	case s.strict && s.aspActive != config.ASPExternal:
+		return "strict-silence"
+	case s.strict:
+		return "strict-exclusive"
+	case s.aspActive != config.ASPExternal:
+		return "fallback"
+	case s.skipping:
+		return "exclusive"
+	default:
+		return "parallel"
+	}
+}
+
+func (s *Source) voiceHealth(ctx context.Context) {
+	path := os.Getenv("TECHO5_VOICE_HEALTH")
+	if path == "" {
+		if _, err := os.Stat(voiceDir); err != nil {
+			return
+		}
+		path = voiceDir + "health"
+	}
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		line := fmt.Sprintf("%d %d %s", os.Getpid(), s.TotalSamples(), s.voiceHealthMode())
+		if err := os.WriteFile(path, []byte(line), 0600); err != nil {
+			slog.Warn("writing voice health", "err", err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Outside strict mode, keep the stock chain running for calls, stateful
+// mixers, WebRTC and a separate command microphone.
+func (s *Source) canSkipLocked() bool {
+	switch s.mixer.(type) {
+	case Average, Center:
+	default:
+		return false
+	}
+	if s.command != nil || (s.cancel != nil && s.cancel.ext != nil) {
+		return false
+	}
+	for _, l := range s.listeners {
+		if l.name == "call" {
+			return false
+		}
+	}
+	return true
+}
+
+// Hardware may mute all microphone bits while leaving both references live.
+func silentMics(raw []byte) bool {
+	for len(raw) >= Channels*3 {
+		for _, v := range raw[:Mics*3] {
+			if v != 0 {
+				return false
+			}
+		}
+		raw = raw[Channels*3:]
+	}
+	return true
+}
+
+// Called under the same lock as publication, so a stale response cannot pass
+// through a re-selection. nil requests the usual stock/parallel processing.
+func (s *Source) exclusiveFrameLocked(raw []byte, cut bool, external *aspResponse) []int16 {
+	var frame []int16
+	if s.aspSelected == config.ASPExternal {
+		if external != nil && len(raw) == FrameSamples*Channels*3 && (s.strict || s.canSkipLocked()) {
+			frame = s.aspFrameLocked(external, nil)
+		}
+		if frame == nil && s.strict {
+			// Never publish stock or raw audio during warm-up, failure or backoff.
+			s.activeASPLocked(config.ASPBuiltin)
+			clear(raw)
+			frame = make([]int16, FrameSamples)
+		}
+	}
+	if frame == nil {
+		if s.skipping && s.cancel != nil {
+			// Discard delayed samples from before the gap on returning to stock.
+			s.cancel.active.Store(false)
+			s.cancel.resetFilter(tapsWanted())
+		}
+		s.skipping = false
+		return nil
+	}
+	if !s.skipping {
+		if s.cancel != nil {
+			s.cancel.resetStats()
+		}
+		if s.wasDenoising {
+			s.denoiser.Forget()
+			s.wasDenoising = false
+		}
+		s.leveler.forget()
+		s.wasLeveling, s.leveler.echoing = false, false
+		s.skipping = true
+	}
+	if s.aspActive != config.ASPExternal {
+		if s.cancel != nil {
+			s.cancel.active.Store(false)
+		}
+		return frame
+	}
+	s.observeExclusive(raw)
+	if cut || silentMics(raw) {
+		clear(frame)
+		if s.strict {
+			clear(raw)
+		}
+	}
+	return frame
+}
+
+// Meter the unfiltered fixed mix, not the gain-adjusted output. Track the
+// playback reference for wake sensitivity without claiming stock AEC stats.
+func (s *Source) observeExclusive(raw []byte) {
+	var frame [FrameSamples]int16
+	first, count := 0, Mics
+	if _, center := s.mixer.(Center); center {
+		first, count = CenterMic, 1
+	}
+	for i := range frame {
+		sum := 0
+		for ch := first; ch < first+count; ch++ {
+			at := (i*Channels + ch) * 3
+			sum += int(audio.DecodeS24LE3(raw[at:at+3]) >> 8)
+		}
+		frame[i] = int16(sum / count)
+	}
+	if c := s.cancel; s.canceling && c != nil {
+		active := c.referenceActive(raw, len(frame))
+		c.active.Store(active)
+		if !active {
+			c.updateFloor(meanSquare(frame[:]))
+		}
+	}
+	s.noise.add(raw, frame[:])
+	s.standout.add(frame[:], s.leveler.leastNow())
+	if arrayGeometry != nil || s.wantFacing.Load() {
+		s.findFacing(raw, Decode(raw))
+	}
+	s.leveler.observe(frame[:])
+}

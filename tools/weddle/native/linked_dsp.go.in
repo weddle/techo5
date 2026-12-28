@@ -1,0 +1,98 @@
+package mic
+
+/*
+#include "dsp.h"
+*/
+import "C"
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"github.com/HuskerMinion/techo5/echod/internal/asp"
+	"github.com/HuskerMinion/techo5/echod/internal/layout"
+)
+
+// Capture alone runs ExchangeState. Publication consumes the borrowed output
+// before the next read. Cancel may race it, but never frees the Go-owned state.
+type linkedDSP struct {
+	state    *C.Dsp
+	previous time.Time
+	stopped  atomic.Bool
+	output   [asp.OutputBytes]byte
+}
+
+func linkedBoard() string {
+	if layout.BoardDoubt != "" || Mics != int(C.selected.mics) || Refs != C.REFS || Channels != Mics+Refs {
+		return ""
+	}
+	if (layout.Board == "biscuit" && C.selected.board == C.BISCUIT && Mics == 7) ||
+		(layout.Board == "crown" && C.selected.board == C.CROWN && Mics == 4) {
+		return layout.Board
+	}
+	return ""
+}
+
+func openLinkedDSP(ctx context.Context, d asp.Descriptor) (aspProcess, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	board := linkedBoard()
+	if board == "" {
+		return nil, errors.New("linked DSP requires the matching confirmed board and array")
+	}
+	// Check the complete layout, including channel order and sample offsets,
+	// before giving C a pointer to a borrowed capture buffer.
+	var block [C.MAX_INPUT]byte
+	want := nativeInterleaved(block[:C.SAMPLES*Channels*3], C.RATE, asp.FormatS24_3, 24, 0, Mics, C.REFS).Geometry
+	if !slices.Equal(want.Buffers, d.Buffers) || !slices.Equal(want.Channels, d.Channels) || asp.OutputBytes != C.OUTPUT {
+		return nil, errors.New("linked DSP requires 320 packed S24_3LE frames with two trailing references")
+	}
+	s := &linkedDSP{state: new(C.Dsp)}
+	if !C.dsp_init(s.state, &C.selected) {
+		return nil, errors.New("invalid linked DSP profile")
+	}
+	label := "Biscuit"
+	if board == "crown" {
+		label = "Crown"
+	}
+	slog.Info(label+" DSP linked in-process", "beam", "Rust fractional delay", "aec", "Rust block NLMS", "mics", Mics)
+	return s, nil
+}
+
+func (s *linkedDSP) Cancel() { s.stopped.Store(true) }
+
+func (s *linkedDSP) Close() error {
+	s.Cancel()
+	return nil
+}
+
+func (s *linkedDSP) Exchange(ctx context.Context, b [][]byte) ([]byte, error) {
+	return s.ExchangeState(ctx, 0, b)
+}
+
+func (s *linkedDSP) ExchangeState(ctx context.Context, flags uint16, b [][]byte) ([]byte, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if s.stopped.Load() {
+		return nil, context.Canceled
+	}
+	if len(b) != 1 || len(b[0]) != C.SAMPLES*(int(C.selected.mics)+C.REFS)*3 {
+		return nil, errors.New("invalid linked DSP block size")
+	}
+	now := time.Now()
+	if !s.previous.IsZero() && now.Sub(s.previous) > 200*time.Millisecond {
+		C.dsp_reset(s.state)
+	}
+	s.previous = now
+	if !C.dsp_process(s.state, (*C.uint8_t)(unsafe.Pointer(&b[0][0])), C.uint(flags), (*C.uint8_t)(unsafe.Pointer(&s.output[0]))) {
+		return nil, errors.New("linked DSP rejected frame")
+	}
+	return s.output[:], nil
+}

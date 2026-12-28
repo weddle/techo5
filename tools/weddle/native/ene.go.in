@@ -1,0 +1,90 @@
+package detect
+
+/*
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdbool.h>
+extern void *ene_open(const char *directory, bool crown);
+extern float ene_feed(void *handle, const int16_t *samples, int32_t *lag);
+extern void ene_close(void *handle);
+typedef struct { float score; int32_t lag; } prediction;
+static prediction score_block(void *handle, const int16_t *samples) {
+    prediction p;
+    p.score = ene_feed(handle, samples, &p.lag);
+    return p;
+}
+*/
+import "C"
+
+import (
+	"errors"
+	"time"
+	"unsafe"
+
+	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
+)
+
+// The engine serializes load, feed and close, including physical mute teardown.
+type eneBackend struct {
+	handle unsafe.Pointer
+	scores map[string]float64
+	end    time.Time
+	fault  bool
+}
+
+func (b *eneBackend) load(m wake.Model) error {
+	if m.ID != wake.NativeID || m.Kind != wake.KindNative {
+		return errors.New("ENE: invalid word")
+	}
+	if b.handle != nil {
+		return nil
+	}
+	path := C.CString("/data/techo5-linux/odyssey")
+	defer C.free(unsafe.Pointer(path))
+	b.handle = C.ene_open(path, C.bool(wake.NativeCrown))
+	if b.handle == nil {
+		return errors.New("ENE: missing or invalid Computer plans")
+	}
+	b.scores = make(map[string]float64, 1)
+	b.fault = false
+	return nil
+}
+
+func (b *eneBackend) feed(frame []int16) (map[string]float64, bool) {
+	if len(frame) != 320 || b.handle == nil {
+		b.fault = true
+		return nil, false
+	}
+	at := time.Now()
+	p := C.score_block(b.handle, (*C.int16_t)(unsafe.Pointer(&frame[0])))
+	if p.score < 0 {
+		// -1 means the streaming model needs more audio, -2 is terminal.
+		b.fault = p.score != -1
+		return nil, false
+	}
+	b.end = time.Time{}
+	if p.lag >= 0 {
+		b.end = at.Add(-time.Duration(p.lag) * time.Second / 16000)
+	}
+	b.scores[wake.NativeID] = float64(p.score)
+	return b.scores, true
+}
+
+func (b *eneBackend) endedAt(string) time.Time { return b.end }
+func (b *eneBackend) unload(string)            { b.close() }
+
+func (b *eneBackend) close() {
+	if b.handle != nil {
+		C.ene_close(b.handle)
+		b.handle = nil
+	}
+}
+
+func (b *eneBackend) failed() []string {
+	if !b.fault {
+		return nil
+	}
+	b.fault = false
+	b.close()
+	return []string{wake.NativeID}
+}

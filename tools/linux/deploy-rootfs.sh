@@ -219,7 +219,20 @@ commit=$(git -C "$ROOT" rev-parse --short HEAD)
 # the Skylight's, made in one run) carry the same daemon, byte for byte.
 date=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 mkdir -p "$ROOT/bin" # git-ignored, and missing in a clean checkout of a release tag
-if [ -n "${PREBUILT_DAEMON:-}" ]; then
+if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then
+	# Local builds only. Do not mix this path with CI's attested daemon.
+	[ "$dboard" = crown618 ] && [ -n "$KEEP" ] && [ -z "${PREBUILT_DAEMON:-}" ] &&
+		[ -z "$INSTALL" ] && [ -z "$BUILD_TAGS" ] ||
+		{ echo "WEDDLE_NATIVE requires a local Crown 6.18 --out build without PREBUILT_DAEMON" >&2; exit 1; }
+	(
+		unset GOOS GOARCH GOARM CGO_ENABLED
+		work=$(mktemp -d)
+		trap 'rm -rf "$work"' EXIT
+		WEDDLE_VERSION="$VERSION" WEDDLE_REVISION="$commit" \
+			sh "$ROOT/tools/weddle/build.sh" crown "$work/native"
+		install -m 0755 "$work/native/echod" "$ROOT/bin/echod-arm"
+	)
+elif [ -n "${PREBUILT_DAEMON:-}" ]; then
 	# Only what CI built from this release's own tag (spot-vX.Y.Z for BUILD_TAGS=spot): anything else
 	# carries another version, and Home Assistant would offer the update forever after it installed.
 	tag=${BUILD_TAGS:+$BUILD_TAGS-}$VERSION
@@ -390,6 +403,16 @@ cp "$ROOT/tools/linux/slotctl" "$ROOT/tools/linux/bootctl" "$ROOT/tools/linux/te
 [ -n "${EXTRA_PACKAGES:-}" ] && printf '%s\n' $EXTRA_PACKAGES >> "$STAGE/tools/packages-rootfs.txt"
 cp -r "$ROOT/tools/linux/rootfs/." "$STAGE/overlay/"
 [ -n "$DEVICE_OVERLAY" ] && cp -r "$DEVICE_OVERLAY/." "$STAGE/overlay/"
+if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then
+	runner=$STAGE/overlay/usr/local/sbin/techo5-run
+	grep -q '^mkdir -p /run/techo5 && : > /run/techo5/run-started$' "$runner" || { echo "unexpected Crown launcher" >&2; exit 1; }
+	sed '/^mkdir -p \/run\/techo5 && : > \/run\/techo5\/run-started$/i\
+mkdir -p /run/techo5/voice || exit 1\
+export TECHO5_EXCLUSIVE_ASP=crown TECHO5_EXCLUSIVE_ASP_STRICT=crown
+' "$runner" > "$runner.native"
+	cat "$runner.native" > "$runner"
+	rm "$runner.native"
+fi
 mkdir -p "$STAGE/overlay/usr/share/licenses/tailscale" && cp "$TS.LICENSE" "$STAGE/overlay/usr/share/licenses/tailscale/LICENSE"
 # The licenses of the other programs built from others' sources above (tools/linux/licenses: Shairport Sync,
 # nqptp, librespot, FFmpeg, Mesa, libjpeg-turbo), beside Tailscale's; librespot's, Mesa's and libjpeg-turbo's
