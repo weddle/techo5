@@ -1015,6 +1015,86 @@ class WifiCfgMac(unittest.TestCase):
                 self.assertIn('MacAddr 00:0c:e7:66:32:e1\n', out, why)
 
 
+class WifiProbe(unittest.TestCase):
+    """Load the driver through t5_wifi_up. Each probe makes a link with the next address, or no
+    link at all. Use the real reset loop with a stand-in for the SDIO host and its module list."""
+
+    def probe(self, probes, board='crown618', module='mt76x8_wlan.ko', boot=True, refuse=False):
+        rc, out = sh(r"""
+            rm -rf /t/probe; mkdir -p /t/probe; cd /t/probe
+            T5_BOARD=%s; WIFI_MODULE=$PWD/%s; LOGDIR=$PWD; T5_SYS_NET=$PWD/net
+            WIFI_SDIO_HOST=$PWD/driver/card
+            mkdir -p net/wlan0 driver/card sdio run/techo5
+            touch "$WIFI_MODULE" driver/bind sdio/card wpa_supplicant.conf
+            sed 's,/run/,/t/probe/run/,g; s,/proc/modules,/t/probe/modules,g;
+                 s,/sys/bus/sdio/devices,/t/probe/sdio,g; s,/data/techo5-linux,/t/probe,g' \
+                 /src/techo5-lib.sh > lib.sh
+            . ./lib.sh
+            log() { :; }; dmesg() { :; }; t5_ipv6_private() { :; }; t5_wifi_mac() { :; }
+            pidof() { [ "$1" = udhcpc ]; }
+            wpa_supplicant() { : > started; }
+            echo '%s' | tr ' ' '\n' > probes
+            loads=0; downs=0; waited=0; link=no; addr=net/wlan0/address
+            insmod() {
+                loads=$((loads+1)); [ $loads -le 5 ] || exit 9
+                [ ! -s modules ] || return 1
+                echo 'mt76x8_wlan 0 0' > modules
+                link=yes; rm -f "$addr"
+                state=$(sed -n "${loads}p" probes)
+                case "$state" in
+                    absent) link=no ;;
+                    missing) ;;
+                    good) echo 02:00:00:00:00:01 > "$addr" ;;
+                    zero|late) echo 00:00:00:00:00:00 > "$addr" ;;
+                    *) echo "$state" > "$addr" ;;
+                esac
+            }
+            ip() {
+                case "$*" in
+                    'link show wlan0') [ "$link" = yes ] ;;
+                    'link set wlan0 down') downs=$((downs+1)) ;;
+                    'link set lo up'|'link set wlan0 up') return 0 ;;
+                    *) exit 8 ;;
+                esac
+            }
+            rmmod() {
+                [ "$1" = mt76x8_wlan ] && [ %d = 0 ] || return 1
+                link=no; : > modules
+            }
+            sleep() {
+                waited=$((waited+$1))
+                if [ "$state" = late ]; then echo 02:00:00:00:00:01 > "$addr"; fi
+            }
+            if [ %d = 1 ]; then
+                eval "$(sed -n '/^WIFI_WAIT=/,/^unset WIFI_WAIT/p' /src/boot.sh)"
+            else
+                t5_wifi_up "$WIFI_MODULE" "$LOGDIR/wpa_supplicant.conf"
+            fi
+            echo "$loads $downs $(cat run/techo5/wifi-resets 2>/dev/null || echo 0) $waited"
+            [ ! -e started ] || echo started
+        """ % (board, module, probes, refuse, boot))
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_ready_now_or_a_second_later(self):
+        self.assertEqual(self.probe('good'), '1 0 0 0\nstarted\n')
+        self.assertEqual(self.probe('late'), '1 0 0 1\nstarted\n')
+
+    def test_only_wlan_reloads_for_an_unusable_address(self):
+        for bad in ('zero', 'missing', 'invalid', '02:00:00:00:00:0:', '01:00:00:00:00:01'):
+            self.assertEqual(self.probe(bad + ' good'), '2 1 0 3\nstarted\n', bad)
+
+    def test_chip_resets_are_bounded_and_recheck_the_address(self):
+        self.assertEqual(self.probe('zero zero good'), '3 1 1 6\nstarted\n')
+        self.assertEqual(self.probe('zero zero zero zero'), '4 1 2 10\n')
+        self.assertEqual(self.probe('zero', refuse=True), '3 1 2 5\n')
+        self.assertEqual(self.probe('absent good'), '2 0 1 12\nstarted\n')
+
+    def test_no_extra_reload_for_the_keeper_hotspot_or_other_drivers(self):
+        for options in (dict(boot=False), dict(board='checkers618'), dict(module='bcmdhd.ko')):
+            self.assertEqual(self.probe('zero', **options), '1 0 0 0\nstarted\n', options)
+
+
 # ------------------------------------------------------------------------------------------ the command line
 
 class NetworkKeeper(unittest.TestCase):
@@ -1599,7 +1679,7 @@ class WifiGuard(unittest.TestCase):
     def test_the_boots_own_join_is_covered(self):
         with open(os.path.join(LINUX, 'rootfs', 'etc', 'techo5', 'boot.sh')) as f:
             s = f.read()
-        join = s.index('\nt5_wifi_up $WIFI_MODULE $LOGDIR/wpa_supplicant.conf\n')
+        join = s.index('\nt5_wifi_up ')
         for before in ('\n# --- Wi-Fi guard', '\necho "$(cut -d. -f1 /proc/uptime) boot" > /run/techo5/keeper-beat\n'):
             self.assertLess(s.index(before), join + 1, before)
         self.assertLess(join, s.index('\nrm -f /run/techo5/keeper-beat\n'))

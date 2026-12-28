@@ -497,7 +497,7 @@ t5_wifi_p2p_off "$WIFI_MODULE"
 # The Wi-Fi guard's deadline holds for this join as well.
 echo "$(cut -d. -f1 /proc/uptime) boot" > /run/techo5/keeper-beat
 WIFI_WAIT=20 WIFI_LEASE_WAIT=10 T5_V6_EARLY=1
-t5_wifi_up $WIFI_MODULE $LOGDIR/wpa_supplicant.conf
+t5_wifi_up $WIFI_MODULE $LOGDIR/wpa_supplicant.conf boot
 unset WIFI_WAIT WIFI_LEASE_WAIT T5_V6_EARLY
 # No beat until the keeper starts: what comes between is not Wi-Fi's.
 rm -f /run/techo5/keeper-beat
