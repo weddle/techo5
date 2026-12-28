@@ -165,6 +165,11 @@ Device trees in `dts/`:
 
 ## License
 
+Patch `0150` (modified by weddle, 2026-12-28) tightens the Crown OV9734
+privacy check using TECHO5's patches `0052` and `0057`, not firmware code.
+It follows the Linux driver license (GPL-2.0-only; [license text](../../licenses/mesa/GPL-2.0-only)).
+The MediaTek and Amazon GPL driver provenance for the latch is listed above.
+
 - Kernel patches (`patches/*.patch`): GPL-2.0-only (matching the upstream Linux files they modify; DT binding headers keep their upstream dual SPDX headers).
 - Device trees (`dts/*.dts`, `dts/*.dtsi`): `GPL-2.0-only OR MIT` (or `GPL-2.0` for `mt6323.dtsi`).
 - Build, packing, hardening-check, source-rebuild, trial-init, and verification scripts (`build.sh`, `rebuild-from-source.sh`, `bench/init`, `pack.py`, `check-hardening.py`, `check-boot.py`, `check-source.py`, `test_recipe.py`): MIT.
