@@ -39,6 +39,8 @@ fi
 n=0
 grep -q '^network={' /data/techo5-linux/wpa_supplicant.conf 2>/dev/null || n=90
 [ -e /run/techo5/run-started ] && n=90
+# On crown618 boot.sh has already given Wi-Fi its turn. The keeper handles a late join.
+[ -e /run/techo5/wifi-waited ] && n=90
 while [ $n -lt 90 ] && ! ip -4 addr show wlan0 2>/dev/null | grep -q inet; do
 	sleep 1; n=$((n+1))
 done

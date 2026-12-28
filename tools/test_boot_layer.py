@@ -1411,6 +1411,70 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(sh('sh -n /src/init.check'), (0, ''), f)
 
 
+class LauncherNetworkWait(unittest.TestCase):
+    """Run boot.sh's initial join and techo5-run up to the end of its wait, with a clock that
+    jumps at each sleep. A network-required trial still needs a route, not just a running daemon."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(LINUX, 'rootfs', 'usr', 'local', 'sbin', 'techo5-run'), 'rb') as f:
+            put('/src/techo5-run', f.read().replace(b'\r\n', b'\n'))
+
+    def launch(self, board='crown618', boot=True, saved=True, restart=False, lease=999, ipv6=False):
+        rc, out = sh(r"""
+            rm -rf /t/start; mkdir -p /t/start; cd /t/start
+            sed 's,/run/techo5/,/t/start/,g; s,/data/techo5-linux/,/t/start/,g;
+                 s,/etc/techo5/,/t/start/,g' /src/boot.sh > boot.sh
+            sed '/^mkdir -p \/data\/misc/,$d; s,/run/techo5/,/t/start/,g;
+                 s,/data/techo5-linux/,/t/start/,g; s,/etc/techo5/,/t/start/,g' /src/techo5-run > run.sh
+            T5_BOARD=%s; echo "T5_BOARD=$T5_BOARD" > device.conf
+            [ %d = 1 ] && echo 'network={' > wpa_supplicant.conf
+            [ %d = 1 ] && touch run-started
+            . /src/techo5-lib.sh
+            now=0; lease=%d
+            sleep() { now=$((now+$1)); }
+            ip() {
+                [ "$now" -ge "$lease" ] || return 1
+                case "$*" in
+                    '-4 addr show wlan0') echo 'inet 192.0.2.1/24' ;;
+                    'route show default') echo 'default dev wlan0' ;;
+                esac
+            }
+            t5_ipv6_up() { [ %d = 1 ]; }
+            t5_wifi_up() {
+                [ -s wpa_supplicant.conf ] || return 1
+                t5_lease_wait "$((WIFI_LEASE_WAIT + 30))"
+            }
+            if [ %d = 1 ]; then
+                eval "$(sed -n '/^WIFI_WAIT=/,/^# The sign-in hotspot/p' boot.sh)"
+            fi
+            before=$now
+            . ./run.sh
+            echo "boot=$before launcher=$((now-before))"
+            TRIAL_NEEDS_NETWORK=1
+            eval "$(sed -n '/^trial_network() {/,/^}/p' boot.sh)"
+            trial_network && echo online || echo offline
+        """ % (board, saved, restart, lease, ipv6, boot))
+        self.assertEqual(rc, 0, out)
+        return out
+
+    def test_crown_starts_after_the_first_wait_even_without_a_lease(self):
+        self.assertEqual(self.launch(), 'boot=40 launcher=1\noffline\n')
+        self.assertEqual(self.launch(lease=45), 'boot=40 launcher=1\noffline\n')
+        self.assertEqual(self.launch(ipv6=True), 'boot=5 launcher=1\noffline\n')
+        self.assertEqual(self.launch(lease=0), 'boot=0 launcher=1\nonline\n')
+
+    def test_other_boards_and_launches_without_the_boot_wait(self):
+        for board in ('checkers618', 'crown'):
+            self.assertEqual(self.launch(board), 'boot=40 launcher=91\noffline\n', board)
+        self.assertEqual(self.launch(boot=False), 'boot=0 launcher=91\noffline\n')
+        self.assertEqual(self.launch(boot=False, lease=3), 'boot=0 launcher=4\nonline\n')
+
+    def test_setup_and_respawn_do_not_need_a_lease_even_without_the_boot_wait(self):
+        self.assertEqual(self.launch(boot=False, saved=False), 'boot=0 launcher=1\noffline\n')
+        self.assertEqual(self.launch(boot=False, restart=True), 'boot=0 launcher=1\noffline\n')
+
+
 class WifiConf(unittest.TestCase):
     """techo5-lib.sh's t5_wifi_conf and t5_wifi_from_store."""
 
