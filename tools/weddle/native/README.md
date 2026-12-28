@@ -9,13 +9,13 @@ changes (such as the Dot hotspot) before preparation.
 # Run from this directory with absolute paths. Use crown for the Show.
 board=biscuit
 ./prepare.sh "$board" /tmp/source/echod
-./build.sh "$board" /tmp/source/echod /tmp/output /path/to/dsp /path/to/ene
+./build.sh "$board" /tmp/source/echod /tmp/output
 file /tmp/output/echod
 ```
 
 The build needs Git, Go matching `echod/go.mod`, Zig, and Rust with the
-`armv7-unknown-linux-musleabihf` target. Supply the DSP `asp/` and `profiles/`
-tree and the locked ENE crate with its `native` feature and dependencies.
+`armv7-unknown-linux-musleabihf` target. Both components are pinned in
+[components.lock](../components.lock) and linked into one native archive.
 The result should be a static 32-bit ARM ELF. `WEDDLE_REVISION` and
 `WEDDLE_VERSION` set the reported revision and version; the default version
 is upstream's development version. **Do not accept stock OTA updates on this

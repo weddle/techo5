@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/ene-format", "crates/ene-frontend", "crates/ene-kernels", "crates/ene-runtime"]
+members = ["crates/ene-format", "crates/ene-frontend", "crates/ene-kernels", "crates/ene-runtime", "crates/ene-cli"]
 resolver = "2"
 
 [workspace.package]
@@ -9,11 +9,17 @@ license = "MIT"
 authors = ["EchoRefurb Contributors"]
 
 [package]
-name = "techo5-wake-ene"
+name = "echo-neural-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+authors.workspace = true
+repository = "https://github.com/weddle/echo-neural-engine-rs"
+description = "Streaming Computer wake inference for Biscuit and Crown"
 publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
 
 [features]
 default = ["native"]

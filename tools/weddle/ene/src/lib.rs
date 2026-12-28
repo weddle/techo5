@@ -1,8 +1,4 @@
 //! On-device Computer inference. No models or device calibration in the build.
-#[path = "../../dsp/src/beam.rs"]
-mod beam;
-#[path = "../../dsp/src/echo.rs"]
-mod echo;
 mod features;
 #[cfg(feature = "native")]
 mod native;

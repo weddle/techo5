@@ -5,7 +5,7 @@ The `weddle` branch carries the Crown 6.18 fixes together. Ordinary upstream dae
 From the repository root, using Go 1.27, Zig 0.15.2, Rust 1.100 with `rustup target add armv7-unknown-linux-musleabihf`, Python 3, a host C compiler, Git and `sha256sum`:
 
 ```sh
-cargo fetch --locked --manifest-path tools/weddle/ene/Cargo.toml
+cargo fetch --locked --manifest-path tools/weddle/Cargo.toml
 (cd echod && go mod download)
 sh tools/weddle/check-audio.sh
 sh tools/weddle/build.sh crown /tmp/crown-audio
@@ -32,6 +32,19 @@ This is a **local source build**, not an attested release. It does not accept `P
 
 ## Source pins and runtime
 
-`audio.sha256` pins every source input under `dsp` and `ene` used by these scripts. The `dsp` C controller, two flat-gain profiles, Rust kernels, frontend and synthetic parity case are from the EchoRefurb voice work at `a64e7a9b769613927b838aa401ee1bd5e05a7034`. `ene/crates` is a source snapshot of the four Echo Neural Engine library crates at `3aa696066feebedfc96dfefad4162d0fe585593a`. The native-only adapter retains the streaming backend, not the network add-on or model conversion tooling. These MIT sources are included in-tree; source identities are provenance, not fetch URLs. See [license](../../LICENSE) and [notices](../../NOTICE). Keep the lock and snapshots in the same commit when updating. Never add firmware, weights or recorded audio to the lock.
+The upstream components for this fork are [echo-dsp](https://github.com/weddle/echo-dsp) (array controller, beamforming, echo cancellation and acoustic benchmarks) and [echo-neural-engine-rs](https://github.com/weddle/echo-neural-engine-rs) (ENE1 runtime, CLI and Computer inference). Make component changes there, not in the vendored directories. [components.lock](components.lock) pins public Git commits. Complete source snapshots are checked in so `git archive` builds and offline builders with warm dependency caches need no submodule or GitHub access. [Cargo.toml](Cargo.toml) links both into one static library. See [license](../../LICENSE) and [notices](../../NOTICE).
+
+For maintainers with Python 3.11+, Git and Internet access:
+
+```sh
+# Compare both snapshots and their checksum manifest with the pinned Git objects.
+python3 tools/weddle/components.py
+# After editing components.lock to select reviewed commits, refresh clean trees:
+python3 tools/weddle/components.py --refresh
+cargo generate-lockfile --manifest-path tools/weddle/Cargo.toml --offline
+sh tools/weddle/check-audio.sh
+```
+
+`--refresh` refuses edited, untracked or ignored files in either snapshot. Use external build directories. Review dependency changes and commit both locks, `audio.sha256` and the snapshots together. Rebuild both boards and advance `tools/weddle/techo5.rev` in the Dot fork to that integration commit. Do not add firmware, weights or recordings.
 
 Biscuit expects seven microphones and two hardware references. Crown expects four microphones and two software references. Both take packed 24-bit samples at 16 kHz and produce one 320-sample mono block every 20 ms. The strict linked path requires the correct detected board and array. Use only trusted, locally supplied plans under `/data/techo5-linux/odyssey`: `odyssey_encoder.ene` and `odyssey_msww.ene` for Biscuit or `crown_computer.ene` for Crown. No alternative weights are fetched. See [native integration](native/) for activation and checks. The parity replay compares against this project's C implementation, not upstream audio quality.

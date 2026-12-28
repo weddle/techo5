@@ -21,5 +21,5 @@ if [ -z "${WEDDLE_REVISION:-}" ]; then
 fi
 export WEDDLE_REVISION GOWORK=off
 sh "$here/native/prepare.sh" "$board" "$work/echod"
-sh "$here/native/build.sh" "$board" "$work/echod" "$out" "$here/dsp" "$here/ene"
+sh "$here/native/build.sh" "$board" "$work/echod" "$out"
 (cd "$out" && sha256sum echod > SHA256SUMS)

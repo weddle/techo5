@@ -1,0 +1,12 @@
+/target/
+/build/
+*.ene
+*.bin
+*.onnx
+*.mlp
+*.params
+*.tflite
+*.so
+*.raw
+*.pcm
+*.wav

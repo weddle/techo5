@@ -1,0 +1,8 @@
+/build/
+/target/
+*.wav
+*.pcm
+*.raw
+*.bin
+*.ene
+*.tflite
