@@ -2,6 +2,29 @@ package mic
 
 import "testing"
 
+func TestCrownCaptureRequiresNamedCard(t *testing.T) {
+	id := namedCaptureCard("crown", false, false, true)
+	present := false
+	find := func(card, stream string, capture bool) (int, int, bool, error) {
+		if !present || card != "mt8163crown" || stream != "Microphones" || !capture {
+			return 0, 0, false, nil
+		}
+		return 2, 1, true, nil
+	}
+	if _, _, _, err := resolveCapture(id, true, find); err == nil {
+		t.Fatal("missing Crown card must not fall back to device 0")
+	}
+	present = true
+	card, device, cfg, err := resolveCapture(id, true, find)
+	if err != nil || card != 2 || device != 1 || cfg.PeriodSize != 257 || cfg.Periods != 10 {
+		t.Fatalf("Crown capture after card appeared: %d:%d, %+v, %v", card, device, cfg, err)
+	}
+	legacy := namedCaptureCard("crown", false, false, false)
+	if _, device, _, err := resolveCapture(legacy, false, find); err != nil || device != fallbackDevice(false) {
+		t.Fatalf("legacy capture: device %d, %v", device, err)
+	}
+}
+
 // The capture is found by name on the 2nd gen Show 5 on either kernel, and on the 1st gen Show 5,
 // the 1st gen Show 8 and the Echo Spot on 6.18 only; on their 4.9 and every other board the board's own device number is
 // used. The kernel flags are passed in, since a test host on a non-4.x kernel would read as mainline.

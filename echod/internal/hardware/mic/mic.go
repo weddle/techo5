@@ -771,10 +771,15 @@ func Mono(raw []byte) []int16 {
 }
 
 func captureDevice() (int, int, alsa.Config, error) {
+	id := namedCaptureCard(layout.Board, layout.CheckersMainline(), layout.SpotMainline(), layout.CrownMainline())
+	return resolveCapture(id, layout.ShowMainline() || layout.SpotMainline(), alsa.FindPCM)
+}
+
+func resolveCapture(id string, mainline bool, findPCM func(string, string, bool) (int, int, bool, error)) (int, int, alsa.Config, error) {
 	cfg := alsa.Config{Channels: Channels, Rate: Rate, Format: alsa.FormatS24_3LE,
 		Bits: Bits, PeriodSize: period, Periods: periods}
-	if id := namedCaptureCard(layout.Board, layout.CheckersMainline(), layout.SpotMainline(), layout.CrownMainline()); id != "" {
-		card, device, found, err := alsa.FindPCM(id, "Microphones", true)
+	if id != "" {
+		card, device, found, err := findPCM(id, "Microphones", true)
 		if err != nil {
 			return 0, 0, cfg, fmt.Errorf("mic: selecting capture: %w", err)
 		}
@@ -784,8 +789,13 @@ func captureDevice() (int, int, alsa.Config, error) {
 			cfg.PeriodSize, cfg.Periods = 257, 10
 			return card, device, cfg, nil
 		}
+		// On Crown 6.18 playback can take device 0. Don't open an unrelated
+		// PCM or route its inputs while the microphone card is absent.
+		if id == "mt8163crown" {
+			return 0, 0, cfg, fmt.Errorf("mic: missing Crown capture card %s", id)
+		}
 	}
-	return Card, fallbackDevice(layout.ShowMainline() || layout.SpotMainline()), cfg, nil
+	return Card, fallbackDevice(mainline), cfg, nil
 }
 
 // namedCaptureCard is the id of the card whose "Microphones" stream captureDevice finds by name, or
