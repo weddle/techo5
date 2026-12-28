@@ -501,6 +501,9 @@ t5_wifi_up $WIFI_MODULE $LOGDIR/wpa_supplicant.conf boot
 unset WIFI_WAIT WIFI_LEASE_WAIT T5_V6_EARLY
 # No beat until the keeper starts: what comes between is not Wi-Fi's.
 rm -f /run/techo5/keeper-beat
+# The Show 8 1st gen on 6.18 can start its screen now, even if the lease comes later.
+# Tell techo5-run we already waited, not that the network is up.
+[ "${T5_BOARD:-}" = crown618 ] && : > /run/techo5/wifi-waited
 # The sign-in hotspot is offered on such a unit only once the driver has said it took the setting, its
 # own "key = value" line as it loads, never on the file alone (feature/portal, here_spot.go).
 if [ -n "${WIFI_DRIVER_CONF:-}" ] && dmesg | grep -qF "${WIFI_DRIVER_CONF%%=*} = ${WIFI_DRIVER_CONF#*=}"; then
