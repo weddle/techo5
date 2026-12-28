@@ -612,7 +612,7 @@ t5_wifi_p2p_on() {
 	return 1
 }
 
-# t5_wifi_up <module.ko> <wpa.conf>: load the vendor driver if wlan0 is not
+# t5_wifi_up <module.ko> <wpa.conf> [boot]: load the vendor driver if wlan0 is not
 # there yet, associate, and take a DHCP lease (udhcpc stays running to renew
 # it). Sets IP. The vendor driver's first full scan alone takes several
 # seconds; association is allowed WIFI_WAIT seconds (60), and the lease WIFI_LEASE_WAIT (30).
@@ -634,7 +634,18 @@ t5_wifi_up() {
 	if ! ip link show wlan0 >/dev/null 2>&1; then
 		[ -e "$mod" ] || { log "wifi: driver not found at $mod"; return 1; }
 		t5_wifi_cfg_mac "$mod"
-		until t5_wifi_load "$mod"; do
+		# Only boot.sh's first join, before Bluetooth starts on the same card. Try WLAN
+		# alone once for a bad address, then use the same bound as for a missing wlan0.
+		_t5_retry=1
+		until t5_wifi_load "$mod" "${3:-}"; do
+			if [ "$?" = 2 ] && [ "$_t5_retry" = 1 ]; then
+				_t5_retry=0
+				log "wifi: trying a WLAN-only reload"
+				if ip link set wlan0 down && rmmod mt76x8_wlan; then
+					sleep 2
+					continue
+				fi
+			fi
 			t5_wifi_reset "$mod" || return 1
 		done
 		log "wifi: driver loaded, wlan0 present"
@@ -724,14 +735,30 @@ t5_lease_wait() {
 	return 1
 }
 
-# t5_wifi_load <module.ko>: load the Wi-Fi driver and wait for its wlan0.
+# t5_wifi_load <module.ko> [boot]: load the Wi-Fi driver and wait for its wlan0.
+# Return 2 for a link without a usable address on the Show 8 1st gen on 6.18.
 t5_wifi_load() {
 	insmod "$1" 2>$(t5_tmp)/insmod.err || { log "wifi: insmod failed: $(cat $(t5_tmp)/insmod.err)"; return 1; }
 	n=0; while [ $n -lt 10 ] && ! ip link show wlan0 >/dev/null 2>&1; do sleep 1; n=$((n+1)); done
 	ip link show wlan0 >/dev/null 2>&1 || { log "wifi: driver loaded but no wlan0"; return 1; }
+	case "${2:-}:${T5_BOARD:-}:${1##*/}" in boot:crown618:mt76x8_wlan.ko) ;; *) return 0 ;; esac
+	# After a probe reset the MT7668 can register wlan0 with an all-zero address.
+	# Give it a second to publish a nonzero unicast address before giving up.
+	_t5_octet='[0-9a-fA-F][0-9a-fA-F]'
+	for _t5_delay in 0 1; do
+		[ "$_t5_delay" = 0 ] || sleep 1
+		if read -r _t5_addr 2>/dev/null < "${T5_SYS_NET:-/sys/class/net}/wlan0/address"; then
+			case "$_t5_addr" in
+			00:00:00:00:00:00|?[13579bBdDfF]*) ;;
+			$_t5_octet:$_t5_octet:$_t5_octet:$_t5_octet:$_t5_octet:$_t5_octet) return 0 ;;
+			esac
+		fi
+	done
+	log "wifi: driver loaded but no usable address on wlan0"
+	return 2
 }
 
-# t5_wifi_reset <module.ko>: after a driver that made no wlan0, power the chip off and on and let
+# t5_wifi_reset <module.ko>: after a driver that made no usable wlan0, power the chip off and on and let
 # t5_wifi_load try again, twice a boot at most. On the Show 5 the MT7668's Wi-Fi half failed so on
 # 5 boots of about 260 (2026-10-17..19; Bluetooth, on the same SDIO card, came up), and the network
 # keeper rebooted 15 minutes later, which always fixed it. Unbinding the SDIO host (WIFI_SDIO_HOST,
@@ -743,7 +770,7 @@ t5_wifi_reset() {
 	# The host itself, not only its driver: Amazon's kernels may name theirs mtk-msdc too.
 	[ -n "$h" ] && [ -e "$h" ] && [ -w "${h%/*}/bind" ] || return 1
 	tries=$(cat /run/techo5/wifi-resets 2>/dev/null || echo 0)
-	[ "$tries" -lt 2 ] || { log "wifi: no wlan0 after two resets of the chip"; return 1; }
+	[ "$tries" -lt 2 ] || { log "wifi: no usable wlan0 after two resets of the chip"; return 1; }
 	echo $((tries + 1)) > /run/techo5/wifi-resets
 	d=/data/techo5-linux/wifi-fail
 	mkdir -p $d
@@ -758,7 +785,7 @@ t5_wifi_reset() {
 	sleep 2
 	echo "${h##*/}" > "${h%/*}/bind"
 	n=0; while [ $n -lt 20 ] && [ -z "$(ls /sys/bus/sdio/devices 2>/dev/null)" ]; do sleep 1; n=$((n+1)); done
-	log "wifi: no wlan0; the chip powered off and on (reset $((tries + 1))), its card back after ${n}s"
+	log "wifi: no usable wlan0; the chip powered off and on (reset $((tries + 1))), its card back after ${n}s"
 }
 
 # t5_wifi_guarded: whether the Wi-Fi guard runs here (boot.sh): the board's Wi-Fi can leave the kernel stuck
