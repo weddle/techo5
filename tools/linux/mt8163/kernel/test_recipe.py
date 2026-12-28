@@ -238,13 +238,13 @@ def parse_patch_targets(patch_text: str) -> tuple[list[str], list[str]]:
 
 def test_patches(ktree: Path) -> Path:
     patches = sorted((HERE / "patches").glob("*.patch"))
-    assert len(patches) == 100, (
-        "Expected 100 MT8163 patches (80 shared, 0110..0118 for rook, 0120 for checkers trials and the Spot's "
-        f"diagnostic build, 0130..0135 for checkers, 0136..0138 for crown, 0140 with 0133..0135 for the Spot's screen trial), found {len(patches)}"
+    assert len(patches) == 101, (
+        "Expected 101 MT8163 patches (80 shared, 0110..0118 for rook, 0120 for checkers trials and the Spot's "
+        f"diagnostic build, 0130..0135 for checkers, 0136..0138 and 0150 for crown, 0140 with 0133..0135 for the Spot's screen trial), found {len(patches)}"
     )
     nums = [p.name[:4] for p in patches]
     shared = [f"{n:04}" for n in range(1, 81) if n != 42] + ["0100"]
-    assert nums == shared + [f"{n:04}" for n in range(110, 119)] + ["0120", "0130", "0131", "0132", "0133", "0134", "0135", "0136", "0137", "0138", "0140"], f"unexpected patch numbering: {nums}"
+    assert nums == shared + [f"{n:04}" for n in range(110, 119)] + ["0120", "0130", "0131", "0132", "0133", "0134", "0135", "0136", "0137", "0138", "0140", "0150"], f"unexpected patch numbering: {nums}"
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="techo5-mt8163-stage-"))
     try:
@@ -3358,6 +3358,35 @@ def test_crown_patches(ktree: Path) -> None:
         r = subprocess.run(["bash", "-c", "set -euo pipefail\n" + pick + code], capture_output=True, text=True,
                            env={"HERE": str(HERE), "BOARD": "crown", "KTREE": str(root), "PATH": os.environ["PATH"]})
         assert r.returncode == 0, (r.stdout, r.stderr)
+        # A mute provider that has not probed yet is not permission to power the camera.
+        camera = (root / "drivers/media/i2c/ov9734.c").read_text()
+        gate = re.search(r"static bool ov9734_is_gated\(void\).*?\n\}", camera, re.S)[0]
+        states = re.search(r"enum gating_state \{.*?\n\};", (root / "include/misc/gating.h").read_text(), re.S)[0]
+        src = r"""
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <string.h>
+static int state;
+static bool crown;
+static int gating_hw_state(void) { return state; }
+static bool of_machine_is_compatible(const char *s) { return crown && !strcmp(s, "amazon,crown"); }
+""" + states + "\n" + gate + r"""
+int main(void) {
+    int samples[] = {-ENODEV, -EIO, NONE, ONGOING, GATED, UNGATED, GATED, UNGATED};
+    crown = true;
+    for (unsigned int i = 0; i < sizeof(samples) / sizeof(samples[0]); i++) {
+        state = samples[i];
+        assert(ov9734_is_gated() == (state != UNGATED));
+    }
+    crown = false;
+    state = -ENODEV;
+    assert(!ov9734_is_gated());
+}
+"""
+        exe = str(root / "test-gate")
+        subprocess.run(["cc", "-Wall", "-Werror", "-x", "c", "-", "-o", exe], input=src, text=True, check=True)
+        subprocess.run([exe], check=True)
         show = (root / "sound/soc/mediatek/mt8163/mt8163-amzn-show.c").read_text()
         assert "mt8163_show_set_mic(priv, action == UNGATED, " in show
         assert '"gpio-privacy-state" : "gating-state"' in (root / "drivers/misc/amazon_gating.c").read_text()
@@ -3613,8 +3642,8 @@ def test_checkers_lineout(ktree: Path, patched: Path) -> None:
         for num in ("0130-", "0131-", "0133-", "0134-"):
             want = has or (board == "crown" and num != "0130-")
             assert any(n.startswith(num) for n in got.stdout.split()) == want, (num, board, diag, got.stdout)
-        # the touch axes, the codec's GPIO1 and the panel supply's tablet mode are crown's alone
-        for num in ("0136-", "0137-", "0138-"):
+        # Touch axes, codec GPIO1, panel tablet mode and the camera latch are Crown's alone.
+        for num in ("0136-", "0137-", "0138-", "0150-"):
             assert any(n.startswith(num) for n in got.stdout.split()) == (board == "crown"), (num, board, diag, got.stdout)
 
     src = (patched / "sound/soc/codecs/rt5616.c").read_text()

@@ -1,0 +1,62 @@
+From: TECHO5 Crown Linux contributors
+Subject: [PATCH] media: i2c: ov9734: require a confirmed latch release on Crown
+
+gating_hw_state() returns -ENODEV until amazon_gating publishes its
+state. Patch 0057 allows the optional provider to be absent, which on
+Crown can enable the sensor before the latch has been sampled.
+
+Use one latch sample per decision. On Crown only UNGATED permits power.
+Keep the existing deferred sensor identification and refuse to register
+a Crown sensor without its notification path.
+
+Origin: TECHO5 patches 0052 and 0057, Crown DTS and include/misc/gating.h
+---
+--- a/drivers/media/i2c/ov9734.c
++++ b/drivers/media/i2c/ov9734.c
+@@ -581,6 +581,10 @@
+ {
+ 	int state = gating_hw_state();
+ 
++	/* Crown always has a latch. Before probe or on error, keep power off. */
++	if (of_machine_is_compatible("amazon,crown"))
++		return state != UNGATED;
++
+ 	if (state == GATED)
+ 		return true;
+ 
+@@ -929,7 +933,7 @@
+ 	mutex_lock(&ov9734->mutex);
+ 
+ 	if (enable) {
+-		if (gating_hw_state() == GATED || ov9734_is_gated()) {
++		if (ov9734_is_gated()) {
+ 			ret = -EACCES;
+ 			goto out_unlock;
+ 		}
+@@ -1223,7 +1227,7 @@
+ 
+ 	mutex_lock(&ov9734->power_lock);
+ 
+-	if (gating_hw_state() == GATED || ov9734_is_gated()) {
++	if (ov9734_is_gated()) {
+ 		gpiod_set_value_cansleep(ov9734->cam_pwr_en_gpio, 0);
+ 		ret = -EACCES;
+ 		goto out_unlock;
+@@ -1472,7 +1476,7 @@
+ 
+ 	v4l2_i2c_subdev_init(&ov9734->sd, client, &ov9734_subdev_ops);
+ 
+-	if (gating_hw_state() == GATED || ov9734_is_gated()) {
++	if (ov9734_is_gated()) {
+ 		dev_info(ov9734->dev,
+ 			 "privacy latch active at boot; deferring sensor ID check\n");
+ 	} else {
+@@ -1521,7 +1525,7 @@
+ 			ov9734->gating_nb_registered = true;
+ 			if (probe_powered && ov9734_is_gated())
+ 				schedule_work(&ov9734->gating_work);
+-		} else if (ret != -ENODEV) {
++		} else if (ret != -ENODEV || of_machine_is_compatible("amazon,crown")) {
+ 			dev_err(ov9734->dev,
+ 				"failed to register gating notifier: %d\n",
+ 				ret);
