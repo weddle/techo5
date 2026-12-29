@@ -56,7 +56,7 @@ func ids(ents []esphome.Entity) []string {
 // and no sub-device. On, the add-on finds everything it looks for, on the screen's own sub-device.
 func TestEntitiesFollowTheSwitch(t *testing.T) {
 	useTemp(t)
-	tt := build()
+	tt := buildForTest(t)
 
 	tt.Restore(config.Get())
 	if got := ids(tt.Entities()); len(got) != 1 || got[0] != "tessera_screen" {
@@ -76,6 +76,7 @@ func TestEntitiesFollowTheSwitch(t *testing.T) {
 	}
 	tt.Restore(config.Get())
 	want := []string{"tessera_screen", "tessera_grid", "tessera_tile_settings", "tessera_screen_firmware", "tessera_device_name", "tessera_screen_layout", "tessera_screen_features", "tessera_manager_actions"}
+	want = append(want, "tessera_page_buttons", "tessera_show_home_button", "tessera_swipe_between_pages", "tessera_loop_pages", "tessera_back_to_page_1", "tessera_back_to_page_1_on_standby", "tessera_back_to_page_1_after")
 	got := ids(tt.Entities())
 	if len(got) != len(want) {
 		t.Fatalf("on: entities %v, want %v", got, want)
@@ -120,7 +121,7 @@ func TestTheSwitchRestarts(t *testing.T) {
 	was := restart
 	restart = func(why string) { restarts = append(restarts, why) }
 	t.Cleanup(func() { restart = was })
-	tt := build()
+	tt := buildForTest(t)
 	tt.Restore(config.Get())
 
 	tt.set(true)
@@ -208,7 +209,7 @@ func TestTesseraManagerSwitchNegotiatesWithoutRestart(t *testing.T) {
 	previous := restart
 	restart = func(string) { t.Error("restarted on manager permission change") }
 	t.Cleanup(func() { restart = previous })
-	tt := build()
+	tt := buildForTest(t)
 	tt.Restore(config.Get())
 	if tt.managerActions.Get() || config.Get().Tessera.ManagerActions {
 		t.Fatal("manager permission defaults on")

@@ -13,6 +13,9 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 )
 
+// Shared device tests also need an isolated size cache on panels.
+func useTemp(t *testing.T) { isolatePanelState(t) }
+
 func isolatePanelState(t *testing.T) {
 	t.Helper()
 	wasSizePath := sizePath

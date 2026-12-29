@@ -46,6 +46,7 @@ type Tessera struct {
 	on             *esphome.Switch
 	managerActions *esphome.Switch
 	managerMu      sync.Mutex
+	navigation     navigationControls
 
 	// What the add-on looks for, on a sub-device of their own (component.DeviceTessera): an entity named
 	// Tile settings is what makes a device a screen to it, and the sensors say what kind.
@@ -123,6 +124,7 @@ func build() *Tessera {
 
 	t.on.OnCommand = t.set
 	t.managerActions.OnCommand = t.setManagerActions
+	t.buildNavigation()
 	t.gridSel = &esphome.Select{Base: esphome.Base{
 		ObjectID: "tessera_grid", Name: "Tessera grid", Icon: "mdi:grid-large",
 		Category: esphome.CategoryConfig,
@@ -186,7 +188,7 @@ func (t *Tessera) Entities() []esphome.Entity {
 	if !t.enabled.Load() {
 		return []esphome.Entity{t.on}
 	}
-	return []esphome.Entity{t.on, t.gridSel, t.inbox, t.firmware, t.node, t.shape, t.features, t.managerActions}
+	return append([]esphome.Entity{t.on, t.gridSel, t.inbox, t.firmware, t.node, t.shape, t.features, t.managerActions}, t.navigation.entities...)
 }
 
 // Actions is screen_message while it is on: the add-on hands every message to it, as
@@ -210,6 +212,7 @@ func (t *Tessera) Restore(cfg config.Config) {
 	t.on.Set(on)
 	t.enabled.Store(on)
 	t.managerActions.Set(cfg.Tessera.ManagerActions)
+	t.navigation.restore(cfg.Tessera.Navigation)
 	t.recv.managerEnabled(on && cfg.Tessera.ManagerActions)
 	slog.Info("restored", "what", t.on.ObjectID, "using", on)
 	if !on {
