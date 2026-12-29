@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -79,6 +80,12 @@ type drawnDrag struct {
 	// and is set where the finger lifts.
 	slider   *sheetSlider
 	lampDown colorZone // Tessera light key captured before any redraw
+}
+
+// Spot shares drawnDrag but leaves the Tessera dock motion nil.
+type tessDockMotion struct {
+	dy, sample, speed int
+	last              time.Time
 }
 
 // colorZone is a part of the color sheet where it was drawn (color_sheet.go): Done, the band of whites

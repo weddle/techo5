@@ -162,11 +162,6 @@ func (d *Display) tessNavStart(x, y int, sheet bool) bool {
 // A pull follows the last vertical displacement. Estimate flick speed
 // over touch samples, not frames, so a slow render cannot change the
 // outcome. Hold and the first drag can arrive at the same instant.
-type tessDockMotion struct {
-	dy, sample, speed int
-	last              time.Time
-}
-
 func (m *tessDockMotion) move(delta image.Point, at time.Time) bool {
 	y := delta.Y
 	if abs(y) <= abs(delta.X) {
