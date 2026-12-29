@@ -114,7 +114,7 @@ func (r *paint) tessLevelBar(b image.Rectangle, t tessera.Placed, kind, icon, la
 	text.Min.X += pad
 	text.Max.X -= pad
 	side := min(b.Dy(), b.Dx()/4)
-	if b.Dx() >= 82 && text.Dx()-side >= r.width(r.textFacePx(true, 14), label) {
+	if icon != "" && b.Dx() >= 82 && text.Dx()-side >= r.width(r.textFacePx(true, 14), label) {
 		area := image.Rect(text.Min.X, b.Min.Y, text.Min.X+side, b.Max.Y)
 		r.tessKeyIcon(icon, area, side*3/5, pal.text)
 		text.Min.X += side

@@ -33,6 +33,9 @@ func (r *paint) playerPowerKey(box image.Rectangle, kind int, dual bool, p dashP
 	fill, ink := lerp(p.card, p.text, .12), p.text
 	if primary && kind == mediaPartTurnOn {
 		fill, ink = p.accent, p.bg
+	} else if primary {
+		fill = lerp(p.card, p.accent, .16)
+		ink = tessLegible(p.accent, fill, p)
 	}
 	r.roundFill(box, float64(box.Dy())/2, fill, fill)
 	if dual {
@@ -60,7 +63,7 @@ func (r *paint) playerPowerRow(box image.Rectangle, c *tessera.PlayerControls, p
 	var zones []mediaZone
 	for _, kind := range keys {
 		at := image.Rectangle{Min: pt, Max: pt.Add(image.Pt(d, d))}
-		r.playerPowerKey(at, kind, len(keys) > 1, p, true)
+		r.playerPowerKey(at, kind, c.Assumed || len(keys) > 1, p, true)
 		zones = append(zones, mediaZone{r: at, kind: kind, scope: c.Scope})
 		pt.X += d + gap
 	}

@@ -24,6 +24,7 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 		v = adj.value
 	}
 	track := at
+	muteKey := t.Media != nil && t.Media.Controls != nil && t.Media.Controls.TileVolume && t.Media.Controls.HasMute
 	if vertical {
 		f := clamp01(v / 100)
 		trackFill := lerp(card, p.accent, .2)
@@ -52,10 +53,22 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 			r.roundFill(label, rad, card, card)
 			r.tessLine(label, t.Numbers.Percent(int(v)), at.Dx()/3, true, p.text)
 		} else {
+			if muteKey {
+				glyph = ""
+			}
 			r.tessFaderLabel(at, h, glyph, t.Numbers.Percent(int(v)), trackFill, fill)
 		}
+	} else if t.Media != nil && (!t.Media.Full || at.Dx() < 132) {
+		glyph := "volume-high"
+		if t.Media.Muted {
+			glyph = "volume-off"
+		}
+		if muteKey {
+			glyph = ""
+		}
+		r.tessLevelBar(at, t, "volume", glyph, t.Numbers.Percent(int(v)), clamp01(v/100), p, card)
 	} else {
-		track = r.tessVolumeRail(at, t, p, card, v, true)
+		track = r.tessVolumeRail(at, t, p, card, v, !muteKey)
 		at = track
 	}
 	return dashTile{r: at, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: &level, tessVertical: vertical, tessTrack: track}
@@ -76,6 +89,10 @@ func (r *paint) tessFaderLabel(at image.Rectangle, h int, glyph, value string, e
 	ink := rgb(0xffffff)
 	if colorContrast(ink, ground) < 4.5 {
 		ink = rgb(0)
+	}
+	if glyph == "" {
+		r.tessLine(at, value, min(28, at.Dx()/3), true, ink)
+		return
 	}
 	side := min(56, at.Dx()*3/5, room*2/3)
 	if at.Dx() >= 58 && room >= 80 {
@@ -265,11 +282,11 @@ func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card 
 func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) []dashTile {
 	var zones []dashTile
 	h := b.Dy()
-	if t.Volume >= 0 && slices.Contains(t.Controls, "volume") {
-		height := min(68, max(25, h*11/100), h/4)
+	if playerVolume(t) && slices.Contains(t.Controls, "volume") {
+		height := min(68, max(28, h*11/100), h/4)
 		at := b
 		at.Min.Y = at.Max.Y - height
-		zones = append(zones, r.tessVolume(at, t, p, card, adj, false))
+		zones = append(zones, r.playerTileVolume(at, t, p, card, adj, false)...)
 		b.Max.Y = at.Min.Y - max(2, h/48)
 	}
 	if slices.Contains(t.Controls, "playback") && playerTransport(t.Media) {
@@ -300,7 +317,7 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 		art := b
 		art.Max.Y = text.Min.Y - max(4, h/36)
 		r.tessSleeve(art, t, p, card)
-	} else if b.Dx() >= 205 && b.Dy() >= 38 {
+	} else if b.Dx() >= 152 && b.Dy() >= 38 {
 		art := b
 		art.Max.X = art.Min.X + min(b.Dy(), b.Dx()/4)
 		r.tessSleeve(art, t, p, card)
@@ -317,54 +334,95 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 	}
 	pad := max(4, min(r.s(11), min(box.Dx(), box.Dy())/14))
 	b := box.Inset(pad)
-	if b.Dx() < 120 || b.Dy() < 108 {
+	if b.Dx() < 88 || b.Dy() < 58 {
 		return nil, false
 	}
 	head := t
 	if m.Auto {
 		head.Value = m.State
 	}
-	if m.Full && b.Dy() >= 173 {
+	if playerOff(t) {
+		return r.playerDormant(b, head, p, card), true
+	}
+	if m.Full && b.Dy() >= 136 && b.Dx() >= 140 {
 		label := b
-		label.Max.Y = label.Min.Y + min(72, b.Dy()/6)
-		r.tessEntityRow(label, head, p, card)
+		label.Max.Y = label.Min.Y + min(72, max(28, b.Dy()/6))
+		zones := r.playerTileHeader(label, head, p, card)
 		b.Min.Y = label.Max.Y + pad/2
 		size := min(b.Dx(), max(b.Dx()*3/4, b.Dy()))
 		b.Min.X += (b.Dx() - size) / 2
 		b.Max.X = b.Min.X + size
-		return r.tessPlayerBody(b, t, p, card, adj, now), true
+		return append(zones, r.tessPlayerBody(b, t, p, card, adj, now)...), true
 	}
-	volume, play := slices.Contains(t.Controls, "volume") && t.Volume >= 0, slices.Contains(t.Controls, "playback")
+	volume := slices.Contains(t.Controls, "volume") && playerVolume(t)
+	play := slices.Contains(t.Controls, "playback") && playerTransport(m)
 	if !volume && !play && t.Display != "cover" && t.Cols < 2 && t.Rows < 2 {
 		return nil, false
 	}
-	if t.Rows < 2 && (volume || play) {
-		return nil, false
+	if (t.Rows < 2 || b.Dy() < 116) && (volume || play) {
+		// Keep the center of a single wide row on the card body.
+		row := b
+		switch {
+		case b.Dx() >= 196 && (t.Rows < 2 || b.Dx() >= 2*b.Dy()):
+			row.Min.X += b.Dx() * 53 / 100
+			h := min(84, max(32, b.Dy()*2/5))
+			if volume && play {
+				h = min(b.Dy(), 2*h+pad/2)
+			}
+			row.Min.Y += (b.Dy() - h) / 2
+			row.Max.Y = row.Min.Y + h
+			b.Max.X = row.Min.X - pad
+		case volume && play:
+			return nil, false
+		default:
+			row.Min.Y = row.Max.Y - min(68, max(tessMinKey, b.Dy()*2/5))
+			b.Max.Y = row.Min.Y - pad/2
+		}
+		zones := r.playerTileHeader(b, t, p, card)
+		if play {
+			keys := row
+			if volume {
+				keys.Min.Y += (row.Dy() + pad/2) / 2
+				row.Max.Y = keys.Min.Y - pad/2
+			}
+			zones = append(zones, r.tessTransport(keys, t, p, card, false)...)
+		}
+		if volume {
+			zones = append(zones, r.playerTileVolume(row, t, p, card, adj, false)...)
+		}
+		return zones, true
 	}
 	var zones []dashTile
-	if volume {
-		w := min(128, max(35, b.Dx()/6), b.Dx()/4)
-		if b.Dx()-w-pad < 105 {
-			return nil, false
-		}
+	// The combined card needs enough extra width for a fader plus
+	// its gutter. Keep narrower cards on two horizontal rows.
+	extra := max(min(80, box.Dy()/3), (box.Dx()+6)/7)
+	standing := volume && play && t.Volume >= 0 && b.Dx() >= 146 && box.Dx()-box.Dy() >= extra
+	if standing {
+		w := min(128, max(35, b.Dx()/6), b.Dx()/4, b.Dy()/2)
 		at := b
 		at.Min.X = at.Max.X - w
-		zones = append(zones, r.tessVolume(at, t, p, card, adj, true))
+		zones = append(zones, r.playerTileVolume(at, t, p, card, adj, true)...)
 		b.Max.X = at.Min.X - pad
 	}
+	height := min(max(32, r.s(64)), b.Dy()/4, 92)
 	if play {
-		h := min(max(tessMinKey, r.s(64)), b.Dy()/4, b.Dx()*10/33)
 		keys := b
-		keys.Min.Y = keys.Max.Y - h
-		zones = append(zones, r.tessTransport(keys, t, p, card, false)...)
+		keys.Min.Y = keys.Max.Y - height
+		zones = append(zones, r.tessTransport(keys, t, p, card, volume && !standing)...)
 		b.Max.Y = keys.Min.Y - pad/2
 	}
+	if volume && !standing {
+		at := b
+		at.Min.Y = at.Max.Y - height
+		zones = append(zones, r.playerTileVolume(at, t, p, card, adj, false)...)
+		b.Max.Y = at.Min.Y - pad/2
+	}
 	label := b
-	label.Max.Y = label.Min.Y + min(r.s(48), b.Dy()*39/100)
-	if play && volume && m.Auto {
+	label.Max.Y = label.Min.Y + min(max(28, r.s(48)), max(24, b.Dy()*39/100))
+	if (play || volume) && m.Auto && m.Title != "" {
 		head.Value = ""
 	}
-	r.tessEntityRow(label, head, p, card)
+	zones = append(zones, r.playerTileHeader(label, head, p, card)...)
 	b.Min.Y = label.Max.Y + pad/2
 	// A cover tile has already asked for its full-bleed artwork. While
 	// waiting or if there is none, reuse the player's placeholder without
@@ -386,7 +444,7 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 		}
 		r.tessEmptySleeve(tessSleeveBox(art), p, card)
 	}
-	height := min(114, b.Dy())
+	height = min(140, b.Dy())
 	b.Min.Y += (b.Dy() - height) / 2
 	b.Max.Y = b.Min.Y + height
 	if m.Title != "" {

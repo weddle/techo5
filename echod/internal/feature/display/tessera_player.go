@@ -179,7 +179,7 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	for _, kind := range power {
 		button := label
 		button.Min.X = button.Max.X - h
-		r.playerPowerKey(button.Inset(max(2, h/19)), kind, len(power) > 1, p, false)
+		r.playerPowerKey(button.Inset(max(2, h/19)), kind, t.Media.Controls.Assumed || len(power) > 1, p, false)
 		zones = append(zones, mediaZone{r: button, kind: kind, scope: t.Media.Controls.Scope})
 		label.Max.X -= h
 	}

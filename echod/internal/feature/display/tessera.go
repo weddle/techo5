@@ -1027,6 +1027,9 @@ func (d *Display) tessTapZone(t *dashTile) {
 	case t.tess > 0 && strings.HasPrefix(t.ctl, consoleKey):
 		tessera.ConsoleControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, strings.TrimPrefix(t.ctl, consoleKey), 0)
 		d.wake()
+	case t.tess > 0 && tesseraDomain(t.entity) == "media_player" && strings.HasPrefix(t.ctl, "tile:"):
+		playerControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, t.ctl, 0)
+		d.wake()
 	case t.tess > 0 && strings.HasPrefix(t.ctl, "edit:"):
 		tessera.Task(t.tess-1, t.entity, t.tessRev, t.ctl, t.tessGrant)
 		d.wake()
