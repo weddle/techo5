@@ -8,6 +8,13 @@ import (
 )
 
 func (t *dashTile) containsPoint(at image.Point) bool {
+	if t.ctl == consoleArc {
+		_, hit := dialFor(t.tessTrack).fraction(at)
+		return hit
+	}
+	if strings.HasPrefix(t.ctl, consoleKey) {
+		return consoleKeyHit(t.tessTrack, at)
+	}
 	if t.tessPanel && !t.tessTrack.Empty() && strings.HasPrefix(t.ctl, "command:") {
 		return remoteSector(t.tessTrack, t.r, at)
 	}

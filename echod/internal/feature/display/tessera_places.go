@@ -112,8 +112,9 @@ func (r *paint) tessPlace(slot tessPlace, t tessera.Placed, rev string, adj dash
 		}
 	}
 	if slot.console {
-		r.tessPlaceReading(inset, t, p)
-		return []dashTile{body}
+		// Empty space and captions stay inert. Only the painted disk,
+		// the readout or the annulus can accept a console gesture.
+		return append(r.tessConsole(inset, t, rev, p, adj), body)
 	}
 	if !t.Gone && edge >= 45 {
 		switch {

@@ -914,6 +914,13 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
+	case t.tess > 0 && t.ctl == consoleArc:
+		return // only a deliberate turn of the dial can set a level
+	case t.tess > 0 && t.ctl == consoleMore:
+		d.tessDetail(t) // a lock has only this local, non-mutating key
+	case t.tess > 0 && strings.HasPrefix(t.ctl, consoleKey):
+		tessera.ConsoleControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, strings.TrimPrefix(t.ctl, consoleKey), 0)
+		d.wake()
 	case t.tess > 0 && strings.HasPrefix(t.ctl, "edit:"):
 		tessera.Task(t.tess-1, t.entity, t.tessRev, t.ctl, t.tessGrant)
 		d.wake()
@@ -1017,6 +1024,10 @@ func (d *Display) tessMove(x, y int) {
 		d.wake()
 		return
 	}
+	if dr.tile != nil && dr.tile.ctl == consoleArc {
+		d.tessDialMove(dr, image.Pt(x, y))
+		return
+	}
 	if d.tessHistoryTouch(dr.tile, x) {
 		return
 	}
@@ -1070,6 +1081,10 @@ func (d *Display) tessRelease(x, y int) {
 	case dr.releaseKey != nil:
 		dr.releaseKey()
 	case dr.held:
+	case dr.tile != nil && dr.tile.ctl == consoleArc:
+		d.tessDialRelease(dr, image.Pt(x, y))
+	case dr.tile != nil && strings.HasPrefix(dr.tile.ctl, consoleKey):
+		// Keys take taps only. A drag, even a slight one, does nothing.
 	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
 		if !dr.tile.tessTrack.Empty() {
 			dr.value = dr.tile.tessSlide(dr.at, x, y)
