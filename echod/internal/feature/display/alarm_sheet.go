@@ -873,12 +873,37 @@ func alarmColor(state string, pal dashPal) color.RGBA {
 	return pal.accent
 }
 
+// notice is the refusal, lockout or unavailable-keypad message shared by both dashboards.
+func (v *alarmView) notice() string {
+	say := ""
+	switch {
+	case v.locked > 0:
+		secs := int((v.locked + time.Second - 1) / time.Second)
+		if secs >= 60 {
+			say = alarmWord("locked") + " " + strconv.Itoa((secs+59)/60) + " " + alarmWord("min")
+		} else {
+			say = alarmWord("locked") + " " + strconv.Itoa(secs) + " " + alarmWord("sec")
+		}
+	case v.msg == "open":
+		say = v.names + " " + alarmWord("open")
+	case v.msg != "":
+		say = alarmWord(v.msg)
+	case v.noKey:
+		say = alarmWord("no_key")
+	}
+	return say
+}
+
 // alarmSheet draws the alarm sheet over the drawn dashboard or the Tessera page and keeps where its
 // parts are for alarmAt. With the keypad the buttons are on the left and the keys on the right, as the
 // Settings Lock's pad has them.
 func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 	if v == nil {
 		r.setAlarm(nil, image.Rectangle{}, nil)
+		return
+	}
+	if r.drewTessera {
+		r.alarmDialog(v, r.tessPalette())
 		return
 	}
 	a := v.now
@@ -888,8 +913,6 @@ func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 		// Red over the whole glass, in white: an alarm going off is not missed.
 		red := color.RGBA{0x9B, 0x1C, 0x1C, 0xFF}
 		pal.card, pal.bg, pal.text, pal.sub, pal.accent, pal.rad = red, red, color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}, color.RGBA{0xF3, 0xC9, 0xC9, 0xFF}, color.RGBA{0xFF, 0xFF, 0xFF, 0xFF}, 0
-	} else {
-		draw.Draw(r.dst, r.dst.Rect, image.NewUniform(color.RGBA{0, 0, 0, 150}), image.Point{}, draw.Over)
 	}
 
 	pad, gap := r.s(18), r.s(10)
@@ -908,23 +931,7 @@ func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 	if two {
 		left = inner*11/20 - gap
 	}
-	// What the sheet has to say: not accepted, locked, or the keypad's missing key.
-	say := ""
-	switch {
-	case v.locked > 0:
-		secs := int((v.locked + time.Second - 1) / time.Second)
-		if secs >= 60 {
-			say = alarmWord("locked") + " " + strconv.Itoa((secs+59)/60) + " " + alarmWord("min")
-		} else {
-			say = alarmWord("locked") + " " + strconv.Itoa(secs) + " " + alarmWord("sec")
-		}
-	case v.msg == "open":
-		say = v.names + " " + alarmWord("open")
-	case v.msg != "":
-		say = alarmWord(v.msg)
-	case v.noKey:
-		say = alarmWord("no_key")
-	}
+	say := v.notice()
 	sayColor := color.RGBA{0xE5, 0x39, 0x35, 0xFF}
 	if v.noKey && v.msg == "" && v.locked == 0 {
 		sayColor = pal.sub
@@ -950,11 +957,23 @@ func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 	rows := len(v.buttons)
 	// The buttons shrink, down to a finger's width, so that the sheet fits a short screen.
 	room := r.h - 2*r.s(8)
+	if v.alert {
+		room = r.h // an automatic wake already fills the display
+	}
 	bh := btnH
 	if over := pad + titleH + subH + sayH + dotsH + rows*(bh+gap) + btnH + pad - room; over > 0 && rows > 0 {
 		bh = max(btnH-(over+rows-1)/rows, r.s(36))
 	}
 	h := pad + titleH + subH + sayH + dotsH + rows*(bh+gap) + btnH + pad
+	// Keep the drawn dashboard's original dimensions wherever they fit.
+	// Clamping its card alone leaves real, live keys outside the mask.
+	if bh < tessMinKey || h > room || two && 2*pad+4*(keyH+gap)+btnH > room {
+		r.alarmDialog(v, pal)
+		return
+	}
+	if !v.alert {
+		draw.Draw(r.dst, r.dst.Rect, image.NewUniform(color.RGBA{0, 0, 0, 150}), image.Point{}, draw.Over)
+	}
 	if two {
 		h = max(h, pad+4*(keyH+gap)+r.s(52)+btnH+pad)
 	}
@@ -1070,6 +1089,12 @@ func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 	r.roundFill(btn, pal.rad, pal.accent, pal.accent)
 	r.text(fc.button, done, btn.Min.X+(bw-r.width(fc.button, done))/2, btn.Min.Y+btnH/2+r.s(9), pal.bg)
 	zones = append(zones, mediaZone{r: btn, kind: alarmPartDone})
+	r.finishAlarm(v, zones, card, pal)
+}
+
+// Both layouts must bind keys to the input they displayed, and hide the
+// full keypad (including the pressed key and count) in exported frames.
+func (r *renderer) finishAlarm(v *alarmView, zones []mediaZone, card image.Rectangle, pal dashPal) {
 	if v.keypad {
 		// A screenshot (/screen.png, a camera on the screen in Home Assistant) never shows the keypad: the
 		// key lit under a finger and the dots would give the code away, a frame at a time.
