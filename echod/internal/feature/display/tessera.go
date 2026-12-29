@@ -598,6 +598,10 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls, now); ok {
 		return compact
 	}
+	if t.Lamp != nil && !t.Confirm && !t.Gone {
+		r.tessLampTile(b, t, pal, card, adj)
+		return nil
+	}
 	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min {
 		v := l.Value
 		if sliding {

@@ -18,6 +18,10 @@ import (
 // Use a bounded set of sizes across all grids. The usual sheet faces alone
 // are too large for a dense page, and a full-page clock needs much larger ones.
 func (r *paint) tessLine(b image.Rectangle, text string, maxPx int, bold bool, ink color.RGBA) {
+	r.tessLabel(b, text, maxPx, bold, ink, true)
+}
+
+func (r *paint) tessLabel(b image.Rectangle, text string, maxPx int, bold bool, ink color.RGBA, center bool) {
 	if b.Empty() || text == "" {
 		return
 	}
@@ -43,7 +47,11 @@ func (r *paint) tessLine(b image.Rectangle, text string, maxPx int, bold bool, i
 			text = r.fit(face, text, b.Dx())
 		}
 		if text != "" && r.width(face, text) <= b.Dx() {
-			r.text(face, text, b.Min.X+(b.Dx()-r.width(face, text))/2, b.Min.Y+(b.Dy()-h)/2+m.Ascent.Ceil(), ink)
+			x := b.Min.X
+			if center {
+				x += (b.Dx() - r.width(face, text)) / 2
+			}
+			r.text(face, text, x, b.Min.Y+(b.Dy()-h)/2+m.Ascent.Ceil(), ink)
 		}
 		return
 	}

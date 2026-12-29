@@ -148,13 +148,14 @@ func (r *paint) tessBackdrop(b image.Rectangle, t tessera.Placed, p dashPal, car
 			shade = next
 		}
 		edge := b.Min.X + int(v*float64(b.Dx()))
-		r.roundFillClip(b, p.rad, edge, shade)
+		rad := r.cardRadius(b, p.rad)
+		r.roundFillClip(b, rad, edge, shade)
 		if edge > b.Min.X && edge < b.Max.X {
 			for x := 0; x < min(20, b.Max.X-edge); x++ {
 				c := lerp(shade, card, 1-math.Exp(-float64(x+1)/5))
 				r.fillRect(image.Rect(edge+x, b.Min.Y, edge+x+1, b.Max.Y), c)
 			}
-			r.roundPicture(b, p.rad, p.bg)
+			r.roundPicture(b, rad, p.bg)
 		}
 		return
 	}

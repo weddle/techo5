@@ -35,11 +35,19 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 		case p.Brightness > 0:
 			c = lerp(card, pal.text, 0.25+float64(p.Brightness)*0.0075)
 		}
-		r.roundFill(at, float64(width)/2, c, c)
+		swatch := at
 		if p.Selected {
-			r.roundStroke(at, float64(width)/2, max(1, r.sf(3)), pal.accent)
+			// A key can be exactly the color of this lamp's accent.
+			// A contrasting ring and a gap keep the selection visible.
+			r.roundFill(at, float64(width)/2, card, card)
+			r.roundStroke(at, float64(width)/2, float64(max(2, width/20)), pal.text)
+			swatch = at.Inset(max(3, width/10))
 		} else if colorContrast(card, c) < 2 {
-			r.roundStroke(at, float64(width)/2, max(1, r.sf(1)), pal.sub)
+			r.roundFill(at, float64(width)/2, pal.sub, pal.sub)
+			swatch = at.Inset(max(1, width/40))
+		}
+		if !swatch.Empty() {
+			r.roundFill(swatch, float64(swatch.Dx())/2, c, c)
 		}
 		ink := color.RGBA{255, 255, 255, 255}
 		if dark := (color.RGBA{0, 0, 0, 255}); colorContrast(c, dark) > colorContrast(c, ink) {
@@ -51,7 +59,7 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 		case p.Brightness == 0:
 			r.tessKeyIcon("tune", at, width/2, ink)
 		case p.ShowLevel:
-			r.tessLine(at, strconv.Itoa(p.Brightness), min(width/2, 30), true, ink)
+			r.tessLine(swatch, strconv.Itoa(p.Brightness), min(swatch.Dx()/2, 30), true, ink)
 		}
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: p.ID})
 		x += width + gap

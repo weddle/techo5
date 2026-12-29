@@ -175,6 +175,10 @@ func (r *paint) tessKeyHeader(b image.Rectangle, t tessera.Placed, pal dashPal, 
 	if b.Empty() {
 		return
 	}
+	if t.Lamp != nil && !t.Confirm && !t.Gone {
+		r.tessLampLabel(b, t, pal, card, adj, false)
+		return
+	}
 	name, value := t.Name, t.Value
 	if t.Confirm {
 		value = confirmLabel(t.Entity)
