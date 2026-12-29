@@ -85,6 +85,17 @@ func browsePosition(f *tessera.BrowsePage, step int) string {
 	return fmt.Sprintf("%d–%d / %d", first, last, f.Count)
 }
 
+// Space only the rows we can show. The packet and swipe step stay fixed
+// even when a short final group needs fewer columns or larger targets.
+func libraryCell(b image.Rectangle, n, cols, gap, w, h, i int) image.Rectangle {
+	rows := (n + cols - 1) / cols
+	row, col := i/cols, i%cols
+	used := min(cols, n-row*cols)
+	x := b.Min.X + (b.Dx()+gap-used*(w+gap))/2 + col*(w+gap)
+	y := b.Min.Y + (b.Dy()+gap-rows*(h+gap))/2 + row*(h+gap)
+	return image.Rect(x, y, x+w, y+h)
+}
+
 func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tessera.SpeakerMenu) {
 	p := r.tessPalette()
 	fillCanvas(r.dst, p.bg)
@@ -106,8 +117,12 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tess
 		r.tessKeyIcon(icon, a, a.Dy()/2, p.text)
 		add(rect, kind, index)
 	}
+	// Keep the folder and visible range legible beside two arrows and
+	// the output picker on narrow panels.
+	side := min(h, max(33, bar.Dx()/7))
 	left := bar
-	left.Max.X = left.Min.X + h
+	left.Min.Y += (h - side) / 2
+	left.Max = left.Min.Add(image.Pt(side, side))
 	key(left, "arrow-left", mediaPartBack, 0)
 	title := bar
 	title.Min.X = left.Max.X + pad
@@ -121,14 +136,13 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tess
 	previous := f.First > 0 || f.Page > 0
 	paged := !f.Loading && !f.Failed && (next || previous)
 	if paged {
-		arrow := bar
-		arrow.Min.X = bar.Max.X - h
+		arrow := left.Add(image.Pt(bar.Dx()-side, 0))
 		if next {
 			key(arrow, "chevron-right", mediaPartTurn, step)
 		}
 		if previous {
 			if next {
-				arrow = arrow.Sub(image.Pt(h, 0))
+				arrow = arrow.Sub(image.Pt(side, 0))
 			}
 			key(arrow, "chevron-left", mediaPartTurn, -step)
 		}
@@ -137,7 +151,7 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tess
 	title.Max.X -= pad
 	if outputs != nil && len(outputs.Rows) > 0 {
 		slot := title
-		slot.Min.X = slot.Max.X - min(380, max(h, title.Dx()/3))
+		slot.Min.X = slot.Max.X - min(380, max(side, title.Dx()/3))
 		box := r.outputChip(slot, outputs, p)
 		zones = append(zones, mediaZone{r: box, kind: mediaPartOutputs, player: m.opened, scope: outputs.Scope, id: id})
 		title.Max.X = slot.Min.X - pad
@@ -177,13 +191,19 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tess
 			add(retry, mediaPartRetry, 0)
 		}
 	default:
-		colW := (b.Dx() + pad) / cols
-		rowH := min(145, (b.Dy()+pad)/rows)
-		for i := f.First; i < min(f.First+step, len(f.Items)); i++ {
+		count := min(step, len(f.Items)-f.First)
+		if count <= 0 {
+			break
+		}
+		rows = (count + cols - 1) / cols
+		cols = (count + rows - 1) / rows
+		gap := pad + pad/3
+		w := min(480, (b.Dx()+gap)/cols-gap)
+		height := min(160, w*9/16, (b.Dy()+gap)/rows-gap)
+		for pos := range count {
+			i := f.First + pos
 			e := f.Items[i]
-			x := b.Min.X + (i-f.First)%cols*colW
-			y := b.Min.Y + (i-f.First)/cols*rowH
-			box := image.Rect(x, y, x+colW-pad, y+rowH-pad)
+			box := libraryCell(b, count, cols, gap, w, height, pos)
 			primary, open := r.tessBrowseRow(box, e, p)
 			if !primary.Empty() {
 				add(primary, mediaPartBrowse, i)

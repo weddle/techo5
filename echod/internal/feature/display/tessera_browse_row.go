@@ -64,49 +64,76 @@ func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashP
 	if e.Expand || e.Play {
 		primary = box
 	}
-	pad := max(4, min(16, box.Dy()/9))
+	pad := max(4, min(14, box.Dy()/9))
 	b := box.Inset(pad)
 	if e.Expand {
-		w := min(58, b.Dy(), max(28, box.Dx()/6))
+		w := min(64, b.Dy(), max(32, box.Dx()/6))
+		if !e.Play {
+			w = min(w, box.Dx()/8)
+		}
 		trail := image.Rect(b.Max.X-w, b.Min.Y+(b.Dy()-w)/2, b.Max.X, b.Min.Y+(b.Dy()+w)/2)
 		if e.Play {
 			open = trail
 			primary.Max.X = open.Min.X - pad/2
-			ground := lerp(fill, p.text, .11)
+			ground := lerp(fill, p.text, .14)
 			r.roundFill(trail, float64(w)/2, ground, ground)
 		}
-		r.tessKeyIcon("chevron-right", trail, w*2/3, ink)
-		b.Max.X = trail.Min.X - pad
+		r.tessKeyIcon("chevron-right", trail, w*4/5, ink)
+		b.Max.X = trail.Min.X - pad/2
 	}
-	size := min(74, b.Dy(), max(26, box.Dx()/5))
-	mark := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()+size)/2)
+	// Reserve the lower corner for the Play badge. It belongs to
+	// the whole primary action and must not obscure the class icon.
+	size := min(90, b.Dy(), box.Dx()/4)
+	extra := 0
+	if e.Play {
+		extra = max(6, size/6)
+	}
+	d := size - extra
+	mark := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+d, b.Min.Y+(b.Dy()-size)/2+d)
 	ground := lerp(fill, hue, .19)
-	r.roundFill(mark, float64(size)/2, ground, ground)
-	r.tessKeyIcon(icon, mark, size*2/3, tessLegible(hue, ground, p))
-	if e.Play && e.Expand {
-		// A play mark on the main target distinguishes it from the
-		// separate chevron that opens an album without starting it.
-		// Keep it legible on the 33px marks used by a compact panel.
-		d := min(size, max(16, size*2/5))
-		badge := image.Rect(mark.Max.X-d, mark.Max.Y-d, mark.Max.X, mark.Max.Y)
-		r.roundFill(badge, float64(d)/2, hue, hue)
-		r.tessKeyIcon("play", badge, d, tessLegible(p.bg, hue, p))
+	r.roundFill(mark, float64(d)/2, ground, ground)
+	r.tessKeyIcon(icon, mark, d*2/3, tessLegible(hue, ground, p))
+	if e.Play {
+		badge := min(size, max(18, size/2))
+		end := mark.Max.Add(image.Pt(extra, extra))
+		r.libraryPlayBadge(image.Rectangle{Min: end.Sub(image.Pt(badge, badge)), Max: end}, hue, p)
 	}
-	b.Min.X = mark.Max.X + pad
-	px := min(28, max(16, b.Dy()/2))
-	face := r.textFacePx(e.Playing, 18)
-	if face != nil && b.Dy() >= 48 && r.width(face, e.Title) > b.Dx() {
-		lines, _ := r.wrapClipCut(face, e.Title, b.Dx(), 2)
-		if len(lines) == 2 {
-			h := min(34, b.Dy()/2)
-			mid := b.Min.Y + b.Dy()/2
-			for i, line := range lines {
-				at := image.Rect(b.Min.X, mid+(i-1)*h, b.Max.X, mid+i*h)
-				r.tessLabel(at, line, min(px, h*3/4), e.Playing, ink, false)
-			}
-			return
-		}
-	}
-	r.tessLabel(b, e.Title, px, e.Playing, ink, false)
+	b.Min.X += size + pad
+	r.libraryName(b, e.Title, min(36, max(18, box.Dx()/9)), e.Playing, ink, false)
 	return
+}
+
+func (r *paint) libraryPlayBadge(box image.Rectangle, hue color.RGBA, p dashPal) {
+	r.roundFill(box, float64(box.Dy())/2, hue, hue)
+	r.tessKeyIcon("play", box, box.Dy(), tessLegible(p.bg, hue, p))
+}
+
+// Try breaking at a word before shrinking a name to one tiny line.
+// Both lines use the same face. Keep explicit ellipses on long titles.
+func (r *paint) libraryName(b image.Rectangle, name string, maxPx int, bold bool, ink color.RGBA, center bool) {
+	for _, px := range [...]int{36, 32, 28, 24, 22, 20, 18, 16} {
+		if px > maxPx || px > b.Dy() {
+			continue
+		}
+		f := r.textFacePx(bold, px)
+		if f == nil {
+			continue
+		}
+		m := f.Metrics()
+		h := m.Ascent.Ceil() + m.Descent.Ceil()
+		if h <= 0 || h > b.Dy() {
+			continue
+		}
+		lines, cut := r.wrapClipCut(f, name, b.Dx(), min(2, b.Dy()/h))
+		if cut && px > 16 {
+			continue
+		}
+		y := b.Min.Y + (b.Dy()-h*len(lines))/2
+		for _, line := range lines {
+			r.tessLabel(image.Rect(b.Min.X, y, b.Max.X, y+h), line, px, bold, ink, center)
+			y += h
+		}
+		return
+	}
+	r.tessLabel(b, name, maxPx, bold, ink, center)
 }
