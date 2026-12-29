@@ -8,6 +8,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -27,40 +28,40 @@ func TestTesseraPictureRefreshFailure(t *testing.T) {
 				old, addr := fetchTessStill, tessLiveAddr
 				defer func() { fetchTessStill, tessLiveAddr = old, addr }()
 				tessLiveAddr = func(string) (string, string, string, bool) { return "", "", "", false }
-				requests := 0
+				// The refresh goroutine owns the callbacks. Advancing the
+				// fake clock between assertions does not synchronize reads.
+				var requests, wakes atomic.Int32
 				fetchTessStill = func(_ context.Context, e string, w int) ([]byte, error) {
-					requests++
 					if e != entity || w != size.X {
 						t.Error("wrong image request")
 					}
-					if requests == 2 {
+					if requests.Add(1) == 2 {
 						return nil, errors.New("unavailable")
 					}
 					return buf.Bytes(), nil
 				}
-				wakes := 0
-				set := &tessCamSet{cams: map[string]*tessCam{}, wake: func() { wakes++ }}
+				set := &tessCamSet{cams: map[string]*tessCam{}, wake: func() { wakes.Add(1) }}
 				draw := func() bool { return set.frame(entity, size, false, 5*time.Second) != nil }
 				if draw() {
 					t.Fatal("unexpected initial shot")
 				}
 				synctest.Wait()
-				if !draw() || wakes != 1 {
+				if !draw() || wakes.Load() != 1 {
 					t.Fatal("missing initial picture")
 				}
 				synctest.Sleep(5 * time.Second)
 				synctest.Wait()
-				if draw() || wakes != 2 {
+				if draw() || wakes.Load() != 2 {
 					t.Fatal("failed refresh left stale image on screen")
 				}
 				synctest.Sleep(tessCamRetry / 2)
 				synctest.Wait()
-				if draw() || requests != 2 {
+				if draw() || requests.Load() != 2 {
 					t.Fatal("picture reappeared before retry")
 				}
 				synctest.Sleep(tessCamRetry / 2)
 				synctest.Wait()
-				if !draw() || requests != 3 || wakes != 3 {
+				if !draw() || requests.Load() != 3 || wakes.Load() != 3 {
 					t.Fatal("picture did not recover after retry")
 				}
 				synctest.Sleep(tessCamIdle + 6*time.Second)
