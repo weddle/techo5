@@ -39,11 +39,13 @@ func (r *paint) playerPowerKey(box image.Rectangle, kind int, dual bool, p dashP
 	}
 	r.roundFill(box, float64(box.Dy())/2, fill, fill)
 	if dual {
-		label := "tessera_on"
+		var label string
 		if kind == mediaPartTurnOff {
-			label = "tessera_off"
+			label = tr("tessera_off")
+		} else {
+			label = tr("tessera_on")
 		}
-		r.tessLine(box.Inset(2), tr(label), min(24, box.Dy()*2/5), true, ink)
+		r.tessLine(box.Inset(2), label, min(24, box.Dy()*2/5), true, ink)
 		return
 	}
 	r.tessKeyIcon("power", box, box.Dy()*3/5, ink)
