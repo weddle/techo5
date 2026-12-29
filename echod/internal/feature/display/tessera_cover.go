@@ -19,7 +19,6 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/fastjpeg"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/picscale"
-	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
 )
 
 // A player's cover on the Tessera page (#1013): a media player's tile bigger than one cell, on and with
@@ -52,12 +51,9 @@ type tessCoverSet struct {
 }
 
 type tessCover struct {
-	mark     string      // the cover it is of
-	img      *image.RGBA // the cover at the key's size, nil until it comes
-	fetching bool
-	want     string    // a newer cover asked for while this one was on its way
-	failed   time.Time // when it last would not come
-	drawn    time.Time
+	tessPicture
+	mark   string // the most recently requested cover
+	failed time.Time
 }
 
 // fetchTessCover is a player's cover from Home Assistant's proxy for it; a variable for the tests.
@@ -75,66 +71,78 @@ func tessCoverBig(t tessera.Placed) bool {
 	return t.Display == "cover" || (t.Cols >= 2 || t.Rows >= 2) && len(t.Controls) == 0
 }
 
-// frame is entity's cover named mark at size, nil until there is one; the first ask for a cover at
-// a given size fetches it.
+// frame fetches a cover once for each mark and size. A newer mark
+// takes precedence even if the player changes back while a load waits.
 func (s *tessCoverSet) frame(entity, mark string, size image.Point) *image.RGBA {
-	if mark == "" || size.X <= 0 || size.Y <= 0 {
+	if mark == "" || !tessPictureFits(size) {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	for k, c := range s.covers {
-		if !c.fetching && now.Sub(c.drawn) > tessCoverIdle {
-			delete(s.covers, k)
-		}
-	}
 	key := tessCoverKey{entity: entity, size: size}
-	c, ok := s.covers[key]
-	if !ok || c.mark != mark {
-		if ok && c.fetching {
-			c.drawn = now
-			c.want = mark
-			return nil // the one on its way is let finish: it is dropped for this one when it lands
-		}
-		c = &tessCover{mark: mark}
+	c := s.covers[key]
+	if c == nil || !s.current(key, c, now) {
+		c = &tessCover{tessPicture: newTessPicture(s.covers, size, func(c *tessCover) *tessPicture { return &c.tessPicture })}
 		s.covers[key] = c
+		// No later request is needed to let an idle cover go.
+		c.timer = time.AfterFunc(tessCoverIdle, func() {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			now := time.Now()
+			if s.current(key, c, now) {
+				c.timer.Reset(tessCoverIdle - now.Sub(c.drawn))
+			}
+		})
 	}
 	c.drawn = now
-	if c.img == nil && !c.fetching && now.Sub(c.failed) > tessCoverRetry {
-		c.fetching = true
-		safe.Go("tessera cover", func() { s.fetch(key, mark) })
+	if c.mark != mark {
+		c.mark, c.img, c.failed = mark, nil, time.Time{}
+	}
+	if c.img == nil && !c.busy && now.Sub(c.failed) >= tessCoverRetry {
+		c.busy = tessPictures.submit(c.ctx, func() { s.fetch(key, c) })
 	}
 	return c.img
 }
 
-// fetch gets key's cover, scales it to fill key.size and keeps it, if the tile still wants it.
-func (s *tessCoverSet) fetch(key tessCoverKey, mark string) {
-	img, err := s.load(key.entity, key.size)
+// Called under mu. An old request may finish after eviction or expiry,
+// even after the same player has returned at the same size.
+func (s *tessCoverSet) current(key tessCoverKey, c *tessCover, now time.Time) bool {
+	if s.covers[key] != c {
+		return false
+	}
+	if now.Sub(c.drawn) >= tessCoverIdle {
+		delete(s.covers, key)
+		c.stop()
+		return false
+	}
+	return true
+}
+
+func (s *tessCoverSet) fetch(key tessCoverKey, c *tessCover) {
 	s.mu.Lock()
-	c := s.covers[key]
-	if c == nil {
+	mark := c.mark // the latest request when a fetch slot is available
+	s.mu.Unlock()
+
+	img, err := s.load(c.ctx, key.entity, key.size)
+	s.mu.Lock()
+	now := time.Now()
+	if !s.current(key, c, now) {
 		s.mu.Unlock()
 		return
 	}
-	c.fetching = false
+	c.busy = false
 	if c.mark != mark {
+		// Go to the back of the queue for the latest cover. Neither a
+		// picture nor an error for the old mark belongs to this one.
+		c.busy = tessPictures.submit(c.ctx, func() { s.fetch(key, c) })
 		s.mu.Unlock()
-		return // another cover is wanted since: the next frame asks for it
+		return
 	}
 	if err != nil {
-		c.failed = time.Now()
-		// A newer cover asked for meanwhile is asked for again now, not at some later redraw: only a
-		// cover that came wakes the page otherwise.
-		wake := s.wake
-		if c.want == "" || c.want == mark {
-			wake = nil
-		}
+		c.failed = now
 		s.mu.Unlock()
 		slog.Debug("tessera cover", "entity", key.entity, "err", err)
-		if wake != nil {
-			wake()
-		}
 		return
 	}
 	c.img = img
@@ -148,8 +156,11 @@ func (s *tessCoverSet) fetch(key tessCoverKey, mark string) {
 var errCoverLarge = errors.New("a cover too large to show")
 
 // load fetches entity's cover and scales it to fill size, cut at the edges.
-func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func (s *tessCoverSet) load(parent context.Context, entity string, size image.Point) (*image.RGBA, error) {
+	if !tessPictureFits(size) {
+		return nil, errNoTile
+	}
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 	var b []byte
 	var err error
@@ -166,11 +177,15 @@ func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height)*4 > libPicMost {
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > libPicMost/4 {
 		return nil, errCoverLarge
 	}
 	// One at a time, with the cameras' snapshots.
-	tessDecoding <- struct{}{}
+	select {
+	case tessDecoding <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	defer func() { <-tessDecoding }()
 	var src image.Image
 	if format == "jpeg" {

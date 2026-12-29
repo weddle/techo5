@@ -51,7 +51,7 @@ func TestTesseraRobotStillContainsWholeMap(t *testing.T) {
 		return buf.Bytes(), nil
 	}
 	for _, e := range []string{"image.vacuum", "camera.map"} {
-		got, err := tessCovers.load(e, image.Pt(90, 90))
+		got, err := tessCovers.load(context.Background(), e, image.Pt(90, 90))
 		if err != nil {
 			t.Fatal(err)
 		}
