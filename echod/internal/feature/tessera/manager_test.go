@@ -4,14 +4,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/hapeers"
 )
 
 const managerInbox = "text.synthetic_tile_settings"
+
+// Register an in-memory connection, never a real socket. This helper is
+// also available when tests are built without the display feature.
+func managerPeer(t *testing.T) func() {
+	t.Helper()
+	leave := hapeers.Default.Joined(&net.TCPAddr{IP: net.IPv4(192, 0, 2, 7)})
+	t.Cleanup(leave)
+	return leave
+}
 
 func TestTesseraManagerButtonLabels(t *testing.T) {
 	for _, title := range []string{"", "Study"} {
@@ -28,7 +39,7 @@ func TestTesseraManagerButtonLabels(t *testing.T) {
 func managerFixture(t *testing.T, r *Receiver, rev string) *Screen {
 	t.Helper()
 	answer := hello(t, r)
-	if !slices.Contains(answer.Features, "button") || !slices.Contains(answer.Features, "tile_press") || slices.Contains(answer.Features, "media_library") {
+	if !slices.Contains(answer.Features, "button") || !slices.Contains(answer.Features, "tile_press") || !slices.Contains(answer.Features, "media_library") {
 		t.Fatalf("unexpected features %v", answer.Features)
 	}
 	for n, body := range []string{
@@ -61,6 +72,7 @@ func managerEvents(t *testing.T) func() []component.Event {
 }
 
 func TestTesseraManagerRoutesStockPressPayloads(t *testing.T) {
+	managerPeer(t)
 	r, _ := newTestReceiver(t)
 	if a := hello(t, r); slices.Contains(a.Features, "button") || slices.Contains(a.Features, "tile_press") {
 		t.Error("callbacks advertised without permission")
@@ -109,6 +121,7 @@ func TestTesseraManagerRoutesStockPressPayloads(t *testing.T) {
 }
 
 func TestTesseraManagerRequiresCurrentLayoutAndSession(t *testing.T) {
+	managerPeer(t)
 	r, _ := newTestReceiver(t)
 	r.managerEnabled(true)
 	s := managerFixture(t, r, rev1)
@@ -137,28 +150,29 @@ func TestTesseraManagerRequiresCurrentLayoutAndSession(t *testing.T) {
 	}
 	assertIdle("before a matching begin")
 	begin := `"op":"begin","inbox":"text.synthetic_tile_settings","pages":2,"tiles":3,"home":0`
-	if a := r.Receive(packet(2, rev1, begin)); a.Status != StatusSynced {
-		t.Fatalf("same layout: %s", a.Status)
+	if a := r.Receive(packet(2, rev1, begin)); a.Status != StatusLoading || a.Applied {
+		t.Fatal("linked media needs fresh tiles even at the same revision")
 	}
+	managerFixture(t, r, rev1)
 	next := s.View(time.Now()).Pages[0].Tiles[1].PressGrant
 	if next == 0 || next == grant {
 		t.Error("new link did not replace the stale grant")
 	}
 	play(grant)
 	assertIdle("from an old frame")
-	r.Receive(packet(3, rev2, begin))
+	r.Receive(packet(8, rev2, begin))
 	play(next)
-	r.Receive(packet(4, rev2, `"op":"commit"`))
-	r.Receive(packet(5, rev1, `"op":"ping"`))
+	r.Receive(packet(9, rev2, `"op":"commit"`))
+	r.Receive(packet(10, rev1, `"op":"ping"`))
 	play(next)
 	assertIdle("during an incomplete transaction")
-	r.Receive(packet(6, rev1, begin))
+	r.Receive(packet(11, rev1, begin))
 	next = s.View(time.Now()).Pages[0].Tiles[1].PressGrant
-	r.Receive(packet(7, rev2, `"op":"ping"`))
-	r.Receive(packet(8, rev1, `"op":"ping"`))
+	r.Receive(packet(12, rev2, `"op":"ping"`))
+	r.Receive(packet(13, rev1, `"op":"ping"`))
 	play(next)
 	assertIdle("after resend")
-	r.Receive(packet(9, rev1, begin))
+	r.Receive(packet(14, rev1, begin))
 	next = s.View(time.Now()).Pages[0].Tiles[1].PressGrant
 	r.managerEnabled(false)
 	play(next)
@@ -175,6 +189,7 @@ func TestTesseraManagerRequiresCurrentLayoutAndSession(t *testing.T) {
 }
 
 func TestTesseraManagerRejectsMalformedPresses(t *testing.T) {
+	managerPeer(t)
 	r, _ := newTestReceiver(t)
 	r.managerEnabled(true)
 	s := managerFixture(t, r, rev1)
@@ -218,5 +233,128 @@ func TestTesseraManagerRejectsMalformedPresses(t *testing.T) {
 	check()
 	if c := services(); len(c) != 1 || c[0].Service != "light.toggle" || c[0].Data["entity_id"] != "light.demo" || len(events()) != 0 {
 		t.Error("local toggle targeted the wrong entity")
+	}
+}
+
+func TestManagerPressRequiresSamePeer(t *testing.T) {
+	for _, tc := range []struct{ kind, tile string }{
+		{"button", `"entity":"screen.button","state":"ok","o":{"bk":"5","bt":"e"}`},
+		{"override", `"entity":"light.room","state":"on","o":{"bk":"5","bt":"e"}`},
+		{"favorite", `"entity":"media_player.demo","state":"idle","o":{"display":"favorite"}`},
+		{"task", demoTodo},
+		{"draft", demoTodo},
+		{"history", `"entity":"sensor.demo","state":"on","a":{}`},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			leave := managerPeer(t)
+			s := inputFixture(t, true, tc.tile)
+			p := s.View(time.Now()).Pages[0].Tiles[0]
+			grant := p.PressGrant
+			switch tc.kind {
+			case "task":
+				grant, _, _ = p.TaskAccess()
+			case "draft":
+				grant, _, _ = p.TaskAccess()
+				Task(0, p.Entity, rev1, "edit:start", grant)
+				editKeys(p.Entity, "key:x")
+				if panel := s.View(time.Now()).Panel; panel == nil || panel.Editor == nil || !panel.Editor.Valid {
+					t.Fatal("expected an editable draft")
+				}
+			case "history":
+				grant = p.linkGrant
+			}
+			if grant == 0 {
+				t.Fatal("manager never connected")
+			}
+			events := 0
+			defer component.Fire.Listen(func(component.Event) { events++ })()
+			direct := calls(t)
+			leave()
+			managerPeer(t) // same address, new connection, no hello
+			switch tc.kind {
+			case "task":
+				Task(0, p.Entity, rev1, "edit:tick:8", grant)
+			case "draft":
+				editKeys(p.Entity, "save")
+			case "history":
+				if OpenPanel(0, p.Entity, rev1) {
+					t.Fatal("history opened under the old session")
+				}
+			default:
+				if dest, handled := Press(0, p.Entity, rev1, grant, false); dest != "" || !handled {
+					t.Fatal("unexpected fallback after reconnect")
+				}
+				s.Tap(0, p.Entity, time.Now())
+			}
+			if p := s.View(time.Now()); p.Panel != nil || p.Pages[0].Tiles[0].PressGrant != 0 || p.Pages[0].Tiles[0].linkGrant != 0 || events != 0 || len(direct()) != 0 {
+				t.Fatal("stale panel, grant, event or direct action")
+			}
+		})
+	}
+}
+
+func TestManagerRenegotiatesAfterPeerChange(t *testing.T) {
+	const begin = `"op":"begin","inbox":"text.synthetic_tile_settings","pages":1,"tiles":1,"home":0,"keepalive":120`
+	const tile = `"entity":"light.room","state":"on","o":{"bk":"5","bt":"e"}`
+	leave := managerPeer(t)
+	s := inputFixture(t, true, tile)
+	r := s.recv
+	grant := func() uint64 { return s.View(time.Now()).Pages[0].Tiles[0].PressGrant }
+	old := grant()
+	stopOther := hapeers.Default.Joined(&net.TCPAddr{IP: net.IPv4(192, 0, 2, 8)})
+	defer stopOther()
+	if grant() != 0 {
+		t.Fatal("ambiguous peer retained callbacks")
+	}
+	if a := r.Receive(packet(4, rev1, `"op":"commit"`)); a.Status != StatusResend || a.Session != "" || slices.Contains(a.Features, "button") {
+		t.Fatal("duplicate commit was acknowledged on another connection")
+	}
+	if a := hello(t, r); slices.Contains(a.Features, "button") || slices.Contains(a.Features, "tile_press") {
+		t.Fatal("advertised callbacks with two peers")
+	}
+	stopOther()
+	if a := r.Receive(packet(1, rev1, begin)); a.Status != StatusResend || grant() != 0 {
+		t.Fatal("losing one peer armed a stale profile")
+	}
+	leave()
+	managerPeer(t)
+	if a := hello(t, r); !slices.Contains(a.Features, "button") || grant() != 0 {
+		t.Fatal("a new hello must offer, but not authorize, buttons")
+	}
+	if a := r.Receive(packet(1, rev1, begin)); a.Status != StatusLoading || a.Applied {
+		t.Fatal("another peer reused the earlier slot mapping")
+	}
+	for i, body := range []string{`"op":"page","p":0,"title":"Home"`, `"op":"tile","i":0,"slot":5,` + tile, `"op":"commit"`} {
+		r.Receive(packet(i+2, rev1, body))
+	}
+	fresh := grant()
+	if old == 0 || fresh == 0 || fresh == old {
+		t.Fatal("did not renew grant after commit")
+	}
+	got := managerEvents(t)
+	Press(0, "light.room", rev1, old, false)
+	if len(got()) != 0 {
+		t.Fatal("accepted stale touch on new connection")
+	}
+	Press(0, "light.room", rev1, fresh, false)
+	if len(got()) != 1 || got()[0].Name != "esphome.screen_button" {
+		t.Fatal("fresh press did not recover")
+	}
+}
+
+func TestManagerNoPeerPreservesNativeTile(t *testing.T) {
+	s := inputFixture(t, true, `"entity":"switch.fan","state":"off","o":{}`)
+	got := calls(t)
+	s.Tap(0, "switch.fan", time.Now())
+	if c := got(); len(c) != 1 || c[0].Service != "switch.toggle" || c[0].Data["entity_id"] != "switch.fan" {
+		t.Fatal("lost ordinary direct action")
+	}
+	if s.recv.Layout().ManagerActions {
+		t.Fatal("unkeyed fallback was saved as manager-enabled")
+	}
+	managerPeer(t)
+	hello(t, s.recv)
+	if a := s.recv.Receive(packet(1, rev1, `"op":"begin","inbox":"text.synthetic_tile_settings","pages":1,"tiles":1`)); a.Applied || a.Status != StatusLoading {
+		t.Fatal("unkeyed layout inherited manager permissions")
 	}
 }

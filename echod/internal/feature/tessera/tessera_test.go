@@ -218,6 +218,10 @@ func TestTesseraManagerSwitchNegotiatesWithoutRestart(t *testing.T) {
 	if !tt.managerActions.Get() || !config.Get().Tessera.ManagerActions || tt.inbox.Get() != StatusReady {
 		t.Fatal("switch did not invalidate previous link")
 	}
+	if a := hello(t, tt.recv); slices.Contains(a.Features, "button") || slices.Contains(a.Features, "tile_press") {
+		t.Error("opt-in alone advertised a manager link")
+	}
+	managerPeer(t)
 	if a := hello(t, tt.recv); !slices.Contains(a.Features, "button") || !slices.Contains(a.Features, "tile_press") {
 		t.Error("missing opted-in capabilities")
 	}

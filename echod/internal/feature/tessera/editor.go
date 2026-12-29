@@ -142,6 +142,7 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 	}
 	var call component.Call
 	var event component.Event
+	var grant uint64
 	s.recv.with(func(l *Layout) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -181,6 +182,7 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 		value := t.State
 		var suggestions []string
 		todo := func(action string) map[string]string {
+			grant = t.grant
 			event = component.Event{Name: "esphome.screen_todo", Data: map[string]string{
 				"inbox": l.Begin.Inbox, "session": r.session, "rev": rev, "entity": entity, "i": strconv.Itoa(i), "a": action,
 			}}
@@ -244,7 +246,7 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 		p.draft = nil
 	})
 	if event.Name != "" {
-		component.Fire.Emit(event)
+		s.emitManager(grant, event)
 	}
 	if call.Service != "" {
 		component.CallService.Emit(call)

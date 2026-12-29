@@ -95,11 +95,13 @@ func TestTesseraCalendarDetailUsesOneVisibleEvent(t *testing.T) {
 	send(11, 4, answerEvent)
 	leave()
 	keyedLampPeer(t, 31)
-	if read().Detail != nil {
+	if s.View(time.Now()).Panel != nil {
 		t.Fatal("detail after reconnect")
 	}
 	input("panel-close")
-	send(12, 4, answerEvent)
+	if a := s.recv.Receive(packet(12, rev1, `"view":4,`+answerEvent)); a.Status != StatusResend {
+		t.Fatal("accepted an earlier peer's event response")
+	}
 	if PanelOpen() || len(direct()) != 0 {
 		t.Fatal("unexpected panel or service")
 	}

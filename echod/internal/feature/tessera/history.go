@@ -69,6 +69,7 @@ func (s *Screen) requestHistory(i int, entity, rev string, hours int) {
 		return
 	}
 	var event component.Event
+	var grant uint64
 	var view uint32
 	s.recv.with(func(l *Layout) {
 		s.mu.Lock()
@@ -92,7 +93,7 @@ func (s *Screen) requestHistory(i int, entity, rev string, hours int) {
 		if r.historyView == 0 {
 			r.historyView++
 		}
-		view = r.historyView
+		view, grant = r.historyView, p.grant
 		p.view, p.asked = view, now
 		p.history = &History{Hours: hours, Loading: true}
 		event = component.Event{Name: "esphome.screen_history", Data: map[string]string{
@@ -100,7 +101,7 @@ func (s *Screen) requestHistory(i int, entity, rev string, hours int) {
 			"view": strconv.FormatUint(uint64(view), 10),
 		}}
 	})
-	if event.Name == "" {
+	if event.Name == "" || !s.emitManager(grant, event) {
 		return
 	}
 	time.AfterFunc(historyTimeout, func() {
@@ -111,7 +112,6 @@ func (s *Screen) requestHistory(i int, entity, rev string, hours int) {
 			Changed.Emit(struct{}{})
 		}
 	})
-	component.Fire.Emit(event)
 	Changed.Emit(struct{}{})
 }
 

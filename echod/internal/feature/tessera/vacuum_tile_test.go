@@ -12,6 +12,7 @@ const robotFacts = `{"bat":72,"room":"Kitchen","vc":{"map":{"e":"image.demo_floo
 
 func liveRobot(t *testing.T, kind, state string, enabled bool) *Screen {
 	t.Helper()
+	managerPeer(t)
 	r, _ := newTestReceiver(t)
 	r.managerEnabled(enabled)
 	hello(t, r)

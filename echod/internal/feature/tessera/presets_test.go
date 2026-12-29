@@ -59,6 +59,7 @@ func TestTesseraPresetRejectsPartialEffectsAndInvalidValues(t *testing.T) {
 
 func linkedScreen(t *testing.T) *Screen {
 	t.Helper()
+	managerPeer(t)
 	r, _ := newTestReceiver(t)
 	r.managerEnabled(true)
 	hello(t, r)

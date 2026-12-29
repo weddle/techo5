@@ -17,7 +17,15 @@ import (
 var peerChanges atomic.Uint64
 
 func init() {
-	hapeers.Default.Changed.Listen(func(struct{}) { peerChanges.Add(1) })
+	hapeers.Default.Changed.Listen(func(struct{}) {
+		peerChanges.Add(1)
+		// Ask for a fresh frame even if the old peer never sends another
+		// packet. Display listeners can read the receiver and must not
+		// block the API connection's own goroutine.
+		if current.Load() != nil {
+			go Changed.Emit(struct{}{})
+		}
+	})
 }
 
 func peerEpoch() uint64 {
@@ -76,12 +84,32 @@ func (r *Receiver) managerEnabled(on bool) {
 // insufficient when a layout was restored from disk.
 func (r *Receiver) managerGrant(now time.Time) uint64 {
 	m, a := r.manager, r.active
-	if !m.enabled || m.seen.IsZero() || now.Sub(m.seen) > managerGrace ||
+	if r.managerLink() == 0 || m.seen.IsZero() || now.Sub(m.seen) > managerGrace ||
 		r.session == "" || r.status != StatusSynced || r.pending != nil || a == nil || !a.ManagerActions || a.refresh ||
 		!strings.HasPrefix(a.Begin.Inbox, "text.") || !validTileEntity(a.Begin.Inbox) {
 		return 0
 	}
 	return m.generation
+}
+
+// Recheck the grant after constructing a callback and before handing it
+// to the API. Never emit under the receiver lock, and never enqueue a
+// missed event to send on a later connection.
+func (s *Screen) emitManager(grant uint64, event component.Event) bool {
+	if grant == 0 || current.Load() != s {
+		return false
+	}
+	var live bool
+	r := s.recv
+	r.with(func(l *Layout) {
+		d := event.Data
+		live = l != nil && d["session"] == r.session && d["rev"] == l.Rev &&
+			d["inbox"] == l.Begin.Inbox && grant == r.managerGrant(time.Now())
+	})
+	if live {
+		component.Fire.Emit(event)
+	}
+	return live
 }
 
 type press struct {
@@ -230,7 +258,9 @@ func (s *Screen) press(i int, entity, rev string, grant uint64, hold bool, now t
 		} else {
 			data["key"], data["press"] = o.ButtonKey, action
 		}
-		component.Fire.Emit(component.Event{Name: name, Data: data})
+		if !s.emitManager(grant, component.Event{Name: name, Data: data}) {
+			return "", true
+		}
 	}
 	if p.local == "toggle" {
 		Call(entity, domain(entity)+".toggle", nil)

@@ -219,8 +219,8 @@ type Layout struct {
 	Pages []Page `json:"pages"`
 	Tiles []Tile `json:"tiles"`
 
-	// A cached fallback for a different opt-in state needs a full layout, even
-	// when the editor revision has not changed.
+	// A cached fallback for a different negotiated manager profile needs
+	// a full layout, even when the editor revision has not changed.
 	ManagerActions bool `json:"manager_actions,omitempty"`
 
 	// Backgrounds are the tiles' backgrounds an appearance message changed, by tile, which until then are
@@ -520,6 +520,14 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		return r.hello(env), false
 	}
 
+	// Do not acknowledge an old peer's retries or accept a begin that
+	// would silently switch profiles in the middle of its session.
+	// Only a fresh hello may associate a new keyed connection.
+	if r.manager.enabled && r.session != "" && r.peerEpoch != peerEpoch() {
+		r.session, r.request, r.seq, r.pending = "", "", 0, nil
+		return r.answer(StatusResend), false
+	}
+
 	// The sender retries an unacknowledged packet once, byte for byte. Re-acknowledge just
 	// the most recent success, without applying it again or retaining household text.
 	digest := sha256.Sum256([]byte(raw))
@@ -532,14 +540,14 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		return r.answer(StatusResend), false
 	}
 
-	if r.peerEpoch != 0 && (r.peerEpoch != peerEpoch() || !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace) {
+	if !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace {
 		r.dropMembers()
 	}
 	status, saved := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
 		r.lastPacket, r.lastStatus = digest, status
-		if r.manager.enabled && status == StatusSynced && r.pending == nil {
+		if status == StatusSynced && r.pending == nil && r.managerLink() != 0 {
 			if env.Op == "begin" || env.Op == "commit" {
 				// A ping alone cannot arm a restored layout.
 				r.manager.generation++
@@ -562,11 +570,17 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
+	previous := r.peerEpoch
 	r.peerEpoch = 0
 	if r.manager.enabled {
 		r.peerEpoch = peerEpoch()
 	}
 	if r.active != nil {
+		if previous != 0 && previous != r.peerEpoch {
+			// Even a peer at the same address can have different button
+			// actions or task handles behind the same editor revision.
+			r.active.relink = true
+		}
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
@@ -714,7 +728,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			return r.refuse(errInvalid), false
 		}
 		r.active, r.pending = r.pending, nil
-		r.active.ManagerActions = r.manager.enabled
+		r.active.ManagerActions = r.managerLink() != 0
 		r.active.gotPages, r.active.gotTiles = nil, nil
 		slog.Info("tessera: layout in force", "rev", r.active.Rev, "pages", len(r.active.Pages), "tiles", len(r.active.Tiles))
 		return r.set(StatusSynced), true
@@ -763,7 +777,10 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		r.pending = nil
 		return r.refuse(errInvalid), false
 	}
-	if a := r.active; a != nil && !a.refresh && !a.relink && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles && (!r.manager.enabled || a.Begin.Inbox == b.Inbox) {
+	linked := r.managerLink() != 0
+	if a := r.active; a != nil && !a.refresh && !a.relink && a.Rev == env.Rev &&
+		a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles &&
+		a.ManagerActions == linked && (!linked || a.Begin.Inbox == b.Inbox) {
 		r.pending = nil
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
@@ -965,11 +982,8 @@ func (r *Receiver) answer(status string) Answer {
 		return 0
 	}
 	features := slices.Clone(r.caps.Features)
-	if r.manager.enabled {
-		features = append(features, "button", "tile_press")
-	}
 	if r.managerLink() != 0 {
-		features = append(features, "media_library", "calendar_detail")
+		features = append(features, "button", "tile_press", "media_library", "calendar_detail")
 	}
 	if r.groupLink("cover") != 0 {
 		features = append(features, "group_covers")

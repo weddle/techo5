@@ -11,6 +11,7 @@ import (
 const taskListFixture = `"entity":"todo.notes","state":"3","o":{"size":"square"},"x":{"todo":{"v":1,"f":31,"n":3,"d":1,"i":[[7,2,"First",-1],[4,0,"Second",0],[9,0,"Third",1],[5,1,"Previous"]],"s":["Café","Tulips","Tiny","{{ unsafe }}","Cut…"]}}`
 
 func TestTesseraTaskFeedbackTracksAcknowledgedHandles(t *testing.T) {
+	managerPeer(t)
 	events := taskEvents(t)
 	s := inputFixture(t, true, taskListFixture)
 	const id = "todo.notes"
@@ -43,6 +44,7 @@ func TestTesseraTaskFeedbackTracksAcknowledgedHandles(t *testing.T) {
 }
 
 func TestTesseraTaskFeedbackDropsOnStaleList(t *testing.T) {
+	managerPeer(t)
 	for _, tc := range []string{"rev", "lost", "denied", "new-item", "cancel"} {
 		t.Run(tc, func(t *testing.T) {
 			s := inputFixture(t, true, taskListFixture)
@@ -74,6 +76,7 @@ func TestTesseraTaskFeedbackDropsOnStaleList(t *testing.T) {
 }
 
 func TestTesseraTaskSuggestionsArePrivateAndNeedAnExplicitAdd(t *testing.T) {
+	managerPeer(t)
 	got := taskEvents(t)
 	s := inputFixture(t, true, taskListFixture)
 	const id = "todo.notes"

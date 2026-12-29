@@ -24,6 +24,7 @@ func taskEvents(t *testing.T) func() []component.Event {
 }
 
 func TestTesseraTodoItemsAreManagerHandles(t *testing.T) {
+	managerPeer(t)
 	got := taskEvents(t)
 	direct := calls(t)
 	s := inputFixture(t, true, demoTodo)
@@ -69,6 +70,7 @@ func TestTesseraTodoItemsAreManagerHandles(t *testing.T) {
 }
 
 func TestTesseraTodoRejectsUnsafeInput(t *testing.T) {
+	managerPeer(t)
 	for _, tc := range []struct{ name, from, to string }{
 		{"optout", "", ""}, {"view-only", `"size":"square"`, `"tap":"none"`}, {"flags", `"f":31`, `"f":0`}, {"duplicate", `[3,1`, `[8,1`}, {"bad-id", `[3,1`, `[-1,1`}, {"waiting", `"v":1`, `"v":1,"w":1`},
 	} {

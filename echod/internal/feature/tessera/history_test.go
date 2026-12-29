@@ -12,6 +12,7 @@ import (
 const demoTimeline = `"kind":"timeline","start":10000,"end":13600,"off":0,"slots":96,"states":[["On","FFB300",1800],["Off","CFCFCF",1800]],"seg":[[0,0,0,1800,1800],[48,1,1800,3600,1800]],"words":[["on","On"],["off","Off"]],"active":0,"began":1`
 
 func TestTesseraHistoryRequiresLivePanel(t *testing.T) {
+	managerPeer(t)
 	direct := calls(t)
 	var got []map[string]string
 	defer component.Fire.Listen(func(e component.Event) {
