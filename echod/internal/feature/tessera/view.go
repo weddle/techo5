@@ -122,8 +122,8 @@ type Placed struct {
 	Days    []Day
 	Hourly  bool
 	Weather *WeatherCard `json:"-"`
-	// Graph is the recent history of a sensor tile the layout sets to display graph, oldest first and
-	// NaN where there was none yet: drawn as a line where the tile has room for one.
+	// Graph holds the supplied history of a graph, ring meter or sensor
+	// widget, oldest first and NaN wherever no sample was reported.
 	Graph []float64
 	// Controls are the rows of controls the add-on says the card draws, in order: setpoint and mode
 	// for a thermostat, volume and playback for a player, buttons and position for a cover, brightness
@@ -402,6 +402,11 @@ func livePage(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		}
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
+			// Only a numeric ring can use the optional trace. The sender
+			// omits the meter style for its default ring.
+			if f := pl.Face; f != nil && f.Meter != nil && (f.Style == "" || f.Style == "ring") && len(t.History) > 0 {
+				pl.Graph = graph(t.History)
+			}
 			// While a pause is pending, rem can still be the full preset
 			// from the running state. Wait for the new state's own times.
 			if holding && p.was != t.State && pl.Face != nil && pl.Face.Kind == "timer" {
