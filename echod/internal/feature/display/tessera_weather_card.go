@@ -152,7 +152,7 @@ func (c *tessInfo) weatherTrend(icons *renderer, b image.Rectangle, t tessera.Pl
 	y := tessBand(b, 0, 38).Max.Y
 	c.fillRect(image.Rect(b.Min.X, y, b.Max.X, y+1), line)
 	for j, d := range t.Days {
-		cell := image.Rect(b.Min.X+b.Dx()*j/n, b.Min.Y, b.Min.X+b.Dx()*(j+1)/n, b.Max.Y)
+		cell := tessForecastColumn(b, j, n)
 		if j != 0 {
 			c.fillRect(image.Rect(cell.Min.X, y, cell.Min.X+1, cell.Max.Y), line)
 		}

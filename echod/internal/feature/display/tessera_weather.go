@@ -617,6 +617,13 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	return true
 }
 
+// Distribute leftover pixels between cells. Even one extra pixel in
+// alternating cells can select a different font size for the same clock.
+func tessForecastColumn(b image.Rectangle, i, n int) image.Rectangle {
+	x := b.Min.X + i*b.Dx()/n
+	return image.Rect(x, b.Min.Y, x+b.Dx()/n, b.Max.Y)
+}
+
 // The weather panel has its own trend view. Keep its short fallback
 // plain and reserve space for a daily curve only on the tile.
 func (r *paint) tessForecastColumns(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
@@ -661,7 +668,7 @@ func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPa
 		}
 	}
 	for i, d := range t.Days {
-		cell := image.Rect(b.Min.X+i*b.Dx()/n, b.Min.Y, b.Min.X+(i+1)*b.Dx()/n, b.Max.Y)
+		cell := tessForecastColumn(b, i, n)
 		// Separate adjacent minus signs, units and probabilities as well
 		// as their headings.
 		gap := min(8, cell.Dx()/12)

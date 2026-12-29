@@ -111,3 +111,22 @@ func TestTesseraWeatherWeekPaging(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraWeatherWeekEqualClockWidths(t *testing.T) {
+	// At 69/70 and 83/84 pixels the clock would switch font sizes.
+	for _, dimensions := range [][2]int{{556, 8}, {664, 8}, {1004, 12}} {
+		width, n := dimensions[0], dimensions[1]
+		b := image.Rect(13, 30, 13+width, 240)
+		edge := b.Min.X
+		for i := range n {
+			cell := tessForecastColumn(b, i, n)
+			if cell.Dx() != width/n || cell.Min.X < edge || cell.Min.X-edge > 1 || !cell.In(b) {
+				t.Fatalf("width %d, column %d/%d at %v", width, i, n, cell)
+			}
+			edge = cell.Max.X
+		}
+		if b.Max.X-edge > 1 {
+			t.Fatalf("unused space at %d", width)
+		}
+	}
+}
