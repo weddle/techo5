@@ -192,6 +192,41 @@ func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error
 // darkened more under the name (fadeFoot).
 const tessCoverShade = 90
 
+// Keep the small status line legible even against a white sleeve. The
+// extra shade fades out below the heading, leaving the rest of the art
+// at its usual brightness.
+func (r *paint) shadeTessCover(b image.Rectangle) {
+	washOver(r.dst, b, color.RGBA{A: tessCoverShade})
+	fadeFoot(r.dst, b)
+	head := b
+	head.Max.Y = b.Min.Y + min(b.Dy()/2, r.s(62))
+	if !tessBrightCover(r.dst, head) {
+		return
+	}
+	const top = 112
+	washOver(r.dst, head, color.RGBA{A: top})
+	h := min(head.Dy(), b.Dy()/6)
+	for i := range h {
+		y := head.Max.Y + i
+		washOver(r.dst, image.Rect(b.Min.X, y, b.Max.X, y+1), color.RGBA{A: uint8(top * (h - i) / (h + 1))})
+	}
+}
+
+// A small highlight can hide a whole word. Look for a bright patch
+// under the heading without shading already dark artwork a second time.
+func tessBrightCover(img *image.RGBA, b image.Rectangle) bool {
+	b = b.Intersect(img.Rect)
+	for y := b.Min.Y; y < b.Max.Y; y += 3 {
+		for x := b.Min.X; x < b.Max.X; x += 3 {
+			i := img.PixOffset(x, y)
+			if luma(img.Pix[i], img.Pix[i+1], img.Pix[i+2]) > 64 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // tessCoverTile draws t's cover filling b, darkened for the words drawn over it, and says the colors to
 // draw them in: light words on the dark picture, whatever the page's colors. False while there is no
 // cover to draw.
@@ -204,8 +239,7 @@ func (r *paint) tessCoverTile(b image.Rectangle, t tessera.Placed, pal dashPal) 
 		return pal, pal.card, false
 	}
 	xdraw.Draw(r.dst, b, img, image.Point{}, xdraw.Src)
-	washOver(r.dst, b, color.RGBA{0, 0, 0, tessCoverShade})
-	fadeFoot(r.dst, b)
+	r.shadeTessCover(b)
 	r.roundPicture(b, pal.rad, pal.bg)
 	over := pal
 	over.text, over.sub = color.RGBA{255, 255, 255, 255}, color.RGBA{0xdd, 0xdd, 0xdd, 255}

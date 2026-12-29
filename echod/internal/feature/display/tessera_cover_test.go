@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"image"
+	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"path/filepath"
 	"testing"
@@ -16,6 +18,33 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
+
+func TestTesseraCoverHeadingContrast(t *testing.T) {
+	for _, size := range []image.Point{{800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}} {
+		dst := image.NewRGBA(image.Rectangle{Max: size})
+		r := newRenderer(dst)
+		b := image.Rect(10, 12, size.X/2, size.Y*2/3)
+		for _, shade := range []uint8{0, 96, 255} {
+			sleeve := color.RGBA{shade, shade, shade, 255}
+			draw.Draw(dst, b, image.NewUniform(sleeve), image.Point{}, draw.Src)
+			r.shadeTessCover(b)
+			x := b.Min.X + b.Dx()/2
+			status := color.RGBA{0xdd, 0xdd, 0xdd, 255}
+			for y := b.Min.Y; y < b.Min.Y+r.s(11)+r.s(48); y++ {
+				if colorContrast(status, dst.RGBAAt(x, y)) < 4.5 {
+					t.Fatalf("%v weak status contrast on shade %d at y=%d", size, shade, y)
+				}
+				if shade == 96 && dst.RGBAAt(x, y).R < 60 {
+					t.Fatalf("%v shaded an already dark heading twice", size)
+				}
+			}
+			middle := dst.RGBAAt(x, b.Min.Y+b.Dy()/2)
+			if abs(int(middle.R)-int(shade)*(255-tessCoverShade)/255) > 1 || dst.RGBAAt(b.Min.X-1, b.Min.Y).A != 0 {
+				t.Fatalf("%v header shade spilled outside its band", size)
+			}
+		}
+	}
+}
 
 // A player's tile bigger than one cell draws the cover of what it plays, filling the tile and darkened
 // under its words, once it has come, fetched once for each picture; a tile of one cell, and a player
