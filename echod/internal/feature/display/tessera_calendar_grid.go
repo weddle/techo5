@@ -127,36 +127,46 @@ func (g *tessCalendar) week(b image.Rectangle) {
 		return
 	}
 	var events []hass.Event
-	allDay := false
-	first, last := 8, 20
+	var above [7][]int
+	bands := 0
+	first, last := 24, 0
 	inWeek := g.today >= start && g.today < start+7
 	if inWeek {
-		first = max(0, min(13, g.minute/60-1))
-		last = min(24, max(first+11, g.minute/60+1))
+		first, last = max(0, g.minute/60-1), min(24, g.minute/60+2)
 	}
 	for i, e := range g.a.Events {
 		if g.hidden(e) || e.End <= start*1440 || e.Start >= (start+7)*1440 {
 			continue
 		}
-		if e.AllDay || !sameDay(g.when(e.Start), g.when(e.End-1)) {
-			allDay = true
+		if e.AllDay || e.End-e.Start >= 1440 {
+			for j := range above {
+				day := start + j
+				if e.Start < (day+1)*1440 && e.End > day*1440 {
+					above[j] = append(above[j], i)
+					bands = max(bands, len(above[j]))
+				}
+			}
 			continue
 		}
 		events = append(events, hass.Event{Calendar: strconv.Itoa(i), Start: g.when(e.Start), End: g.when(e.End)})
+		if !sameDay(g.when(e.Start), g.when(e.End-1)) {
+			// layoutDay clips both sides of a short overnight event.
+			first, last = 0, 24
+			continue
+		}
 		first = min(first, g.when(e.Start).Hour())
 		last = max(last, g.when(e.End-1).Hour()+1)
 	}
-	if h := g.a.Settings.Hours; h[0] >= 0 && h[1] <= 24 && h[0] < h[1] {
-		first, last = h[0], h[1]
-	}
-	axis := min(96, b.Dx()/10)
+	first, last = agendaHours(first, last, g.a.Settings.Hours)
+	axis := min(80, b.Dx()/10)
 	head.Min.X += axis
 	g.dayStrip(head, start)
 	b.Min.Y = head.Max.Y + g.gap
 	b.Min.X += axis
 	band := b
-	if allDay {
-		band.Max.Y = band.Min.Y + min(54, max(27, b.Dy()/10))
+	if bands > 0 {
+		bands = min(bands, max(1, min(3, b.Dy()/125)))
+		band.Max.Y = band.Min.Y + bands*max(28, min(42, b.Dy()/14))
 		b.Min.Y = band.Max.Y + g.gap
 	}
 	body := b
@@ -183,18 +193,13 @@ func (g *tessCalendar) week(b image.Rectangle) {
 		if day < g.a.First || day > g.a.Last {
 			continue
 		}
-		if allDay {
-			var rows []int
-			for k, e := range g.a.Events {
-				if !g.hidden(e) && (e.AllDay || !sameDay(g.when(e.Start), g.when(e.End-1))) && e.Start < (day+1)*1440 && e.End > day*1440 {
-					rows = append(rows, k)
-				}
-			}
-			slot := image.Rect(x0+1, band.Min.Y, x1-1, band.Max.Y)
-			if len(rows) == 1 {
-				g.entry(rows[0], slot)
-			} else if len(rows) > 1 {
-				g.button(slot, infoKey{id: "panel-cal-date:" + strconv.Itoa(day), text: "+" + strconv.Itoa(len(rows))})
+		for row := range min(bands, len(above[j])) {
+			top := band.Min.Y + row*band.Dy()/bands
+			slot := image.Rect(x0+1, top, x1-1, top+band.Dy()/bands-2)
+			if row == bands-1 && len(above[j]) > bands {
+				g.button(slot, infoKey{id: "panel-cal-date:" + strconv.Itoa(day), text: "+" + strconv.Itoa(len(above[j])-row)})
+			} else {
+				g.entry(above[j][row], slot)
 			}
 		}
 		for _, e := range layoutDay(events, g.date(day), 27/step) {
@@ -222,4 +227,18 @@ func (g *tessCalendar) week(b image.Rectangle) {
 		g.roundFill(label, 10, now, now)
 		g.tessLine(label, tessTime(g.when(g.minute), g.p.Tile.Clock24h), 18, true, g.pal.bg)
 	}
+}
+
+// Fit a readable working day around the appointments and current time.
+// Leave an explicitly configured range alone, including a full 24 hours.
+func agendaHours(first, last int, hours [2]int) (int, int) {
+	if hours[0] >= 0 && hours[1] <= 24 && hours[0] < hours[1] {
+		return hours[0], hours[1]
+	}
+	if first >= last {
+		return 8, 20
+	}
+	width := max(11, last-first)
+	first = max(0, min(24-width, first-(width-(last-first))/2))
+	return first, first + width
 }

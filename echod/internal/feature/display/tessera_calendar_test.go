@@ -12,6 +12,66 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraCalendarWeekHours(t *testing.T) {
+	for _, c := range []struct {
+		first, last int
+		hours       [2]int
+		want        [2]int
+	}{
+		{9, 18, [2]int{}, [2]int{8, 19}},
+		{0, 24, [2]int{}, [2]int{0, 24}},
+		{23, 24, [2]int{}, [2]int{13, 24}},
+		{0, 1, [2]int{}, [2]int{0, 11}},
+		{24, 0, [2]int{}, [2]int{8, 20}},
+		{0, 24, [2]int{7, 16}, [2]int{7, 16}},
+	} {
+		start, end := agendaHours(c.first, c.last, c.hours)
+		if [2]int{start, end} != c.want {
+			t.Errorf("%+v got %d through %d", c, start, end)
+		}
+	}
+}
+
+func TestTesseraCalendarOvernight(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	sz := image.Pt(1280, 800)
+	r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+	a := &tessera.Agenda{First: 0, Last: 6, Year: 2026, Month: 12, Day: 29, Events: []tessera.Event{
+		{Start: 1320, End: 1800, Title: "Late shift"},
+		{Start: 120, End: 1560, Title: "A full day"},
+		{Start: 0, End: 1440, AllDay: true, Title: "Holiday"},
+		{Start: 0, End: 1440, AllDay: true, Title: "Closure"},
+		{Start: 0, End: 1440, AllDay: true, Title: "Anniversary"},
+	}}
+	p := &tessera.Panel{Mode: "week", Tile: tessera.Placed{Face: &tessera.Face{Agenda: a}, Clock24h: true}}
+	c := &tessInfo{paint: &r.paint, p: p, pal: r.tessPalette(), gap: 12}
+	g := tessCalendar{tessInfo: c, a: a, base: time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), minute: 875}
+	g.week(r.dst.Bounds())
+	var overnight, dayLong []image.Rectangle
+	more := false
+	for j, z := range c.zones {
+		for _, before := range c.zones[:j] {
+			if z.r.Overlaps(before.r) {
+				t.Fatalf("overlap %s, %s", z.ctl, before.ctl)
+			}
+		}
+		switch z.ctl {
+		case a.EventKey(0):
+			overnight = append(overnight, z.r)
+		case a.EventKey(1):
+			dayLong = append(dayLong, z.r)
+		case "panel-cal-date:0":
+			more = more || z.r.Min.Y > 50
+		}
+	}
+	if len(overnight) != 2 || overnight[0].Min.Y <= overnight[1].Min.Y || len(dayLong) != 2 || dayLong[0].Min.Y != dayLong[1].Min.Y || !more {
+		t.Fatalf("overnight %v, full day %v, overflow %v", overnight, dayLong, more)
+	}
+	if text := g.times(a.Events[0]); !strings.Contains(text, "22:00") || !strings.Contains(text, "06:00") || len(text) <= len("22:00 – 06:00") {
+		t.Errorf("ambiguous interval %q", text)
+	}
+}
+
 func TestTesseraCalendarCard(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })

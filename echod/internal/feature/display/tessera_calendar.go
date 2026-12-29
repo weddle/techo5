@@ -192,7 +192,13 @@ func (g *tessCalendar) times(e tessera.Event) string {
 	if e.AllDay {
 		return locale.AllDay(screenLang())
 	}
-	return tessTime(g.when(e.Start), g.p.Tile.Clock24h) + " – " + tessTime(g.when(e.End), g.p.Tile.Clock24h)
+	start, end := g.when(e.Start), g.when(e.End)
+	left, right := tessTime(start, g.p.Tile.Clock24h), tessTime(end, g.p.Tile.Clock24h)
+	if !sameDay(start, end) {
+		left = locale.ShortWeekday(start, screenLang()) + " " + left
+		right = locale.ShortWeekday(end, screenLang()) + " " + right
+	}
+	return left + " – " + right
 }
 func (g *tessCalendar) entry(i int, b image.Rectangle) {
 	e := g.a.Events[i]
@@ -203,11 +209,34 @@ func (g *tessCalendar) entry(i int, b image.Rectangle) {
 	if id := g.a.EventKey(i); id != "" {
 		g.hit(b, id)
 	}
-	b.Min.X += min(g.gap, b.Dx()/8) + 2
-	b.Max.X -= min(g.gap, b.Dx()/8)
-	if b.Dy() >= 40 && b.Dx() >= 76 {
+	margin := min(g.gap, b.Dx()/13)
+	b.Min.X += margin + 2
+	b.Max.X -= margin
+	if !e.AllDay && b.Dy() >= 46 && b.Dx() >= 110 {
 		g.tessLabel(tessBand(b, 50, 98), g.times(e), min(24, b.Dy()*2/5), false, tessLegible(ink, bg, g.pal), false)
 		b = tessBand(b, 2, 50)
+	}
+	// Split narrow, tall event blocks at words before clipping the title.
+	if b.Dy() >= 38 && b.Dx() >= 42 {
+		for _, size := range []int{22, 20, 18, 16, 14} {
+			face := g.textFacePx(true, size)
+			if face == nil {
+				continue
+			}
+			m := face.Metrics()
+			h := m.Ascent.Ceil() + m.Descent.Ceil()
+			if 2*h > b.Dy() {
+				continue
+			}
+			if lines := g.tessLabelLines(face, g.title(e), b.Dx(), 2, false, 0); len(lines) == 2 {
+				y := b.Min.Y + (b.Dy()-2*h)/2 + m.Ascent.Ceil()
+				for n, line := range lines {
+					g.text(face, line, b.Min.X, y+n*h, g.pal.text)
+				}
+				return
+			}
+			break
+		}
 	}
 	g.tessLabel(b, g.title(e), min(30, b.Dy()*3/4), true, g.pal.text, false)
 }
