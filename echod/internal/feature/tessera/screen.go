@@ -591,15 +591,24 @@ func entityState(t Tile) (string, map[string]any, bool) {
 		a["media_artist"] = artist
 	}
 	if domain(id) == "alarm_control_panel" {
+		// AlarmOf accepts integer masks. A negative or fractional wire
+		// number must not create arm modes through integer conversion.
+		if _, ok := presetInt(a, "supported_features", 0, 63); !ok {
+			delete(a, "supported_features")
+		}
+		// Only the manager's own options and saved-code marker can
+		// change the keypad. Never take these derived keys from attrs.
+		delete(a, "techo5_code_saved")
+		delete(a, "techo5_send_after")
 		// What the add-on sends a panel's tile beyond Home Assistant's attributes: the option that sends
 		// the code on its own, extras saying the code is saved on Home Assistant's side, and the latest
 		// refusal ([id, "code" or "open", what is open]).
 		n := 0 // "off", or "4" to "8", as text or as a number
-		switch v := attrs(t.O)["send_after"].(type) {
-		case string:
+		o := attrs(t.O)
+		if v, ok := o["send_after"].(string); ok && len(v) == 1 {
 			n, _ = strconv.Atoi(v)
-		case float64:
-			n = int(v)
+		} else if v, ok := presetInt(o, "send_after", 4, 8); ok {
+			n = v
 		}
 		if n >= 4 && n <= 8 {
 			a["techo5_send_after"] = float64(n)

@@ -309,6 +309,7 @@ type alarmSheet struct {
 	entity    string
 	opened    *sheetOrigin // manual Tessera keypad only
 	auto      bool         // it opened by itself for an alarm going off (alarm_wake.go)
+	input     alarmInput   // the operation and keypad these digits belong to
 	code      string       // the digits typed, until sent
 	action    string       // the service chosen, when it needs a code that is still to be typed
 	msg       string       // "Not accepted", until the next touch
@@ -316,6 +317,22 @@ type alarmSheet struct {
 	openUntil time.Time    // how long that message stays
 	idle      *time.Timer
 }
+
+// alarmInput identifies an operation, including a sole action chosen for
+// the user. It contains no entered data. A pending alarm becoming triggered
+// still needs the same Disarm keypad.
+type alarmInput struct {
+	entity, format, action string
+	features, slots        int
+	armRequired, keypad    bool
+}
+
+func (v *alarmView) input() alarmInput {
+	return alarmInput{entity: v.now.Entity, format: v.now.CodeFormat, action: v.chosen,
+		features: v.now.Features, slots: v.slots, armRequired: v.now.ArmRequired, keypad: v.keypad}
+}
+
+func (s *alarmSheet) tileAlarm() bool { return s.opened != nil || s.auto }
 
 // alarmButton is one of the panel's buttons as the sheet shows it.
 type alarmButton struct {
@@ -660,6 +677,13 @@ func (s *alarmSheet) view(now dashboard.AlarmNow, at time.Time) *alarmView {
 			v.chosen = v.buttons[0].service // Disarm is the one thing to send
 		}
 	}
+	if s.tileAlarm() {
+		input := v.input()
+		if !v.keypad || input != s.input {
+			s.code, v.digits = "", 0
+		}
+		s.input = input
+	}
 	return v
 }
 
@@ -673,14 +697,18 @@ func (d *Display) alarmTap(x, y int) bool {
 		return false
 	}
 	now, ok := s.panelNow()
-	if !ok {
+	if !ok || s.auto && !alarmActive(now.State) {
 		d.alarmClose(s)
 		return true
 	}
 	at := alarmClock()
 	s.judge(now, at)
 	v := s.view(now, at)
-	z, hitService, in := d.r.alarmHit(x, y)
+	z, hitService, drawn, in := d.r.alarmHit(x, y)
+	if s.tileAlarm() && (z.kind == alarmPartKey || z.kind == alarmPartAction) && drawn != v.input() {
+		d.wake()
+		return true // an old key cannot enter a digit into a different operation
+	}
 	s.touch(d)
 	switch {
 	case !in || z.kind == alarmPartDone:
@@ -707,6 +735,18 @@ func (d *Display) alarmButton(s *alarmSheet, v *alarmView, b alarmButton, at tim
 		return
 	}
 	s.mu.Lock()
+	if s.tileAlarm() {
+		if s.input != v.input() {
+			s.mu.Unlock()
+			return
+		}
+		// Typing before the first choice is allowed. Changing a
+		// previously selected (or automatic) choice starts afresh.
+		if s.input.action != "" && s.input.action != b.service {
+			s.code = ""
+		}
+		s.input.action = b.service
+	}
 	s.action, s.msg = b.service, ""
 	code := s.code
 	s.mu.Unlock()
@@ -734,6 +774,10 @@ func (d *Display) alarmKey(s *alarmSheet, v *alarmView, key string, at time.Time
 		}
 	default:
 		s.mu.Lock()
+		if s.tileAlarm() && (!v.keypad || s.input != v.input()) {
+			s.mu.Unlock()
+			return
+		}
 		limit := alarmMaxCode
 		if v.sends {
 			limit = v.slots
@@ -755,13 +799,27 @@ func (d *Display) alarmKey(s *alarmSheet, v *alarmView, key string, at time.Time
 // the code is cleared as it is sent, and kept nowhere else. A call that carried one is judged later by
 // the state that follows (judge).
 func (d *Display) alarmSend(s *alarmSheet, v *alarmView, service, code string, at time.Time) {
-	if s.opened != nil {
+	if s.tileAlarm() {
 		d.mu.Lock()
 		current := d.dashAlarm == s
 		d.mu.Unlock()
-		if _, ok := s.panelNow(); !ok || !current {
+		now, ok := s.panelNow()
+		if !ok || !current || s.auto && (!alarmActive(now.State) || dashboard.Get().ActiveMode() != config.DashboardTessera) ||
+			now.SendAfter != v.slots || now.Features != v.now.Features ||
+			now.CodeFormat != v.now.CodeFormat || now.ArmRequired != v.now.ArmRequired ||
+			!slices.ContainsFunc(alarmButtonsOf(now), func(b alarmButton) bool {
+				return b.service == service && b.coded == (code != "")
+			}) {
 			d.alarmClose(s)
 			return
+		}
+		if code != "" {
+			s.mu.Lock()
+			matches := s.code == code && s.input.action == service && s.input.keypad
+			s.mu.Unlock()
+			if !matches {
+				return
+			}
 		}
 	}
 	if code != "" && alarmPending() {
@@ -1008,7 +1066,7 @@ func (r *renderer) alarmSheet(v *alarmView, th dashboard.Theme) {
 	for i, b := range v.buttons {
 		services[i] = b.service
 	}
-	r.setAlarm(zones, card, services)
+	r.setAlarmFor(zones, card, services, v.input())
 }
 
 // alarmParts is the alarm sheet's parts and the sheet itself where they were last drawn, under zmu:
@@ -1018,25 +1076,31 @@ type alarmParts struct {
 	alarmCard  image.Rectangle
 	// alarmServices are the services of the buttons as drawn, by their index in the zones.
 	alarmServices []string
+	alarmDrawn    alarmInput
 }
 
 // setAlarm keeps the alarm sheet's parts where they were drawn, for the touch goroutine.
 func (r *renderer) setAlarm(zones []mediaZone, card image.Rectangle, services []string) {
+	r.setAlarmFor(zones, card, services, alarmInput{})
+}
+
+func (r *renderer) setAlarmFor(zones []mediaZone, card image.Rectangle, services []string, input alarmInput) {
 	r.zmu.Lock()
-	r.alarmZones, r.alarmCard, r.alarmServices = zones, card, services
+	r.alarmZones, r.alarmCard, r.alarmServices, r.alarmDrawn = zones, card, services, input
 	r.zmu.Unlock()
 }
 
 // alarmAt is the part of the alarm sheet under x, y, and whether that is on the sheet at all.
 func (r *renderer) alarmAt(x, y int) (mediaZone, bool) {
-	z, _, in := r.alarmHit(x, y)
+	z, _, _, in := r.alarmHit(x, y)
 	return z, in
 }
 
 // alarmHit is alarmAt with the service of the button there, read under one hold of the lock with the
 // parts, so that the two are of the same frame.
-func (r *renderer) alarmHit(x, y int) (mediaZone, string, bool) {
+func (r *renderer) alarmHit(x, y int) (mediaZone, string, alarmInput, bool) {
 	r.zmu.Lock()
+	input := r.alarmDrawn
 	zones, card, services := slices.Clone(r.alarmZones), r.alarmCard, slices.Clone(r.alarmServices)
 	r.zmu.Unlock()
 	z, _, in := mediaHit(zones, card, x, y, r.s(sheetSlop))
@@ -1044,5 +1108,5 @@ func (r *renderer) alarmHit(x, y int) (mediaZone, string, bool) {
 	if in && z.kind == alarmPartAction && z.index < len(services) {
 		svc = services[z.index]
 	}
-	return z, svc, in
+	return z, svc, input, in
 }
