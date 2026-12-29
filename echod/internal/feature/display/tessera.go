@@ -1029,7 +1029,9 @@ func (d *Display) tessTap(x, y int) {
 func (d *Display) tessTapZone(t *dashTile) {
 	if tessera.PanelOpen() {
 		if t != nil && t.tessPanel && t.tessCurrent() {
-			if strings.HasPrefix(t.ctl, "panel-") {
+			if strings.HasPrefix(t.ctl, "edit:") {
+				tessera.Edit(t.tess-1, t.entity, t.tessRev, t.ctl)
+			} else if strings.HasPrefix(t.ctl, "panel-") {
 				tessera.PanelNav(t.tess-1, t.entity, t.tessRev, t.ctl)
 			} else {
 				d.tessControl(t.tess-1, t.entity, t.ctl)

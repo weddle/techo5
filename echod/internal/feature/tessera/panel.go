@@ -5,8 +5,10 @@ import "time"
 // Panel is a focused view of one tile. It is local, never serialized, and
 // rebuilt from current values on every redraw.
 type Panel struct {
-	Tile Placed
-	Page int
+	Tile    Placed
+	Page    int
+	CanEdit bool
+	Editor  *Editor
 }
 
 type panelRef struct {
@@ -14,6 +16,7 @@ type panelRef struct {
 	entity, rev string
 	page        int
 	grant       uint64
+	draft       *draft
 }
 
 func panelRows(p Placed) []string {
@@ -126,7 +129,15 @@ func (s *Screen) panelView(v *View) {
 				if p.I == ref.index && p.Entity == ref.entity && ref.grant == p.linkGrant {
 					p.Controls = panelRows(p)
 					if len(p.Controls) > 0 {
-						v.Panel = &Panel{Tile: p, Page: ref.page}
+						v.Panel = &Panel{Tile: p, Page: ref.page, CanEdit: p.input.max > 0}
+						if d := ref.draft; d != nil {
+							if d.rules == p.input && d.original == p.State {
+								copy := d.Editor
+								v.Panel.Editor = &copy
+							} else {
+								ref.draft = nil
+							}
+						}
 						return
 					}
 				}

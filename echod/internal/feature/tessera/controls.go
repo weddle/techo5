@@ -30,6 +30,7 @@ type ControlData struct {
 	Robot          *VacuumTile
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
+	input          textRules
 }
 
 // HA feature bits, as used by Tessera's catalogue and card controls.
@@ -131,6 +132,8 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		return
 	}
 	switch d {
+	case "text", "input_text":
+		p.input = editableText(t, o)
 	case "light":
 		p.Presets = lightPresets(t, a)
 	case "select", "input_select":

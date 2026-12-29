@@ -551,7 +551,7 @@ func (r *Receiver) hello(env envelope) Answer {
 			// After an answer timeout the sender keeps its acknowledged
 			// values. Request a new transaction for tiles whose links
 			// cannot survive a session boundary, even at the same revision.
-			if domain(t.Entity) == "vacuum" || domain(t.Entity) == "light" && strings.HasSuffix(tileOptions(*t).Controls, "presets") {
+			if d := domain(t.Entity); d == "text" || d == "input_text" || d == "vacuum" || d == "light" && strings.HasSuffix(tileOptions(*t).Controls, "presets") {
 				r.active.relink = true
 			}
 		}

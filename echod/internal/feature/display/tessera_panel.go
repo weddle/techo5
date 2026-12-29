@@ -65,9 +65,10 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	domain := tesseraDomain(t.Entity)
 	pad, gap := r.s(20), r.s(10)
 	picker := domain == "select" || domain == "input_select"
+	entry := picker || domain == "input_text" || domain == "text"
 	header := r.s(64)
 	width := r.s(740)
-	if picker {
+	if entry {
 		pad, gap, header, width = max(8, pad), max(5, gap), max(40, header), max(440, width)
 	}
 	w := min(r.w-2*pad, width)
@@ -91,15 +92,16 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 				mark.Max.X = mark.Min.X + min(mark.Dx()/3, mark.Dy())
 				text.Min.X = mark.Max.X
 			}
-			if picker {
+			if entry {
 				r.tessKeyIcon(icon, mark, max(18, r.s(26)), ink)
 			} else {
 				r.mdiIconIn(icon, mark, 26, ink)
 			}
 		}
-		if picker {
-			text.Min.X += gap
-			text.Max.X -= gap
+		if entry {
+			padX := min(gap, text.Dx()/10)
+			text.Min.X += padX
+			text.Max.X -= padX
 			r.tessLine(text, label, max(16, r.s(22)), lit, ink)
 		} else if f := r.textFace(false, 22); f != nil && label != "" {
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))
@@ -108,12 +110,20 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev})
 	}
 
-	key(image.Rect(left, pad, left+header, pad+header), "panel-close", "chevron-left", "", false)
+	back := "panel-close"
+	if p.Editor != nil {
+		back = "edit:cancel"
+	}
+	key(image.Rect(left, pad, left+header, pad+header), back, "chevron-left", "", false)
 	start := left + header + 2*gap
 	titleEnd := right
 	if list := t.Keys["toggle"]; len(list) > 0 {
 		btn := list[0]
 		key(image.Rect(right-header, pad, right, pad+header), btn.ID, btn.Icon, "", btn.Lit)
+		titleEnd -= header + 2*gap
+	}
+	if p.CanEdit && p.Editor == nil {
+		key(image.Rect(right-header, pad, right, pad+header), "edit:start", "pencil", "", true)
 		titleEnd -= header + 2*gap
 	}
 	title, subtitle := t.Name, t.Value
@@ -124,10 +134,13 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		subtitle = confirmLabel(t.Entity)
 	}
 	fc := r.faces()
-	if picker {
+	if entry {
 		head := image.Rect(start, pad, titleEnd, pad+header)
-		r.tessLine(tessBand(head, 0, 50), title, max(16, r.s(24)), true, pal.text)
-		r.tessLine(tessBand(head, 50, 100), subtitle, max(16, r.s(21)), false, pal.sub)
+		if subtitle != "" {
+			r.tessLine(tessBand(head, 50, 100), subtitle, max(16, r.s(21)), false, pal.sub)
+			head = tessBand(head, 0, 50)
+		}
+		r.tessLine(head, title, max(16, r.s(24)), true, pal.text)
 	} else {
 		r.text(fc.label, r.fit(fc.label, title, titleEnd-start), start, pad+r.s(26), pal.text)
 		if f := r.textFace(false, 21); f != nil {
@@ -135,6 +148,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		}
 	}
 
+	if p.Editor != nil {
+		r.tessEditor(p.Editor, pad+header+gap, pal, key)
+		r.setDash(zones, r.h)
+		return
+	}
 	if t.Face != nil && t.Face.Document != nil {
 		h := min(header, r.h/6)
 		base := r.h - pad - h
@@ -198,7 +216,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	y := pad + header + 2*gap
 	avail := r.h - pad - y
 	height := r.s(68)
-	if picker {
+	if entry {
 		height = max(42, height)
 	}
 	h := min(height, (avail+gap)/max(1, n)-gap)
@@ -241,7 +259,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			key(image.Rect(right-2*h, y, right, y+h), "panel-next", "chevron-right", "", false)
 		}
 		label := fmt.Sprintf("%d / %d", page+1, pages)
-		if picker {
+		if entry {
 			r.tessLine(image.Rect(left+2*h, y, right-2*h, y+h), label, max(16, r.s(20)), false, pal.sub)
 		} else {
 			r.text(fc.label, label, (r.w-r.width(fc.label, label))/2, y+h/2+r.s(9), pal.sub)
