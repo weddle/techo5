@@ -640,7 +640,12 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 	}
 	b.Min.Y = top.Max.Y
 	if b.Dy() < 75 && (target == 0 || b.Dy() < 40) {
-		r.tessLine(b, now+" "+reading, min(36, b.Dy()*3/5), true, pal.text)
+		caption := now + " " + reading
+		px := min(36, b.Dy()*3/5)
+		if r.width(r.textFacePx(true, 16), caption) > b.Dx() {
+			px = min(px, 14) // keep the unit on a long decimal reading
+		}
+		r.tessLine(b, caption, px, true, pal.text)
 		return
 	}
 	height := min(180, b.Dy())

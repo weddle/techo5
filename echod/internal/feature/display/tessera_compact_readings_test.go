@@ -96,3 +96,20 @@ func TestTesseraNarrowMeasuredHeading(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraShortMeasuredUnits(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 104, 96)
+	r := newRenderer(image.NewRGBA(b))
+	p := r.tessPaint(r.tessScale(image.Rect(0, 0, 116, 308)))
+	pal := p.tessPalette()
+	q := tessera.Placed{Entity: "climate.room", Name: "Climate", Value: "Heat", Icon: "thermostat", State: "heat"}
+	draw := func(reading string) []byte {
+		clear(r.dst.Pix)
+		p.tessMeasuredHeader(b, q, reading, pal, pal.card)
+		return bytes.Clone(r.dst.Pix)
+	}
+	if bytes.Equal(draw("-10,25°C"), draw("-10,25°F")) {
+		t.Error("current reading lost its temperature unit")
+	}
+}
