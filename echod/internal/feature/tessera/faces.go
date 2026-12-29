@@ -20,6 +20,7 @@ type Face struct {
 	Agenda              *Agenda
 	Power               *Power
 	Energy              *EnergyDay
+	NoReadings          bool `json:"-"`
 	Document            *Document
 	End                 int64
 	Remaining, Duration int
@@ -117,6 +118,26 @@ type EnergyDay struct {
 	Current  int          `json:"now"`
 }
 
+func energyDayOf(raw json.RawMessage) *EnergyDay {
+	var x struct{ Et *EnergyDay }
+	if json.Unmarshal(raw, &x) != nil || x.Et == nil || x.Et.Total == nil || !energyNumber(x.Et.Total, 1e12) {
+		return nil
+	}
+	day := x.Et
+	if len(day.Series) == 0 || !day.validBars(len(day.Series[0])) {
+		return nil
+	}
+	// The sender includes a zero total even when every bucket is null.
+	for _, layer := range day.Series {
+		for _, v := range layer {
+			if v != nil {
+				return day
+			}
+		}
+	}
+	return nil
+}
+
 func meterOf(t Tile) *Meter {
 	v, err := strconv.ParseFloat(t.State, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
@@ -181,18 +202,8 @@ func faceOf(t Tile, o options) *Face {
 	case "screen.energy":
 		return &Face{Kind: t.Entity, Style: o.Flow, Power: powerOf(t.X)}
 	case "screen.energy_today", "screen.solar_today":
-		var x struct{ Et *EnergyDay }
-		if json.Unmarshal(t.X, &x) == nil && x.Et != nil && x.Et.Total != nil {
-			// The sender sends a zero total even when every bucket is null.
-			for _, layer := range x.Et.Series {
-				for _, value := range layer {
-					if value != nil {
-						return &Face{Kind: t.Entity, Energy: x.Et}
-					}
-				}
-			}
-		}
-		return &Face{Kind: t.Entity}
+		day := energyDayOf(t.X)
+		return &Face{Kind: t.Entity, Energy: day, NoReadings: day == nil && t.State == "ok" && (o.Sub == "" || o.Sub == "auto")}
 	}
 	switch domain(t.Entity) {
 	case "weather":

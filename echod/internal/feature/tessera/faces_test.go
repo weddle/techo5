@@ -45,6 +45,25 @@ func TestTesseraStructuredCards(t *testing.T) {
 	}
 }
 
+func TestEnergyDaySamples(t *testing.T) {
+	for _, raw := range []string{
+		`{}`, `{"et":{"k":["grid"],"s":[],"u":0}}`,
+		`{"et":{"k":["grid"],"s":[[null,null]],"u":0}}`,
+		`{"et":{"k":["grid"],"s":[[1,0]]}}`,
+		`{"et":{"k":["grid"],"s":[[-1,null]],"u":1}}`,
+		`{"et":{"k":["grid"],"s":[[1,0]],"u":-1}}`,
+	} {
+		tile := Tile{Entity: "screen.energy_today", State: "ok", X: json.RawMessage(raw)}
+		if f := faceOf(tile, options{}); f.Energy != nil || !f.NoReadings {
+			t.Errorf("day with invalid samples showed a total %q", raw)
+		}
+		tile.State = "unknown"
+		if faceOf(tile, options{}).NoReadings {
+			t.Error("unknown state replaced by empty status")
+		}
+	}
+}
+
 func TestEnergyPowerSamples(t *testing.T) {
 	for _, readings := range []string{"0,null,0,0,0,0", "0,480,0,0,0,null", "0,480,0,0,0", "0,-1,0,0,0,0"} {
 		tile := Tile{Entity: "screen.energy", X: json.RawMessage(`{"h":3,"p":[` + readings + `]}`)}

@@ -15,6 +15,7 @@ import (
 )
 
 var energyLabels = map[string][7]string{
+	"empty":    {"No readings", "Keine Messwerte", "Sin lecturas", "Aucune mesure", "Nessuna lettura", "Sem leituras", "Нет показаний"},
 	"usage":    {"Usage", "Verbrauch", "Consumo", "Usage", "Consumo", "Consumo", "Расход"},
 	"devices":  {"Devices", "Geräte", "Dispositivos", "Appareils", "Dispositivi", "Dispositivos", "Устройства"},
 	"device":   {"Device", "Gerät", "Dispositivo", "Appareil", "Dispositivo", "Dispositivo", "Устройство"},

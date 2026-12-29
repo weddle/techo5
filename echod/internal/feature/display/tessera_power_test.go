@@ -15,6 +15,39 @@ import (
 
 const houseFlow = `{"h":7,"p":[550,250,0,0,120,680],"c":64,"f":[430,0,120,250,0,0,0],"d":[{"e":"sensor.kitchen","n":"Kitchen","w":320},{"e":"sensor.heat","n":"Heat","w":234},{"e":"sensor.lights","n":"Lighting","w":78},{"e":"sensor.fan","n":"Air","w":48},{"e":"light.fake","n":"Other"}]}`
 
+func TestTesseraEnergyTodayStatus(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	const none = `{"et":{"k":["solar"],"s":[[null,null]],"u":0}}`
+	const zero = `{"et":{"k":["solar"],"s":[[0,null]],"u":0}}`
+	const some = `{"et":{"k":["solar"],"s":[[1.25,null]],"u":1.25}}`
+	for _, id := range []string{"screen.energy_today", "screen.solar_today"} {
+		makeTile := func(x, o string) tessera.Placed {
+			return tessera.Place(tessOneControl(id, "ok", "{}", o, x), 4, 3).Pages[0].Tiles[0]
+		}
+		empty := makeTile(none, "{}")
+		hidden := makeTile(none, `{"icon":"none","tap":"none"}`)
+		silent := makeTile(none, `{"sub":"none"}`)
+		measured := makeTile(zero, "{}")
+		populated := makeTile(some, "{}")
+		if empty.Face.Energy != nil || !empty.Face.NoReadings || empty.Icon == "" || hidden.Icon != "" || hidden.Taps || silent.Face.NoReadings || measured.Face.NoReadings || measured.Face.Energy == nil || populated.Face.Energy == nil {
+			t.Fatalf("%s lost empty or measured state", id)
+		}
+		for _, size := range []image.Point{{102, 97}, {275, 205}, {550, 82}, {92, 230}, {800, 480}} {
+			draw := func(tile tessera.Placed) []byte {
+				frame := image.NewRGBA(image.Rectangle{Max: size})
+				r := newRenderer(frame)
+				p := r.tessPalette()
+				r.tessEnergyDay(frame.Bounds(), tile, p, p.card)
+				return frame.Pix
+			}
+			blank := draw(empty)
+			if bytes.Equal(blank, draw(hidden)) || bytes.Equal(blank, draw(silent)) || bytes.Equal(blank, draw(measured)) || bytes.Equal(draw(measured), draw(populated)) {
+				t.Errorf("%s %v lost badge, status, zero or measured chart", id, size)
+			}
+		}
+	}
+}
+
 func TestTesseraEnergyFlow(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)

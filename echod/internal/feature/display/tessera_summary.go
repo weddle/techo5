@@ -33,6 +33,10 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 	switch d {
 	case "text", "input_text", "button", "input_button":
 		ink = p.accent
+	case "screen":
+		if t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today" {
+			ink = p.accent
+		}
 	case "scene":
 		ink = swatches["purple"]
 	case "person", "device_tracker":

@@ -255,16 +255,25 @@ func (r *paint) tessEnergyDay(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		}
 		t.Name = energyWord(key) + " · " + tr("today")
 	}
+	if q == nil || q.Total == nil {
+		if t.Face.NoReadings {
+			t.Value = energyWord("empty")
+		}
+		// Center the complete status under its badge on a narrow column.
+		stack := b.Dx() < 224 || b.Dy() > b.Dx()*3/2
+		if b.Dy() >= 126 && (t.FullPage || stack) {
+			r.tessFullSummary(b, t, p, card)
+		} else {
+			r.tessEntityRow(b, t, p, card)
+		}
+		return
+	}
 	text, bars := tessBand(b, 0, 57), tessBand(b, 63, 98)
-	if t.Cols == 2 && b.Dx() > b.Dy()*3/2 && b.Dx() >= 276 && q != nil {
+	if t.Cols == 2 && b.Dx() > b.Dy()*3/2 && b.Dx() >= 276 {
 		text, bars = energyPart(b, 0, 2, 8), energyPart(b, 1, 2, 8)
 		text, bars = tessBand(text, 13, 87), tessBand(bars, 9, 91)
 	}
 	r.tessLine(tessBand(text, 0, 44), t.Name, min(40, text.Dy()/3), false, p.sub)
-	if q == nil || q.Total == nil {
-		r.tessLine(tessBand(b, 30, 82), tr("tessera_unavailable"), r.s(24), false, p.sub)
-		return
-	}
 	r.tessLine(tessBand(text, 44, 100), energyAmount(*q.Total), min(104, text.Dy()/2), true, p.text)
 	r.energyBars(bars, q, p, card, false, -1, nil)
 }
