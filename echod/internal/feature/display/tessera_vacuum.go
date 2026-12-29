@@ -67,6 +67,8 @@ func (r *paint) robotButton(b image.Rectangle, k tessera.ControlKey, pal dashPal
 	r.tessKeyIcon(k.Icon, b, side*3/5, ink)
 }
 
+const robotRoomWidth = 74
+
 // A large tile keeps its transport keys and status in a fixed footer. The
 // upper area is entirely for the map, room choices or routines.
 func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) ([]dashTile, bool) {
@@ -91,13 +93,26 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 		return k.ID == "vacuum-rooms" && (v.Kind != "map" || b.Dx() < 210) || k.ID == "vacuum-routines" && len(t.VacuumSettings) == 0 && v.Kind == "routines"
 	})
 	if len(keys) > 0 {
-		side := min(h, (b.Dx()-max(58, b.Dx()/3))/len(keys)-gap)
+		// A portrait cell can be barely a hundred pixels wide. Put the
+		// keys below the report when a single row would evict the map
+		// or leave too little room for the name and battery.
+		side := min(h, (b.Dx()-max(92, b.Dx()/3))/len(keys)-gap)
+		strip := foot
 		if side < tessMinKey {
-			return nil, false
+			side = min(h, (b.Dx()+gap)/len(keys)-gap)
+			if side < tessMinKey || hero.Dy()-side-gap < 72 {
+				return nil, false
+			}
+			strip.Min.Y = strip.Max.Y - side
+			strip.Max.X -= (b.Dx() - len(keys)*(side+gap) + gap) / 2
+			foot = foot.Sub(image.Pt(0, side+gap))
+			hero.Max.Y = foot.Min.Y - 2*gap
+		} else {
+			foot.Max.X -= len(keys) * (side + gap)
 		}
 		for _, k := range keys {
-			x := foot.Max.X - side
-			y := foot.Min.Y + (h-side)/2
+			x := strip.Max.X - side
+			y := strip.Min.Y + (strip.Dy()-side)/2
 			at := image.Rect(x, y, x+side, y+side)
 			bg, ink := lerp(card, pal.sub, 0.18), pal.text
 			if k.Lit || k.ID == "start" {
@@ -116,7 +131,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 				r.tessKeyIcon(k.Icon, at, min(46, side*3/5), ink)
 			}
 			zone(at, k.ID)
-			foot.Max.X = x - gap
+			strip.Max.X = x - gap
 		}
 	}
 
@@ -187,6 +202,11 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 				items.Min.X = picture.Max.X + gap
 			} else {
 				items.Min.Y = hero.Min.Y + hero.Dy()*3/5
+				// Two short text rows can preserve the room names when
+				// two icon columns would leave just an overflow count.
+				if len(v.Rooms) > 1 && hero.Dx() < 2*robotRoomWidth+gap && hero.Dy() >= 3*tessMinKey+2*gap {
+					items.Min.Y = min(items.Min.Y, hero.Max.Y-2*tessMinKey-gap)
+				}
 				picture.Max.Y = items.Min.Y - gap
 			}
 		} else {
@@ -227,9 +247,11 @@ func (r *paint) tessRobotChoices(b image.Rectangle, t tessera.Placed, pal dashPa
 	gap := max(3, min(12, min(b.Dx(), b.Dy())/24))
 	// Preserve a clear tap outside each visible choice for the main card.
 	// A routine list grows down first. The room grid grows across first.
-	minW, minH, maxW, maxH := 74, 53, 196, 158
+	minW, minH, maxW, maxH := robotRoomWidth, 53, 196, 158
 	if routines {
 		minW, minH, maxW, maxH = 170, 40, 474, 86
+	} else if v.Kind == "map_rooms" && b.Dx() < 2*minW+gap && b.Dy() < 2*minH+gap {
+		minH = tessMinKey
 	}
 	cols := min(n, 5, max(1, (b.Dx()+gap)/(minW+gap)))
 	rows := min(6, max(1, (b.Dy()+gap)/(minH+gap)))

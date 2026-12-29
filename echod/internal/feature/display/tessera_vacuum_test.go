@@ -347,3 +347,45 @@ func TestTesseraRobotButtonHierarchy(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraRobotNarrowMap(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, size := range []image.Point{{116, 204}, {116, 474}, {108, 182}} {
+		for _, kind := range []string{"map", "map_rooms"} {
+			p := robotTestTile(kind)
+			if kind == "map_rooms" {
+				p.Robot.Rooms = p.Robot.Rooms[:2]
+			}
+			p.Keys["buttons"] = append(p.Keys["buttons"], tessera.ControlKey{ID: "vacuum-routines", Icon: "tune"})
+			b := image.Rectangle{Max: size}
+			r := newRenderer(image.NewRGBA(b))
+			pal := r.tessPalette()
+			zones, ok := r.tessRobot(b, p, pal, pal.card)
+			if !ok {
+				t.Errorf("%s %v lost map to footer", kind, size)
+				continue
+			}
+			var picture, start, options bool
+			var picks int
+			for i, z := range zones {
+				if !z.r.In(b) || min(z.r.Dx(), z.r.Dy()) < tessMinKey {
+					t.Errorf("%s %v invalid %s at %v", kind, size, z.ctl, z.r)
+				}
+				for _, prev := range zones[:i] {
+					if z.r.Overlaps(prev.r) {
+						t.Errorf("%s %v overlapping controls", kind, size)
+					}
+				}
+				picture = picture || z.ctl == "vacuum-rooms" && z.r.Min.Y < size.Y/4
+				start = start || z.ctl == "start"
+				options = options || z.ctl == "vacuum-routines"
+				if strings.HasPrefix(z.ctl, "vacuum-pick:") {
+					picks++
+				}
+			}
+			if !picture || !start || !options || picks != len(p.Robot.Rooms) {
+				t.Errorf("%s %v: map, transport, options or room names missing", kind, size)
+			}
+		}
+	}
+}
