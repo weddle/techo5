@@ -192,3 +192,35 @@ func TestTesseraFavoriteDoesNotBorrowAnotherTrack(t *testing.T) {
 		t.Error("a confirmed favorite lost its playing mark")
 	}
 }
+
+func TestTesseraNamedLightPresets(t *testing.T) {
+	s := linkedScreen(t)
+	const light = `{"supported_features":4,"supported_color_modes":["hs"],"brightness":25,"effect":"Glow"}`
+	const rows = `{"rows":[{"e":"select.palette","s":"Ocean","c":3}],"nums":[{"e":"number.speed","lo":0,"hi":20,"st":2,"v":10}]}`
+	read := func(extra string) []Preset {
+		raw, _, _, ok := s.tile(0, "light.demo", time.Now())
+		if !ok {
+			t.Fatal("no lamp")
+		}
+		raw.State, raw.A, raw.X = "on", json.RawMessage(light), json.RawMessage(extra)
+		raw.O = json.RawMessage(`{"controls":"presets","presets":[{"b":10},{"b":10,"fx":"Glow","rw":[["select.palette","Ocean"],["number.speed",10]]},{"rw":[["select.palette","Ocean"]]},{"b":10,"fx":"Gold"}]}`)
+		return lightPresets(raw, attrs(raw.A))
+	}
+	first := read(rows)
+	if len(first) != 4 || !first[0].ShowLevel || first[0].Name() != "" || first[1].ShowLevel || !first[1].Selected || !first[2].Selected || first[3].Selected {
+		t.Fatal("the active named presets should be distinct from a plain brightness")
+	}
+	if first[1].Name() != "Glow" || first[2].Name() != "Ocean" || first[3].Name() != "Gold" {
+		t.Fatal("wrong effect or device preset name")
+	}
+	if next := read(`{"rows":[{"e":"select.palette","s":"Ocean","c":3}],"nums":[{"e":"number.speed","lo":0,"hi":20,"st":2}]}`); next[1].Selected || !next[2].Selected {
+		t.Fatal("missing numeric reading treated as a match")
+	}
+	if second := read(presetExtra); second[1].Selected || second[2].Selected || second[1].ID != first[1].ID {
+		t.Fatal("stale linked selection or changed control identity")
+	}
+	s.recv.managerEnabled(false)
+	if last := read(rows); last[1].Name() != "" || last[2].Name() != "" || last[1].Enabled || last[2].Enabled || last[1].Selected || last[2].Selected {
+		t.Fatal("retained a linked preset after revocation")
+	}
+}

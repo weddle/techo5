@@ -21,9 +21,26 @@ type Preset struct {
 }
 
 type presetRow struct {
-	entity string
-	option string
-	number float64
+	entity  string
+	option  string
+	number  float64
+	current bool
+}
+
+// Name is the effect or device preset the user chose. Never display a
+// helper's entity ID, or a choice from a disabled or incomplete preset.
+func (p Preset) Name() string {
+	if !p.Enabled {
+		return ""
+	}
+	name := p.effect
+	if p.Brightness == 0 && len(p.rows) == 1 {
+		name = p.rows[0].option
+	}
+	if lampLabel(name, 64) {
+		return name
+	}
+	return ""
 }
 
 func presetInt(m map[string]any, key string, lo, hi int) (int, bool) {
@@ -70,6 +87,7 @@ func (p *Preset) resolve(t Tile, a, m map[string]any) bool {
 			return false
 		}
 		if len(m) == 1 {
+			p.Selected = t.State == "on" && p.rowsCurrent()
 			return true
 		}
 	}
@@ -121,15 +139,24 @@ func (p *Preset) resolve(t Tile, a, m map[string]any) bool {
 		}
 		p.Color, p.Hue, p.Saturation = true, h%360, s
 	default:
-		p.ShowLevel = true
+		p.ShowLevel = p.ShowLevel || p.effect == ""
 	}
 	p.Selected = t.State == "on" && p.matches(a)
 	return true
 }
 
+func (p Preset) rowsCurrent() bool {
+	for _, row := range p.rows {
+		if !row.current {
+			return false
+		}
+	}
+	return true
+}
+
 func (p Preset) matches(a map[string]any) bool {
 	n, ok := num(a, "brightness")
-	if !ok || math.Abs(n*100/255-float64(p.Brightness)) > 1 || p.effect != "" && str(a, "effect") != p.effect || len(p.rows) > 0 {
+	if !ok || n < 0 || n > 255 || math.Abs(n*100/255-float64(p.Brightness)) > 1 || p.effect != "" && str(a, "effect") != p.effect || !p.rowsCurrent() {
 		return false
 	}
 	if p.Kelvin != 0 {
@@ -199,8 +226,14 @@ func (p *Preset) resolveRows(x map[string]any, raw any) bool {
 				if math.Abs(q-math.Round(q)) > 1e-6 {
 					return false
 				}
+				// A missing reading cannot select a preset. Compare on
+				// the reported scale, including fractional steps.
+				v, present := num(info, "v")
+				row.current = present && math.Abs(v-row.number) < math.Min(step/2, .5)
 			} else if count, ok := num(info, "c"); !ok || count < 1 {
 				return false
+			} else {
+				row.current = row.option != "unknown" && row.option != "unavailable" && str(info, "s") == row.option
 			}
 			matches++
 		}

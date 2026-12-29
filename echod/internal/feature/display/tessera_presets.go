@@ -25,9 +25,10 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 	var zones []dashTile
 	for _, p := range t.Presets {
 		at := image.Rect(x, y, x+width, y+width)
+		name := p.Name()
 		c := lerp(card, pal.sub, 0.4)
 		switch {
-		case !p.Enabled:
+		case !p.Enabled, name != "":
 		case p.Kelvin > 0:
 			c = kelvinRGB(float64(p.Kelvin))
 		case p.Color:
@@ -56,10 +57,25 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 		switch {
 		case !p.Enabled:
 			r.tessKeyIcon("lock-outline", at, width/2, ink)
-		case p.Brightness == 0:
+		case name != "":
+			// A named effect may set the same level as a plain dimmer
+			// preset. Give its name priority on small keys.
+			text := swatch
+			text.Min.X += width / 12
+			text.Max.X -= width / 12
+			if p.ShowLevel && p.Brightness > 0 && swatch.Dx() >= 50 {
+				r.tessLine(tessBand(text, 51, 88), strconv.Itoa(p.Brightness), min(32, width/4), false, ink)
+				text = tessBand(text, 12, 53)
+			}
+			if r.width(r.textFacePx(true, 14), name) > text.Dx() {
+				letters := []rune(name)
+				name = string(letters[:min(len(letters), 2)])
+			}
+			r.tessOptionText(text, name, min(44, swatch.Dx()/2), true, ink)
+		case p.Brightness == 0 || !p.ShowLevel && p.Kelvin == 0 && !p.Color:
 			r.tessKeyIcon("tune", at, width/2, ink)
 		case p.ShowLevel:
-			r.tessLine(swatch, strconv.Itoa(p.Brightness), min(swatch.Dx()/2, 52), true, ink)
+			r.tessOptionText(swatch, strconv.Itoa(p.Brightness), min(swatch.Dx()/2, 52), true, ink)
 		}
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: p.ID})
 		x += width + gap

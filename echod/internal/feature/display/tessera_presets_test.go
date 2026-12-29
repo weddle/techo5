@@ -108,3 +108,26 @@ func TestTesseraPresetPhysicalTouch(t *testing.T) {
 		t.Fatalf("disabled preset or body fired: %+v", c)
 	}
 }
+
+func TestTesseraLampPresetLabels(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 600, 480)))
+	pal := r.tessPalette()
+	for _, side := range []int{28, 56, 92} {
+		draw := func(name string) string {
+			clear(r.dst.Pix)
+			l := tessOneControl("light.demo", "on", `{"brightness":128,"supported_features":4}`,
+				`{"controls":"presets","presets":[{"b":10,"fx":"`+name+`"}]}`, "")
+			tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+			b := image.Rect(0, 0, side, side)
+			keys := r.tessPresetKeys(b, tile, pal, pal.card)
+			if len(keys) != 1 || keys[0].ctl != "preset:0" || keys[0].r != b {
+				t.Fatal("the caption changed the preset target")
+			}
+			return string(r.dst.Pix[:side*r.dst.Stride])
+		}
+		if draw("Glow") == draw("Wave") {
+			t.Errorf("different effects render alike at %d", side)
+		}
+	}
+}
