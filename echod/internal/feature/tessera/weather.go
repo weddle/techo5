@@ -1,0 +1,37 @@
+package tessera
+
+import (
+	"encoding/json"
+	"strconv"
+)
+
+// A standard tile and a sky tile can still receive both forecasts.
+// Keep the card independent of the subset chosen for the tile itself.
+type WeatherCard struct {
+	Daily, Hours []Day
+	Readings     []WeatherReading
+}
+
+type WeatherReading struct {
+	Icon, Value string
+}
+
+func weatherCard(x json.RawMessage, a map[string]any) *WeatherCard {
+	w := &WeatherCard{Daily: days(x), Hours: hours(x)}
+	// Units follow the originating weather service, including °F and
+	// imperial measurements. Do not substitute the sky animation inputs.
+	read := func(field, icon, unit string) {
+		if v, ok := num(a, field); ok && unit != "" {
+			w.Readings = append(w.Readings, WeatherReading{icon, strconv.FormatFloat(v, 'f', -1, 64) + unit})
+		}
+	}
+	read("apparent_temperature", "thermometer", str(a, "temperature_unit"))
+	read("humidity", "water-percent", "%")
+	read("wind_speed", "weather-windy", str(a, "wind_speed_unit"))
+	if wind, ok := num(a, "wind_bearing"); ok && wind >= 0 && wind <= 360 {
+		read("wind_bearing", "compass-outline", "°")
+	}
+	read("pressure", "gauge", str(a, "pressure_unit"))
+	read("visibility", "eye-outline", str(a, "visibility_unit"))
+	return w
+}

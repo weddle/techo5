@@ -6,6 +6,7 @@ import "time"
 // rebuilt from current values on every redraw.
 type Panel struct {
 	Tile             Placed
+	Mode             string
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
@@ -16,6 +17,7 @@ type panelRef struct {
 	index       int
 	entity, rev string
 	page        int
+	mode        string
 	grant       uint64
 	draft       *draft
 	view        uint32
@@ -31,6 +33,8 @@ func panelRows(p Placed) []string {
 		return []string{"document"}
 	}
 	switch domain(p.Entity) {
+	case "weather":
+		return []string{"weather"}
 	case "sensor", "binary_sensor", "switch", "input_boolean", "person":
 		if p.linkGrant != 0 {
 			return []string{"history"}
@@ -104,6 +108,9 @@ func OpenPanel(i int, entity, rev string) bool {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
+	if p.Weather != nil && o.Display == "hourly" {
+		s.panel.mode = "hours"
+	}
 	s.mu.Unlock()
 	if historyAllowed(t, o) {
 		hours := 24
@@ -148,7 +155,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 						if p.linkGrant != 0 && domain(p.Entity) == "todo" && p.Face != nil {
 							p.input = p.Face.Document.todoInput()
 						}
-						v.Panel = &Panel{Tile: p, Page: ref.page, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, CanEdit: p.input.max > 0, CanTick: p.input.tick}
 						if h := ref.history; h != nil {
 							if h.Loading && now.Sub(ref.asked) >= historyTimeout {
 								ref.history = &History{Hours: h.Hours, TimedOut: true}
@@ -193,6 +200,10 @@ func PanelNav(i int, entity, rev, what string) {
 	s.mu.Lock()
 	if p := s.panel; p != nil && p.index == i && p.entity == entity && p.rev == rev {
 		switch what {
+		case "panel-weather-days", "panel-weather-hours":
+			if domain(entity) == "weather" {
+				p.mode, p.page = what[len("panel-weather-"):], 0
+			}
 		case "panel-close":
 			if s.held[i].confirm {
 				delete(s.held, i)

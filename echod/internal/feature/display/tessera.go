@@ -266,6 +266,9 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		return
 	}
 	if v.Panel != nil {
+		if r.tessInformation(v.Panel, v.Rev, pal, now) {
+			return
+		}
 		r.tessPanel(v.Panel, v.Rev, adj, pal)
 		return
 	}

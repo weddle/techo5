@@ -86,8 +86,9 @@ type Placed struct {
 	Button       *ButtonStyle
 	// Days holds the chosen forecast in the sender's order. Hourly
 	// distinguishes the time labels from already localized weekdays.
-	Days   []Day
-	Hourly bool
+	Days    []Day
+	Hourly  bool
+	Weather *WeatherCard `json:"-"`
 	// Graph is the recent history of a sensor tile the layout sets to display graph, oldest first and
 	// NaN where there was none yet: drawn as a line where the tile has room for one.
 	Graph []float64
@@ -545,10 +546,11 @@ func describe(t Tile, o options, lang string) Placed {
 	// A sender can include both forecasts on every weather tile. Explicit
 	// standard, sky and watch tiles keep their chosen appearance. Layouts
 	// predating the display option still get their days on larger tiles.
-	if d == "weather" && !p.Gone && (o.Display == "" || o.Display == "forecast" || o.Display == "hourly") {
-		p.Days = days(t.X)
-		if o.Display == "hourly" {
-			if h := hours(t.X); len(h) >= 2 || len(h) == 1 && len(p.Days) == 0 {
+	if d == "weather" && !p.Gone {
+		p.Weather = weatherCard(t.X, a)
+		if o.Display == "" || o.Display == "forecast" || o.Display == "hourly" {
+			p.Days = p.Weather.Daily
+			if h := p.Weather.Hours; o.Display == "hourly" && (len(h) >= 2 || len(h) == 1 && len(p.Days) == 0) {
 				p.Days, p.Hourly = h, true
 			}
 		}

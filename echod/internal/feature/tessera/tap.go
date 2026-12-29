@@ -39,7 +39,7 @@ func plan(t Tile, o options) tapPlan {
 		}
 		return tapPlan{}
 	case o.Tap == "detail":
-		return tapPlan{detail: hasSheet(d) || readable(t.Entity) || historyAllowed(t, o), local: d == "camera"}
+		return tapPlan{detail: hasSheet(d) || d == "weather" || readable(t.Entity) || historyAllowed(t, o), local: d == "camera"}
 	case o.Tap == "toggle":
 		if canToggle(d) {
 			return tapPlan{call: component.Call{Service: d + ".toggle"}}
@@ -58,7 +58,7 @@ func plan(t Tile, o options) tapPlan {
 	switch {
 	case d == "camera" || t.Entity == "screen.settings":
 		return tapPlan{local: true}
-	case readable(t.Entity):
+	case d == "weather" || readable(t.Entity):
 		return tapPlan{detail: true}
 	case (d == "sensor" || d == "binary_sensor") && historyAllowed(t, o):
 		return tapPlan{detail: true}
