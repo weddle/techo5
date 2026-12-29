@@ -1,4 +1,124 @@
-**Experimental `weddle` branch.** [Build the native audio and Crown 6.18 changes](tools/weddle/README.md). The upstream release links and installation instructions below do not install this branch.
+# Tessera dashboards on TECHO5
+
+**Experimental branch `feature/crown-tessera` · [Code checkpoint e490cf2](https://github.com/Weddle/techo5/commit/e490cf2557eca8eb6a41f74ec6647c25b2b78a56) · [Compare with the fork base](https://github.com/Weddle/techo5/compare/beb01797a0f57f574d31c873ce9083a3b6322e3e...e490cf2557eca8eb6a41f74ec6647c25b2b78a56)**
+
+This branch lets Home Assistant bring up a chosen Tessera page on a rectangular TECHO5
+display. For example, an automation can show the Weather page temporarily and return to
+the previous view. Use [`display_pages`, `show_page` and `display_context`](docs/actions.md#show-a-page-for-an-activity)
+to list pages, select one or display it for a limited time. The automation chooses the page.
+No particular voice agent or Echo Show model is required.
+
+**Paused after offline visual checks.** The combined touch, interruption and hardware
+checks are still open. Treat this as a source preview. The release links below install
+upstream TECHO5. This branch inherits the [fork's build requirements](tools/weddle/README.md).
+
+> [!WARNING]
+> Back up a layout before editing it. Screen Manager 0.4.135 can classify TECHO5 as an
+> unknown board and strip sections on save. Start with a copy and leave both action
+> permissions off for viewing. An earlier simulation also showed a dashboard request
+> dismissing a pending security alarm keypad. Avoid automatic page changes on a display
+> used for alarm control until that behavior has been corrected and retested.
+
+## What changes from stock TECHO5
+
+The starting point is [`weddle` at beb0179](https://github.com/Weddle/techo5/tree/beb01797a0f57f574d31c873ce9083a3b6322e3e).
+Its [Tessera preview](https://github.com/Weddle/techo5/blob/beb01797a0f57f574d31c873ce9083a3b6322e3e/docs/dashboards.md#tessera-screens-preview)
+already accepted custom grids, repeated entities, up to eight pages and 64 tiles.
+Those limits stay the same. Tessera pages share TECHO5's [display loop](echod/internal/feature/display/display.go#L3392)
+and use its native fonts, icons and themes. Layouts and controls can look different
+from the editor preview. The voice and media packages are unchanged from the fork base.
+
+| Area | Stock preview | What this branch adds or changes |
+| --- | --- | --- |
+| Pages | Arrows, dots, swipes and detail pages | Dock, Home, sections, sidebars, consoles and page selection by ID, title or number from Home Assistant |
+| Tiles | Grid spans, icons, tints and basic inline controls | Size-aware labels and control rows, hidden icons, separate long-name and subtitle handling, and more detail panels |
+| Lights and appliances | Dimming, light colors, fan speed, thermostat and cover controls | Glow, presets, hue and white-temperature indicators, member controls, dual climate targets, water heaters, humidifiers and cover tilt |
+| Media | Album art, playback, volume and Music Assistant controls | Explicit player layouts, source selection, mute and speaker groups, plus a Home Assistant browser separate from the Music Assistant library |
+| Information | Sensor values, graphs and daily weather | Meters, history and energy views, hourly forecasts, Sun path, clock faces, templates and read-only calendars |
+| Other controls | Common entity taps, holds and vacuum room choices | Selectors, eligible plain-text editing, tasks, timers, alarm keypad, remote keys and more vacuum options |
+
+See [setup, grids and gestures](docs/dashboards.md#tessera-screens-preview),
+[action permissions](docs/dashboards.md#tessera-action-permissions) and
+[player controls](docs/dashboards.md#music-on-a-tessera-page). Direct ESPHome actions
+and **Tessera manager actions** are independent. Manager actions default to off.
+Some controls require both permissions and a fresh layout from a single, encrypted
+Home Assistant connection. Review custom tap and hold actions before enabling either.
+
+### What Screen Manager can actually send
+
+Stock [TECHO5 v1.6.90](https://github.com/HuskerMinion/techo5/blob/6da9b78e6ab162ff8e66f91f0d117be083f5dfbe/echod/internal/feature/tessera/tessera.go#L127-L145)
+and the fork base list two names in the protocol's `features` array, `plugins` and
+`vacuum_card`. This branch lists [21 by default](echod/internal/feature/tessera/tessera.go#L148-L172)
+and [28 with the tested manager connection](echod/internal/feature/tessera/protocol.go#L1133-L1146).
+These are negotiation flags. Several controls can share one flag, and the editor can
+hide a choice that an imported layout can still deliver.
+
+Of **147 tile and option profiles** sampled on the 1280×800 Show 8 (Crown), **137 passed
+visual review** in one or more sizes. The other ten break down as follows.
+
+| Profiles | Outcome with [Screen Manager 0.4.135](https://github.com/MaxGramser/homeassistant_espscreen/tree/c600ae4af5ed8055273967d5c20c6131e89cac86) |
+| --- | --- |
+| 7 refused | Camera and image in standard and live modes, person map, built-in map and call |
+| 2 substituted | Vacuum floor and wood floor fell back to another presentation. The branch leaves `vacuum_floor` unadvertised pending drag and permission checks. |
+| 1 native only | The Pride dial uses TECHO5's six-stripe design. It was excluded from paired visual sign-off. |
+
+World clock and Custom card remain the two built-in plugin renderers. Arbitrary ESP32
+plugins, Tessera screensavers and live robot tracking are outside this preview.
+Very small tiles can still shorten names or omit a secondary reading. See
+[preview limits](docs/dashboards.md#limits-of-the-preview).
+
+### What was tested
+
+The visual studies used synthetic data offline. The table identifies the source for
+each check. The larger studies predate the final caption and icon changes. The stock
+comparison above describes functionality. There is no equivalent stock visual pass
+rate to compare with the 137 profiles.
+
+| Source | Evidence |
+| --- | --- |
+| [cf3eeab](https://github.com/Weddle/techo5/commit/cf3eeab70a50aa2c204c8a0122dd23a4d5040ffe) | 5,226 static popup frames across 41 screen configurations. No geometry warnings or service calls. |
+| [74e10af](https://github.com/Weddle/techo5/commit/74e10afc019fa13073e03bae653b99ef25cfc417) | 29 complete dashboard renders, including simulated artwork. Six pages had matching Tessera previews for direct comparison. |
+| [669d362](https://github.com/Weddle/techo5/commit/669d36278efaa328b45686e25c3b047bb34c5123) | 55 grids, 37 pixel sizes and 165,705 native renders with zero automated layout warnings. Crown review covered 409 paired examples and three native-only examples. |
+| [576f3e2](https://github.com/Weddle/techo5/commit/576f3e26e39830ee252c67939242e2afbe9b25f7) | Linux ARMv7 cross-build with cgo disabled. All eight Spot packages that previously failed to compile built successfully. Spot and Dot do not run Tessera. |
+| [e490cf2](https://github.com/Weddle/techo5/commit/e490cf2557eca8eb6a41f74ec6647c25b2b78a56) | All 21 focused display tests passed together, covering compact labels, measured temperatures, lamp dials, media captions, clocks, power diagrams and weather. |
+
+The grid study covered the fixed **800×480, 960×480, 1024×600, 1280×800 and 1920×1080**
+displays and representative landscape, portrait and square Panels, including 240×240,
+240×1920 and 1920×240. Across 127,449 explicit size requests, Screen Manager kept
+114,374, substituted 5,482 and refused 7,593. The study checked another 8,085 requests
+with size omitted. One layout can be replayed at multiple resolutions. These counts
+measure static layout coverage. Touch handling needs a separate check.
+
+<details>
+<summary>Repeat the 21 focused checks</summary>
+
+From the repository root with Go 1.27.4 and the module dependencies available, run
+
+```sh
+cd echod
+cases='WideMeasuredHeading|ShortMeasuredUnits|LampDialGlyph|PlaybackCaption(|Override|Fit)'
+cases="$cases|ClockMini(Dial|Flip|Wander)|Compact(CoverPlaceholder|FaderReading|PlaybackByline)"
+cases="$cases|LabelsKeepSpacedPercentTogether|NarrowMeasuredHeading|PortraitGridCaptions"
+cases="$cases|Short(ControlHeadings|MapGlyph|RobotGlyphs)|Weather(HourlyCompactRain|HourlyPortraitRows|WatchCompactCondition)"
+CGO_ENABLED=0 go test -tags=mockup -count=1 -p=1 -vet=off -v \
+  -gcflags='github.com/HuskerMinion/techo5/echod/internal/feature/display=-N -l' \
+  -run "^TestTessera($cases)$" ./internal/feature/display
+```
+
+The larger visual studies used a separate offline harness. This command runs only
+the focused Go tests in the repository.
+
+</details>
+
+**Remaining verification** includes taps, holds, drags, swipes, popup navigation and
+permission checks on the combined layouts, then rapid changes, reconnects, voice
+interruptions, resource use and physical devices. Earlier broad test runs had unresolved
+Dot and Panel failures. No live Home Assistant instance or device was used for these
+checks. No firmware or installable build is published with this branch.
+
+---
+
+## Upstream TECHO5 overview
 
 <p align="center">
   <img src="logo/TECHO5_logo.png" alt="TECHO5" width="220">
