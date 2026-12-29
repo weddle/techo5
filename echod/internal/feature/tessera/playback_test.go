@@ -196,6 +196,7 @@ func TestTesseraFavoriteGlyph(t *testing.T) {
 		{"favorite", "", `{"fi":"not-a-glyph"}`, "speaker"},
 		{"favorite", "", `{"fi":["F0025"]}`, "speaker"},
 		{"standard", "", `{"fi":"F0025"}`, "speaker"},
+		{"standard", `"none"`, `{"fi":"F0025"}`, ""},
 		{"watch", "", `{"fi":"F0025"}`, "speaker"},
 	} {
 		tile.Icon, tile.X = json.RawMessage(tc.icon), json.RawMessage(tc.extra)

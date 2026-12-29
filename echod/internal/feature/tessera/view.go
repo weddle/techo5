@@ -820,12 +820,12 @@ func describe(t Tile, o options, lang string) Placed {
 		icon = o.Icon
 	}
 	name, ok := iconName(icon)
-	if !ok && d == "media_player" && o.Display == "favorite" {
+	if !ok && d == "media_player" {
 		// The item has its own glyph even when another track is playing.
 		// A picture mark in fm isn't a player cover.
 		if string(icon) == `"none"` {
 			name, ok = "", true
-		} else {
+		} else if o.Display == "favorite" {
 			name, ok = iconString(str(media, "fi"))
 		}
 	}
