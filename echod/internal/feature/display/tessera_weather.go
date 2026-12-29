@@ -81,7 +81,10 @@ type tessForecastPlan struct {
 	count      int
 }
 
-const tessMinHourChartHeight = 118
+const (
+	tessMinHourChartHeight  = 118
+	tessMinHourChanceHeight = 77
+)
 
 func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 	short := min(box.Dx(), box.Dy())
@@ -124,11 +127,33 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 			}
 		}
 	}
+	extra := 0
 	if p.data.Dy() >= p.data.Dx() && p.data.Dx() >= 88 && p.data.Dy() >= 96 {
 		p.down = true
-		p.count = min(len(t.Days), p.data.Dy()/44)
+		const row = 44
+		p.count = min(len(t.Days), p.data.Dy()/row)
+		// Complete a nearly fitting hour on narrow timelines. A wider
+		// clock (one third of the row) can use 24px type or larger and
+		// needs its extra height for the day marker.
+		need := (p.count+1)*row - p.data.Dy()
+		if t.Hourly && t.Days[0].HasOffset && p.count < len(t.Days) &&
+			p.data.Dx()/3 < 3*24 && p.now.Dy() >= 150 && need <= min(gap, row/4) {
+			extra = need
+			p.count++
+		}
 	} else if p.data.Dy() >= 65 || t.Hourly && p.data.Dy() >= 49 {
 		p.count = min(len(t.Days), p.data.Dx()/col)
+		// Compact rain amounts occupy 20 pixels. Use a little outer
+		// padding to keep the chance above them on legacy hour columns.
+		need := tessMinHourChanceHeight + 20 - p.data.Dy()
+		if p.side && t.Hourly && !t.Days[0].HasOffset && need > 0 && need <= gap/2 && tessRainPeak(t) >= 0 {
+			for _, d := range t.Days[:p.count] {
+				if d.HasChance {
+					extra = need
+					break
+				}
+			}
+		}
 	} else if !t.Hourly && p.data.Dy() >= 48 {
 		// On a short strip the two temperatures must fit side by side.
 		p.count = min(len(t.Days), p.data.Dx()/56)
@@ -136,6 +161,10 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 	if p.count == 0 {
 		return tessForecastPlan{now: b}
 	}
+	// Share the cost between the two margins without resizing the
+	// current conditions or shrinking the forecast rows.
+	p.data.Min.Y -= extra / 2
+	p.data.Max.Y += extra - extra/2
 	return p
 }
 
@@ -761,7 +790,7 @@ func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPa
 	if !daily || !low || b.Dy() >= 121 {
 		b = r.tessRainStrip(b, t, p, card)
 	}
-	chance = chance && (b.Dy() >= 84 || !daily && b.Dy() >= 77)
+	chance = chance && (b.Dy() >= 84 || !daily && b.Dy() >= tessMinHourChanceHeight)
 	line, high := max(16, b.Dy()/5), max(17, b.Dy()/4)
 	if chance && low && b.Dy() < 88 {
 		line, high = 16, 16
