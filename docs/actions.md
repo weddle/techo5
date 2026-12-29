@@ -2643,16 +2643,17 @@ action: esphome.kitchen_radar_show
 
 In YAML, refer to this action as `esphome.<node>_library_show`.
 
-Opens Music Assistant's library on a Show, Skylight or Panel app, over the dashboard, as a card that
-navigates to `#techo5-library` does (see [Music library](dashboards.md#music-library)). It plays on
-this device, as a card that names no media player does. It takes the place of the forecast, the rain
-map and the calendar, and closes them. The dashboard behind it goes back to the clock after
-**Dashboard returns to the clock after**, as one opened by hand does; **Done** closes the library and
-leaves the dashboard.
-Playing something from it closes the library for Now Playing, as it does when a card opened it. At night it lights a screen
-the night has put out, at the night light's level (or at half brightness with no night light), and
-shows over the red night clock, its buttons working as by day; the night comes back once the library
-closes. A screen somebody turned off stays off.
+Opens [Music Assistant's library](dashboards.md#music-library) over the dashboard on a Show,
+Skylight or Panel app. It plays on this device. A [Tessera player](dashboards.md#music-on-a-tessera-page)
+can also have a folder button for Home Assistant's separate library.
+
+Opening the library closes the forecast, rain map or calendar. To return to the dashboard,
+tap **Done** on a Drawn dashboard. On Tessera, use the back arrow to reach the categories,
+then tap it again. The usual **Dashboard returns to the clock after** setting applies.
+Playing something closes the library and opens Now Playing. At night the library can wake
+a screen darkened by night mode.
+It appears over the red clock at the night light's level or at half brightness with no night light.
+Night mode resumes when the library closes. A screen somebody turned off stays off.
 
 Fails, and leaves the screen as it was, when Music Assistant isn't set up on the device (the setup
 page, **Sound**, **Music Assistant**), when the **Dashboard** setting is not **Drawn** or **Tessera**
@@ -2931,15 +2932,32 @@ tap_action:
 
 ## Show a page for an activity
 
-These ESPHome actions are for rectangular screens. Replace `office` with the device's node
-name. Check the action list in Home Assistant for the exact name. The screen registers the
-display actions at startup when it has a dashboard enabled or **Tessera screen** is on.
+These ESPHome actions are for rectangular screens. Replace `office` with the main device's
+node name. Check the action list in Home Assistant for the exact name. At startup, TECHO5
+offers the `display_` actions if a dashboard is enabled or **Tessera screen** is on.
+You can leave both [action permissions](dashboards.md#tessera-action-permissions) off
+to select a page from Home Assistant.
 
 ### Select a Tessera page
 
-Turn on [**Tessera screen**](dashboards.md#tessera-screens-preview), save a layout and wait
-for **Synced**. Use `show_page` for ordinary navigation. Replace `Weather` in both examples
-with a unique page title from `display_pages`.
+Turn on [**Tessera screen**](dashboards.md#tessera-screens-preview) to get `show_page`.
+Leave `screen_message` to Screen Manager. Save a layout and wait for **Tile settings**
+to say *Synced*. To see which pages reached the device, run this step in a Home Assistant
+script and look at `screen_pages` in the trace.
+
+```yaml
+- action: esphome.office_display_pages
+  response_variable: screen_pages
+```
+
+With `status` set to `ok`, each entry in `pages` has an `index`, `title` and `home` flag.
+Look for `id` where available and `excluded` on pages skipped by swipes. The reply omits
+tiles and layouts still in transit. With no layout ready, it returns `layout_not_ready`
+and an empty list. Page names can identify rooms, so keep the trace private.
+
+Replace `Weather` here and in the temporary example with a unique title from the list.
+`show_page` opens the page without changing the saved **Dashboard** setting. It takes a
+nonempty `page` and has no response variable.
 
 ```yaml
 - action: esphome.office_show_page
@@ -2947,13 +2965,15 @@ with a unique page title from `display_pages`.
     page: "title:Weather"
 ```
 
-Use `id:` followed by the page ID to keep the same target through renames and reordering.
-`index:2` selects the second page. `title:` requires a unique, case-insensitive title.
-The receiver also accepts bare 16-digit hexadecimal IDs, one-based page numbers, ordinary
-titles, `@home`, `@next`, `@previous` and `@back`. Prefix a numeric title with `title:`.
-`display_pages` returns the committed page IDs, titles, positions, home and exclusion flags.
-It omits the tiles and any layout still in transit. Page names can identify rooms, so avoid
-posting the response unredacted.
+- Use `id:` followed by the page ID to keep the same target through renames and reordering.
+- `index:2` selects the second page in the list, counting even the pages skipped by swipes.
+- `title:` requires a unique title, ignoring case. Use it for numeric titles too.
+- Bare 16-digit hexadecimal IDs, one-based page numbers and ordinary titles also work.
+- `@next` and `@previous` follow the swipe order. `@home` selects the Home page. `@back`
+  returns to the previous page or Home if the device has no page to go back to.
+
+You can use the same references as the `path` in
+[`dashboard_show_view`](#show-or-hide-the-dashboard) with `mode: tessera`.
 
 ### Show a temporary page
 
@@ -2984,7 +3004,7 @@ the dashboard cancels temporary requests and the automatic return.
 | Field | Behavior |
 | --- | --- |
 | `mode` | `tessera`, `drawn`, `streamed` or `current`. The chosen renderer must be available. |
-| `page` | A Tessera reference or a Home Assistant view path for the chosen renderer. Use `""` for the current or default view. |
+| `page` | A Tessera reference or a Home Assistant view path. Use `""` for the current or default view. For Drawn and Streamed, leave out URLs, query strings, fragments and `web:` shortcuts. |
 | `context_id` | Up to 64 ASCII letters, digits, dots, underscores or hyphens. Reusing an ID replaces its entry. |
 | `duration` | 1–86400 seconds from first presentation. Zero has no automatic deadline after presentation. |
 | `priority` | 0–100. The highest priority wins, with the newest entry winning ties among accepted requests. |
@@ -2992,20 +3012,30 @@ the dashboard cancels temporary requests and the automatic return.
 | `wake` | When true, allow the view to wake a screen darkened by night mode. A manually switched-off screen stays off. |
 | `voice_behavior` | `deferred` waits for voice to finish. `companion` permits the dashboard behind a voice cue where the screen can present both. |
 
-A queued or deferred response means the request was accepted. Use `display_state` to see the
-current renderer, visibility, page, context, remaining time, pending count and last result.
-An obscured frame cannot start a new timer. An already started timer continues under a higher
-priority view. At most eight requests fit. An unshown request expires after three minutes.
-An edit that removes the chosen page invalidates the request.
+`queued` or `deferred` in `display_result.status` means the device accepted the request.
+To check what's on screen, call `display_state` while the page should be visible.
+
+```yaml
+- action: esphome.office_display_state
+  response_variable: screen_state
+```
+
+Check `dashboard_visible`, `renderer` and, for this example, `context_id` equal to `weather`.
+The response also reports the page when available, remaining time for a timed view,
+pending count and last result. The timer starts when the page appears and keeps running
+under a higher priority view. At most eight requests fit. An unshown request expires
+after three minutes. An edit that removes the chosen page invalidates the request.
 
 - `display_dismiss` removes one `context_id`. `display_clear` removes all temporary entries.
-- `display_home` returns to the Tessera home page in Tessera mode or opens the default dashboard.
+- `display_home` returns to the Home page when Tessera is active. In other modes it opens
+  the saved dashboard if enabled.
 - `display_manual_hold` takes `seconds` from 0 to 3600. It sets how long a dashboard touch
   suppresses priorities below 80. The default is 30 seconds. Zero clears the current hold
   and disables future holds until you set a new value or restart the TECHO5 service.
 
-If a page does not appear, check for `layout_not_ready`, `page_not_found`, `ambiguous_page`,
-`renderer_unavailable`, `screen_off`, `suppressed_by_user` or `suppressed_by_priority`.
+If a temporary page doesn't appear, check `display_result.status` for `layout_not_ready`,
+`page_not_found`, `ambiguous_page`, `unsupported`, `renderer_unavailable`, `screen_off`,
+`suppressed_by_user` or `suppressed_by_priority`.
 An explicit change of view can supersede a queued request. Recheck the page list before
 retrying.
 
