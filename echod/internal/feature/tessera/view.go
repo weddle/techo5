@@ -362,6 +362,9 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			pl.Face = faceOf(t, o)
 			if domain(t.Entity) == "sun" && (o.Sub == "" || o.Sub == "auto") && (t.State == "above_horizon" || t.State == "below_horizon") {
 				if rise, set := pl.Face.SunTimes(pl.Clock24h); rise != "" && set != "" {
+					// Keep the reported state alongside local event times. The
+					// day of the next event cannot be inferred from a clock alone.
+					pl.Face.Horizon = pl.Value
 					pl.Value = rise + " – " + set
 				}
 			}

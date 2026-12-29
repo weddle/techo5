@@ -26,7 +26,14 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 		case "water-percent", "water", "water-outline":
 			ink = rgb(0x27c5ae)
 		}
-	case "weather", "sun":
+	case "sun":
+		switch t.State {
+		case "above_horizon":
+			ink = swatches["yellow"]
+		case "below_horizon":
+			ink = rgb(0x9698fa)
+		}
+	case "weather":
 		ink = rgb(0x99b6c5)
 	case "calendar":
 		if t.On {

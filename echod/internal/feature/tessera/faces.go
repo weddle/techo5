@@ -23,7 +23,7 @@ type Face struct {
 	Document            *Document
 	End                 int64
 	Remaining, Duration int
-	Rise, Set           string
+	Rise, Set, Horizon  string
 	Keys                [3]*Placed
 }
 

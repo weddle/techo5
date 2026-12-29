@@ -84,7 +84,14 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	case "agenda":
 		r.tessAgenda(b, t, p, now)
 	case "sun":
-		// Standard and narrow Sun tiles keep their normal icon and subtitle.
+		// Large standard cards have room for the actual horizon state
+		// as well as the two event times. Keep owner-selected subtitles.
+		if (f.Style == "standard" || f.Style == "") && f.Horizon != "" &&
+			t.Cols >= 2 && t.Rows >= 2 && b.Dx() >= 208 && b.Dy() >= 136 {
+			r.tessEntityRow(tessBand(b, 0, 35), t, p, card)
+			r.tessLine(tessBand(b, 36, 91), f.Horizon, min(72, b.Dy()/5), true, p.text)
+			return nil, true
+		}
 		rise, set := f.SunTimes(t.Clock24h)
 		if f.Style != "sunpath" || t.Cols < 2 || rise == "" || set == "" || t.State == "unknown" {
 			return nil, false
