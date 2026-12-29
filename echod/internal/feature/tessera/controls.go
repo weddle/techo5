@@ -34,6 +34,7 @@ type ControlData struct {
 	Comfort        *ComfortCard `json:"-"`
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
+	group          *coverGroup
 	input          textRules
 }
 
@@ -182,6 +183,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		p.Commands = remoteCommands(attrs(t.X)["keys"])
 	case "cover":
 		p.coverControls(t, o, a)
+		if !p.Passive && t.liveCovers() {
+			p.group, p.linkGrant = t.covers, t.grant
+		}
 	case "timer":
 		switch t.State {
 		case "active":

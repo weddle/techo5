@@ -64,7 +64,8 @@ type Capabilities struct {
 	TileSizes []string
 
 	// Features are the newer options taken, by the names the add-on gives them.
-	Features []string
+	Features    []string
+	GroupCovers bool // negotiated separately on a live manager link
 
 	// PluginAPI is the plugin API the screen speaks and Plugins the plugins it has, with Features naming
 	// "plugins": a layout with a plugin's tile goes only to a screen that says both (docs/PLUGINS.md).
@@ -162,6 +163,7 @@ type Tile struct {
 	// linked is state supplied by this manager session, never a restored list of devices.
 	linked bool
 	lamps  *lampGroup // current session only, never cloned or serialized
+	covers *coverGroup
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -368,7 +370,7 @@ func (r *Receiver) Restore(l *Layout) {
 	if copy := l.clone(); copy != nil {
 		for i := range copy.Tiles {
 			copy.Tiles[i].protect()
-			copy.Tiles[i].takeLamps(0)
+			copy.Tiles[i].takeMembers(0)
 		}
 		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
 		r.active = copy
@@ -525,7 +527,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	}
 
 	if r.peerEpoch != 0 && (r.peerEpoch != peerEpoch() || !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace) {
-		r.dropLamps()
+		r.dropMembers()
 	}
 	status, saved := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
@@ -562,8 +564,8 @@ func (r *Receiver) hello(env envelope) Answer {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
-			if t.lamps != nil || r.caps.GroupLamps && r.peerEpoch != 0 && domain(t.Entity) == "light" {
-				t.lamps = nil
+			if t.lamps != nil || t.covers != nil || r.groupLink(domain(t.Entity)) != 0 {
+				t.lamps, t.covers = nil, nil
 				r.active.relink = true
 			}
 			if r.peerEpoch != 0 && domain(t.Entity) == "media_player" {
@@ -672,7 +674,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
 		t.protect()
-		t.takeLamps(r.groupLink())
+		t.takeMembers(r.groupLink(domain(t.Entity)))
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
 		return r.set(StatusLoading), false
 	case "commit":
@@ -807,9 +809,9 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	old.protect()
 	link := uint64(0)
 	if t.Entity != "" && t.A != nil {
-		link = r.groupLink()
+		link = r.groupLink(domain(t.Entity))
 	}
-	old.takeLamps(link)
+	old.takeMembers(link)
 	r.shown = true
 	return r.set(StatusSynced)
 }
@@ -911,7 +913,7 @@ func (r *Receiver) refuse(status string) string {
 func (r *Receiver) answer(status string) Answer {
 	r.status = status
 	if status != StatusSynced && !r.manager.seen.IsZero() {
-		r.dropLamps()
+		r.dropMembers()
 		r.manager.seen = time.Time{}
 		r.shown = true
 	}
@@ -935,6 +937,9 @@ func (r *Receiver) answer(status string) Answer {
 	if r.managerLink() != 0 {
 		features = append(features, "media_library")
 	}
+	if r.groupLink("cover") != 0 {
+		features = append(features, "group_covers")
+	}
 	if features == nil {
 		features = []string{}
 	}
@@ -949,7 +954,7 @@ func (r *Receiver) answer(status string) Answer {
 
 		BarValues:         flag(r.caps.BarValues),
 		AppearanceUpdates: flag(r.caps.AppearanceUpdates),
-		GroupLamps:        flag(r.groupLink() != 0),
+		GroupLamps:        flag(r.groupLink("light") != 0),
 		TileKeys:          flag(r.caps.TileKeys),
 		TileRepeats:       flag(r.caps.TileRepeats),
 		FreePages:         flag(r.caps.FreePages),

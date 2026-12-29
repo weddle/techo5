@@ -44,7 +44,11 @@ func (r *paint) tessInformation(p *tessera.Panel, rev string, pal dashPal, now t
 
 func (c *tessInfo) hit(b image.Rectangle, id string) {
 	t := c.p.Tile
-	c.zones = append(c.zones, dashTile{r: b, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: c.rev})
+	z := dashTile{r: b, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: c.rev}
+	if g := c.p.Covers; g != nil && (id == "panel-covers" || g.Rows != nil || g.Parent != "") {
+		z.tessGrant = g.Scope
+	}
+	c.zones = append(c.zones, z)
 }
 
 func (c *tessInfo) button(b image.Rectangle, k infoKey) {

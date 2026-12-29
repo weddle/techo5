@@ -11,7 +11,8 @@ type Panel struct {
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
-	History          *History `json:"-"`
+	History          *History   `json:"-"`
+	Covers           *CoverPage `json:"-"`
 }
 
 type panelRef struct {
@@ -25,6 +26,7 @@ type panelRef struct {
 	view        uint32
 	asked       time.Time
 	history     *History
+	cover       coverCursor
 }
 
 func panelRows(p Placed) []string {
@@ -85,7 +87,7 @@ func panelRows(p Placed) []string {
 	case "remote":
 		return []string{"toggle", "activities", "remote"}
 	case "cover":
-		if len(p.Keys["buttons"])+len(p.Keys["tilt"]) == 0 && p.Level == nil && p.Tilt == nil {
+		if p.group == nil && len(p.Keys["buttons"])+len(p.Keys["tilt"]) == 0 && p.Level == nil && p.Tilt == nil {
 			return nil
 		}
 		return []string{"buttons", "position", "tilt", "tilt-buttons"}
@@ -127,6 +129,9 @@ func OpenPanel(i int, entity, rev string) bool {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
+	if p.group != nil {
+		s.panel.cover = coverCursor{scope: coverScopes.Add(1), token: p.group.token}
+	}
 	if p.Face != nil && p.Face.Agenda != nil {
 		s.panel.mode = p.Face.Agenda.Settings.StartView
 	}
@@ -148,7 +153,13 @@ func OpenPanel(i int, entity, rev string) bool {
 func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	s.mu.Lock()
 	ref := s.panel
+	inGroup := ref != nil && ref.cover.member != 0
 	s.mu.Unlock()
+	if inGroup {
+		// A touch on the parent must not survive opening a member.
+		p.Controls, p.Keys, p.Level, p.Tilt = nil, nil, nil, nil
+		return false
+	}
 	if ref == nil {
 		return false
 	}
@@ -181,6 +192,10 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							p.input = p.Face.Document.todoInput()
 						}
 						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, Calendar: ref.calendar, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						if !ref.cover.show(v.Panel) {
+							v.Panel, s.panel = nil, nil
+							return
+						}
 						if h := ref.history; h != nil {
 							if h.Loading && now.Sub(ref.asked) >= historyTimeout {
 								ref.history = &History{Hours: h.Hours, TimedOut: true}

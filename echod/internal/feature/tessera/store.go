@@ -58,7 +58,7 @@ func (l *Layout) forDisk() *Layout {
 	saved.Tiles = slices.Clone(l.Tiles)
 	for i := range saved.Tiles {
 		t := &saved.Tiles[i]
-		t.takeLamps(0)
+		t.takeMembers(0)
 		switch domain(t.Entity) {
 		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock", "vacuum", "media_player":
 		default:

@@ -34,6 +34,11 @@ func windowPercent(value float64) string {
 func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal, now time.Time) {
 	t := p.Tile
 	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(18, min(r.w, r.h)/58))}
+	if p.Covers != nil && p.Covers.Rows != nil {
+		c.coverList(p.Covers)
+		r.setDash(c.zones, r.h)
+		return
+	}
 	read := *t.CoverInfo
 	if adj.entity == t.Entity {
 		switch adj.kind {
@@ -58,8 +63,14 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 		status = t.Value
 	}
 	var badges []infoKey
+	if g := p.Covers; g != nil && g.Parent == "" {
+		badges = append(badges, infoKey{id: "panel-covers", icon: "blinds-horizontal", text: strconv.Itoa(g.Count)})
+	}
 	if read.Battery >= 0 {
 		badges = append(badges, infoKey{icon: "battery", text: strconv.Itoa(read.Battery) + "%", active: read.Battery < 20})
+	}
+	if g := p.Covers; g != nil && g.Parent != "" && r.w >= 480 {
+		status = g.Parent + " · " + status
 	}
 	b := c.statusHeader(t.Name, status, badges...)
 	fabric := swatches["purple"]

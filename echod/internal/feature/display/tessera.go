@@ -824,7 +824,9 @@ func (d *Display) tessTapZone(t *dashTile) {
 	}
 	if tessera.PanelOpen() {
 		if t != nil && t.tessPanel && t.tessCurrent() {
-			if strings.HasPrefix(t.ctl, "edit:") {
+			if t.tessGrant != 0 && tesseraDomain(t.entity) == "cover" {
+				tessera.CoverControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, t.ctl, 0)
+			} else if strings.HasPrefix(t.ctl, "edit:") {
 				tessera.Edit(t.tess-1, t.entity, t.tessRev, t.ctl)
 			} else if strings.HasPrefix(t.ctl, "panel-") {
 				tessera.PanelNav(t.tess-1, t.entity, t.tessRev, t.ctl)
@@ -987,6 +989,10 @@ func (d *Display) tessRelease(x, y int) {
 	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
 		if !dr.tile.tessTrack.Empty() {
 			dr.value = dr.tile.tessSlide(dr.at, x, y)
+		}
+		if t := dr.tile; t.tessPanel && t.tessGrant != 0 && tesseraDomain(t.entity) == "cover" {
+			tessera.CoverControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, t.adjust.Kind, dr.value)
+			break
 		}
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)

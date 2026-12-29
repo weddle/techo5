@@ -150,7 +150,9 @@ func capabilities(g grid) Capabilities {
 		BarValues:         true,
 		AppearanceUpdates: true,
 		TileKeys:          true,
-		GroupLamps:        true, // offered only on a single keyed link with manager actions enabled
+		// Offered only with manager actions enabled and one keyed HA address.
+		GroupLamps:  true,
+		GroupCovers: true,
 		Features: []string{
 			"plugins", "vacuum_card", "vacuum_tile", "short_values", "weather_hours", "media_rows", "energy_history",
 			"text_card", "todo_card", "clock_library", "light_presets",

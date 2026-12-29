@@ -1,0 +1,92 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"strconv"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
+)
+
+// Each row leads to one cover. This list is a selector, never a toggle
+// surface. Motion keys and position tracks live on the member card.
+func (c *tessInfo) coverList(g *tessera.CoverPage) {
+	b := c.header(c.p.Tile.Name)
+	n := len(g.Rows)
+	cols := max(1, min(n, 4, b.Dx()/344))
+	if b.Dx() >= 580 && n > 2 {
+		cols = max(cols, 2)
+	}
+	if b.Dx() >= 900 && b.Dx() < 1400 && b.Dy() >= b.Dx()/2 {
+		cols = min(cols, 2)
+	}
+	per := min(8, max(1, b.Dy()/min(132, max(70, min(c.h, c.w)/6))))
+	b, start, end := c.pager(b, n, cols*per)
+	count := end - start
+	if count <= 0 {
+		return
+	}
+	rows := (count + cols - 1) / cols
+	dx := min(660, (b.Dx()+c.gap)/cols)
+	dy := min(176, (b.Dy()+c.gap)/rows)
+	x0 := b.Min.X + (b.Dx()-cols*dx+c.gap)/2
+	labels := map[string]int{}
+	for _, row := range g.Rows {
+		labels[row.Name]++
+	}
+	for j := range count {
+		i := start + j
+		row := g.Rows[i]
+		if labels[row.Name] > 1 {
+			row.Name = strconv.Itoa(i+1) + " · " + row.Name
+		}
+		pt := image.Pt(x0+(j%cols)*dx, b.Min.Y+(j/cols)*dy)
+		box := image.Rectangle{Min: pt, Max: pt.Add(image.Pt(dx-c.gap, dy-c.gap))}
+		c.coverRow(box, row)
+		if row.Enabled && !row.Gone {
+			c.hit(box, "cover-row:"+strconv.Itoa(i))
+		}
+	}
+}
+
+func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow) {
+	p := c.pal
+	ink, bg := p.text, p.card
+	mark, right := tessLegible(swatches["purple"], bg, p), "chevron-right"
+	if row.Gone {
+		ink, mark, right = p.sub, p.sub, "alert-circle-outline"
+	} else if !row.Enabled {
+		ink, mark, right = p.sub, p.sub, "eye-outline"
+	} else {
+		bg = c.pressTinted(c.press.on && c.press.at.In(box), bg, ink)
+	}
+	c.card(box, min(p.rad, float64(box.Dy())/5), bg)
+	b := box.Inset(min(c.gap, max(4, box.Dy()/10)))
+	size := min(100, b.Dy(), b.Dx()/4)
+	badge := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()-size)/2+size)
+	c.roundFill(badge, float64(size)/3, lerp(bg, mark, .15), lerp(bg, mark, .15))
+	c.tessKeyIcon(row.Icon, badge, size*3/5, mark)
+	b.Min.X = badge.Max.X + c.gap
+	arrow := image.Rect(b.Max.X-min(44, size*3/4), b.Min.Y, b.Max.X, b.Max.Y)
+	c.tessKeyIcon(right, arrow, min(36, size/2), p.sub)
+	b.Max.X = arrow.Min.X - c.gap/2
+	state, ok := locale.State(screenLang(), "cover", row.State)
+	if !ok {
+		state = row.State
+	}
+	if row.Gone {
+		state = tr("tessera_unavailable")
+	} else {
+		if row.Position >= 0 {
+			state += " · " + strconv.Itoa(row.Position) + "%"
+		}
+		if row.Tilt >= 0 && (row.Position < 0 || b.Dx() >= 220) {
+			_, tilt := windowNames()
+			state += " · " + tilt + " " + strconv.Itoa(row.Tilt) + "%"
+		}
+	}
+	c.tessLabel(tessBand(b, 0, 54), row.Name, min(40, box.Dy()/3), true, ink, false)
+	c.tessLabel(tessBand(b, 55, 100), state, min(28, box.Dy()/4), false, p.sub, false)
+}

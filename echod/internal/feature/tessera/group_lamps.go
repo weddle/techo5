@@ -6,28 +6,6 @@ import (
 	"time"
 )
 
-func (r *Receiver) groupLink() uint64 {
-	if r.caps.GroupLamps {
-		return r.managerLink()
-	}
-	return 0
-}
-
-// A ping can renew the manager lease, but an expired roster still
-// needs fresh data. Also run this on a failed transfer or revocation.
-func (r *Receiver) dropLamps() {
-	if r.active == nil {
-		return
-	}
-	for i := range r.active.Tiles {
-		t := &r.active.Tiles[i]
-		if t.lamps != nil {
-			t.lamps = nil
-			r.active.relink = true
-		}
-	}
-}
-
 // These are partial observations. An absent level is different from 0%,
 // as is an absent hue from red. A lamp may have both Kelvin and an HS
 // estimate of the same white.
@@ -70,35 +48,7 @@ func (m lampItem) sameRow(old lampItem) bool {
 		m.Modes == old.Modes && m.Dim == old.Dim && m.Low == old.Low && m.High == old.High
 }
 
-// Remove the live roster from the serializable extras, including on a
-// restored layout or a partial state. Never learn targets from a cache,
-// an embedded key, a passive tile, or a manager button.
-func (t *Tile) takeLamps(link uint64) {
-	old := t.lamps
-	t.lamps = nil
-	if len(t.X) == 0 || t.X[0] != '{' {
-		return
-	}
-	var x map[string]json.RawMessage
-	if json.Unmarshal(t.X, &x) != nil || x["lamps"] == nil {
-		return
-	}
-	raw := x["lamps"]
-	delete(x, "lamps")
-	t.X = nil
-	if len(x) != 0 {
-		t.X, _ = json.Marshal(x)
-	}
-	if link == 0 || !t.linked || t.Slot == nil || !validTileData(*t) || t.A == nil ||
-		domain(t.Entity) != "light" || !validTileEntity(t.Entity) || t.Entity == "light.all" ||
-		t.State != "on" && t.State != "off" {
-		return
-	}
-	o := tileOptions(*t)
-	if o.Display == "watch" || o.isPress(*t) || len(o.Act) != 0 ||
-		o.Tap != "" && o.Tap != "auto" && o.Tap != "detail" && o.Tap != "toggle" {
-		return
-	}
+func (t *Tile) takeLamps(link uint64, raw json.RawMessage, old *lampGroup) {
 	var items []lampItem
 	if json.Unmarshal(raw, &items) != nil || len(items) == 0 || len(items) > 24 {
 		return

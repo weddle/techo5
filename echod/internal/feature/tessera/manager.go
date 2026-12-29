@@ -62,7 +62,7 @@ func (r *Receiver) managerEnabled(on bool) {
 	r.session, r.request, r.seq, r.pending = "", "", 0, nil
 	if r.active != nil {
 		r.active.refresh = true
-		r.dropLamps()
+		r.dropMembers()
 	}
 	r.status = StatusReady
 	r.stamp++
