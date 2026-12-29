@@ -473,7 +473,11 @@ func TestControls(t *testing.T) {
 		t.Fatal("classless garage sent the first press")
 	}
 	s.Control(1, "cover.garage", "open", now.Add(100*time.Millisecond))
-	s.Control(1, "cover.garage", "stop", now.Add(200*time.Millisecond))
+	if len(got()) != 2 {
+		t.Fatal("rapid repeat opened the garage")
+	}
+	s.Control(1, "cover.garage", "open", now.Add(600*time.Millisecond))
+	s.Control(1, "cover.garage", "stop", now.Add(700*time.Millisecond))
 	s.SetLevel(2, "media_player.den", 55, now)
 	c := got()
 	if len(c) != 5 {

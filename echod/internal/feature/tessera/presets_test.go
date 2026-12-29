@@ -116,25 +116,29 @@ func TestTesseraManagerLinkedLightRows(t *testing.T) {
 func TestTesseraVacuumRoutinesRequireCurrentLinksAndConfirmation(t *testing.T) {
 	s := linkedScreen(t)
 	log := calls(t)
-	p := s.View(time.Now()).Pages[0].Tiles[1]
+	now := time.Now()
+	p := s.View(now).Pages[0].Tiles[1]
 	keys := p.Keys["buttons"]
 	if len(p.Choices) != 2 || len(keys) != 3 || keys[0].ID != "start" || keys[1].ID != "vacuum-rooms" || keys[2].ID != "vacuum-routines" || !OpenPanel(1, p.Entity, rev1) {
 		t.Fatalf("missing room or routine shortcuts: %+v", p.Keys)
 	}
-	press := func(i int) { s.Control(1, p.Entity, "routine:"+p.Choices[i].Value, time.Now()) }
+	press := func(i int) {
+		now = now.Add(time.Second)
+		s.Control(1, p.Entity, "routine:"+p.Choices[i].Value, now)
+	}
 	press(0)
-	if panel := s.View(time.Now()).Panel; panel == nil || !panel.Tile.ConfirmPress || panel.Tile.Selected != p.Choices[0].Value {
+	if panel := s.View(now).Panel; panel == nil || !panel.Tile.ConfirmPress || panel.Tile.Selected != p.Choices[0].Value {
 		t.Fatal("first routine not highlighted for confirmation")
 	}
 	press(1)
 	if len(log()) != 0 {
 		t.Error("a different routine consumed the first confirmation")
 	}
-	if panel := s.View(time.Now()).Panel; panel == nil || panel.Tile.Selected != p.Choices[1].Value {
+	if panel := s.View(now).Panel; panel == nil || panel.Tile.Selected != p.Choices[1].Value {
 		t.Error("confirmation still pointed at the previous routine")
 	}
 	press(1)
-	if panel := s.View(time.Now()).Panel; panel == nil || panel.Tile.Selected != p.Selected || panel.Tile.ConfirmPress {
+	if panel := s.View(now).Panel; panel == nil || panel.Tile.Selected != p.Selected || panel.Tile.ConfirmPress {
 		t.Error("stale confirmation after a successful routine")
 	}
 	if c := log(); len(c) != 1 || c[0].Service != "button.press" || c[0].Data["entity_id"] != "button.vac_kitchen" {
@@ -145,7 +149,7 @@ func TestTesseraVacuumRoutinesRequireCurrentLinksAndConfirmation(t *testing.T) {
 	s.recv.manager.seen = time.Now().Add(-managerGrace - time.Second)
 	s.recv.mu.Unlock()
 	press(0)
-	if s.View(time.Now()).Panel != nil || PanelOpen() {
+	if s.View(now).Panel != nil || PanelOpen() {
 		t.Error("an expired manager link left a routine panel open")
 	}
 	if len(log()) != 1 {
@@ -162,7 +166,7 @@ func TestTesseraVacuumRoutinesRequireCurrentLinksAndConfirmation(t *testing.T) {
 	}
 	hello(t, s.recv)
 	s.recv.Receive(packet(1, rev1, `"op":"begin","pages":1,"tiles":2,"inbox":"text.synthetic_tile_settings"`))
-	v := s.View(time.Now())
+	v := s.View(now)
 	if v.Panel != nil || len(v.Pages[0].Tiles[1].Choices) != 0 || v.Pages[0].Tiles[0].Presets[3].Enabled {
 		t.Fatal("reconnect trusted cached device associations")
 	}

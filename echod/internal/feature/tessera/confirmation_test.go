@@ -44,6 +44,7 @@ func TestTesseraDirectConfirmationBoundary(t *testing.T) {
 			case "unchanged":
 				r.Receive(packet(5, rev1, `"op":"ping"`))
 			}
+			now = now.Add(time.Second)
 			if change != "unchanged" {
 				if change != "no intervening frame" && armed() {
 					t.Error("confirmation crossed the boundary")
@@ -53,9 +54,48 @@ func TestTesseraDirectConfirmationBoundary(t *testing.T) {
 					t.Fatal("a first tap after reconnect confirmed an earlier action")
 				}
 			}
+			now = now.Add(time.Second)
 			s.Tap(0, "lock.front", now)
 			if armed() || len(got()) != 1 {
 				t.Fatal("a pair in the same session should act once")
+			}
+		})
+	}
+}
+
+func TestTesseraConfirmationWindow(t *testing.T) {
+	const entity = "lock.front"
+	for _, tc := range []struct {
+		after time.Duration
+		want  bool
+	}{
+		{600 * time.Millisecond, true},
+		{4*time.Second - time.Nanosecond, true},
+		{4 * time.Second, false},
+	} {
+		t.Run(tc.after.String(), func(t *testing.T) {
+			got := calls(t)
+			s := screenOf(t, [5]string{entity, "locked", "{}", "{}", ""})
+			first := time.Now()
+			s.Tap(0, entity, first)
+			for _, gap := range []time.Duration{0, 100 * time.Millisecond, 600*time.Millisecond - time.Nanosecond} {
+				at := first.Add(gap)
+				s.Tap(0, entity, at)
+				if len(got()) != 0 || !s.View(at).Pages[0].Tiles[0].Confirm {
+					t.Fatalf("contact at %v consumed the first tap", gap)
+				}
+			}
+			at := first.Add(tc.after)
+			s.Tap(0, entity, at)
+			if !tc.want {
+				if len(got()) != 0 || !s.View(at).Pages[0].Tiles[0].Confirm {
+					t.Fatal("a bounce extended the original deadline")
+				}
+				at = at.Add(600 * time.Millisecond)
+				s.Tap(0, entity, at)
+			}
+			if c := got(); len(c) != 1 || c[0].Service != "lock.unlock" || s.View(at).Pages[0].Tiles[0].Confirm {
+				t.Fatal("a deliberate confirmation must act exactly once")
 			}
 		})
 	}

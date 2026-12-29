@@ -13,9 +13,13 @@ func TestTesseraLinkedVacuumSettings(t *testing.T) {
 	s := liveRobot(t, "rooms", "docked", true)
 	update := func(x string) { s.recv.with(func(l *Layout) { l.Tiles[0].X = json.RawMessage(x) }) }
 	update(robotOptions)
-	v := func() View { return s.View(time.Now()) }
+	now := time.Now()
+	v := func() View { return s.View(now) }
 	panel := func() *Panel { return v().Panel }
-	hit := func(k string) { s.Control(0, "vacuum.demo", k, time.Now()) }
+	hit := func(k string) {
+		now = now.Add(time.Second)
+		s.Control(0, "vacuum.demo", k, now)
+	}
 	log := calls(t)
 	m := v().Pages[0].Tiles[0].VacuumSettings
 	if len(m) != 6 || !m[1].Active || !m[4].Active || m[5].Label != "Intense" {

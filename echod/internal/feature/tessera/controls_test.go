@@ -113,7 +113,7 @@ func TestTesseraControlRowsRespectFeaturesAndGuards(t *testing.T) {
 	if len(got()) != 2 || !s.View(now).Pages[0].Tiles[1].Confirm {
 		t.Fatal("a garage control bypassed confirmation")
 	}
-	s.Control(1, "cover.garage", "open", now)
+	s.Control(1, "cover.garage", "open", now.Add(time.Second))
 	s.Control(2, "timer.tea", "cancel", now)
 	s.Control(2, "timer.tea", "start", now)
 	s.Control(2, "timer.tea", "pause", now)
@@ -150,9 +150,9 @@ func TestTesseraPanelDismissForgetsConfirmation(t *testing.T) {
 	if !OpenPanel(0, "cover.entry", rev1) {
 		t.Fatal("no gate panel")
 	}
-	s.Control(0, "cover.entry", "open", now)
+	s.Control(0, "cover.entry", "open", now.Add(time.Second))
 	PanelNav(0, "cover.entry", rev1, "panel-close")
-	s.Control(0, "cover.entry", "open", now)
+	s.Control(0, "cover.entry", "open", now.Add(2*time.Second))
 	if len(got()) != 0 {
 		t.Fatal("gate inherited its confirmation across panel navigation")
 	}

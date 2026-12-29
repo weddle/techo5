@@ -34,6 +34,10 @@ const pendingFor = 10 * time.Second
 // as long.
 const confirmFor = 4 * time.Second
 
+// Ignore same-target bounce without delaying ordinary controls or
+// extending the pending confirmation beyond the first tap's deadline.
+const confirmMin = 600 * time.Millisecond
+
 // pending is what a tap or a slide asked of a tile: the state shown, or the level, until the tile's own
 // state or attributes change from what they were when it was asked, or pendingFor passes. A confirm is a
 // first tap waiting for the second, for confirmFor.
@@ -316,6 +320,10 @@ func (s *Screen) sure(i int, raw Tile, rev, operation string, now time.Time) boo
 	s.checkConfirmationScopeLocked()
 	p, armed := s.held[i]
 	confirmed := armed && p.confirm && p.operation == operation && p.holds(raw, rev, now)
+	if confirmed && now.Sub(p.at) < confirmMin {
+		s.mu.Unlock()
+		return false
+	}
 	// A confirmation can be consumed once, on the same operation and tile.
 	s.clearConfirmationsLocked()
 	if !confirmed {

@@ -131,8 +131,12 @@ func TestTesseraVacuumOrdersAndControls(t *testing.T) {
 func TestTesseraVacuumLargePermissionAndFailures(t *testing.T) {
 	s := liveRobot(t, "routines", "docked", true)
 	log := calls(t)
-	p := func() Placed { return s.View(time.Now()).Pages[0].Tiles[0] }
-	hit := func(id string) { s.Control(0, "vacuum.demo", id, time.Now()) }
+	now := time.Now()
+	p := func() Placed { return s.View(now).Pages[0].Tiles[0] }
+	hit := func(id string) {
+		now = now.Add(time.Second)
+		s.Control(0, "vacuum.demo", id, now)
+	}
 	target := "vacuum-routine:" + p().Choices[1].Value
 	hit(target)
 	if !p().ConfirmPress || len(log()) > 0 {

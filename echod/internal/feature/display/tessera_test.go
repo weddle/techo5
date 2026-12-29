@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
@@ -265,14 +266,18 @@ func TestTesseraSheetsAndTheLock(t *testing.T) {
 	draw(d)
 
 	p = at["lock.front"]
-	d.tessTap(p.X, p.Y)
-	if calls := got(); len(calls) != 1 {
-		t.Fatalf("one tap on a locked lock called %+v", calls[1:])
-	}
-	d.tessTap(p.X, p.Y)
-	if calls := got(); len(calls) != 2 || calls[1].Service != "lock.unlock" {
-		t.Fatalf("the second tap called %+v", calls[1:])
-	}
+	synctest.Test(t, func(t *testing.T) {
+		d.tessTap(p.X, p.Y)
+		d.tessTap(p.X, p.Y)
+		if len(got()) != 1 {
+			t.Fatal("rapid repeat opened a locked lock")
+		}
+		synctest.Sleep(600 * time.Millisecond) // advance only the virtual clock
+		d.tessTap(p.X, p.Y)
+		if calls := got(); len(calls) != 2 || calls[1].Service != "lock.unlock" {
+			t.Fatalf("the confirmation called %+v", calls[1:])
+		}
+	})
 }
 
 // waitCalls is what the device asked within a second, once there are n: a player's keys are sent off

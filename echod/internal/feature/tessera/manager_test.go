@@ -89,13 +89,17 @@ func TestTesseraManagerRoutesStockPressPayloads(t *testing.T) {
 	if grant == 0 || key.Passive || !key.Taps || key.Button == nil || key.Button.Align != "left" || !key.Button.Bold || key.Button.Size != "xl" || key.Button.IconSize != "l" || *key.Button.Color != 4298126 {
 		t.Fatal("active button style or link wrong")
 	}
-	if local, handled := Press(0, key.Entity, rev1, grant, false); local != "" || !handled || len(got()) != 0 {
+	first := time.Now()
+	if local, handled := s.press(0, key.Entity, rev1, grant, false, first); local != "" || !handled || len(got()) != 0 {
 		t.Error("first tap performed an action")
 	}
 	if k := s.View(time.Now()).Pages[0].Tiles[0]; !k.Confirm || !k.ConfirmPress {
 		t.Error("confirmation missing")
 	}
-	if local, handled := Press(0, key.Entity, rev1, grant, false); local != "1" || !handled {
+	if local, handled := s.press(0, key.Entity, rev1, grant, false, first.Add(599*time.Millisecond)); local != "" || !handled || len(got()) != 0 {
+		t.Fatal("rapid repeat sent a manager action or changed pages")
+	}
+	if local, handled := s.press(0, key.Entity, rev1, grant, false, first.Add(600*time.Millisecond)); local != "1" || !handled {
 		t.Error("combined page route lost")
 	}
 	Press(0, key.Entity, rev1, grant, true)

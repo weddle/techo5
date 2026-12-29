@@ -6,6 +6,7 @@ import (
 	"image"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -132,12 +133,15 @@ func TestTesseraWindowCardTouches(t *testing.T) {
 	}
 	tap("panel-close")
 	open("closed", `{"device_class":"gate","current_position":0,"supported_features":15}`, `{}`)
-	tap("open")
-	if len(sent()) != 2 {
-		t.Fatal("reused a confirmation")
-	}
-	tap("open")
-	if c := sent(); len(c) != 3 || c[2].Service != "cover.open_cover" || c[2].Data["entity_id"] != id {
-		t.Fatalf("wrong gate action %v", c)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		tap("open")
+		if len(sent()) != 2 {
+			t.Fatal("reused a confirmation")
+		}
+		synctest.Sleep(600 * time.Millisecond) // advance only the virtual clock
+		tap("open")
+		if c := sent(); len(c) != 3 || c[2].Service != "cover.open_cover" || c[2].Data["entity_id"] != id {
+			t.Fatalf("wrong gate action %v", c)
+		}
+	})
 }

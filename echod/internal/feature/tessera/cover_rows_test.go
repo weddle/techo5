@@ -108,7 +108,7 @@ func TestCoverRowsProtectRealAccessCovers(t *testing.T) {
 		if len(got()) != before || !s.View(now).Pages[0].Tiles[0].Confirm {
 			t.Fatal("first open did not wait for confirmation")
 		}
-		s.Control(0, p.Entity, "open", now)
+		s.Control(0, p.Entity, "open", now.Add(time.Second))
 		if c := got()[before:]; len(c) != 1 || c[0].Service != "cover.open_cover" {
 			t.Fatalf("wrong confirmed call: %+v", c)
 		}
@@ -171,11 +171,11 @@ func TestCoverMissingClassAndFeatures(t *testing.T) {
 		if p.Level != nil || p.Tilt != nil || len(got()) != before || !s.View(now).Pages[0].Tiles[0].Confirm {
 			t.Fatal("opened a classless cover")
 		}
-		s.Tap(0, id, now)
+		s.Tap(0, id, now.Add(time.Second))
 		if len(got()) != before {
 			t.Fatal("open confirmation reused for toggle")
 		}
-		s.Tap(0, id, now)
+		s.Tap(0, id, now.Add(2*time.Second))
 		if c := got(); len(c) != before+1 || c[before].Service != "cover.toggle" {
 			t.Fatal("confirmed toggle missing")
 		}

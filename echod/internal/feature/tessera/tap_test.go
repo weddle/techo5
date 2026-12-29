@@ -90,22 +90,28 @@ func TestTesseraConfirmationScope(t *testing.T) {
 	s := screenOf(t, [5]string{"lock.front", "locked", `{}`, `{}`, ""})
 	old := current.Swap(s)
 	t.Cleanup(func() { current.Store(old) })
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.front", now)
 	l := s.recv.Layout()
 	l.Rev = "123456789abcdef0"
 	s.recv.Restore(l)
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.front", now)
 	l.Tiles[0].Entity = "lock.back"
 	s.recv.Restore(l)
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.back", now)
 	l.Tiles[0].O = json.RawMessage(`{"guard":"confirm"}`)
 	s.recv.Restore(l)
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.back", now)
 	CancelPending()
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.back", now)
 	if len(got()) != 0 {
 		t.Fatal("confirmation crossed layout, entity, options or navigation")
 	}
+	now = now.Add(time.Second)
 	s.Tap(0, "lock.back", now)
 	if c := got(); len(c) != 1 || c[0].Service != "lock.unlock" || c[0].Data["entity_id"] != "lock.back" {
 		t.Fatal("same lock did not unlock on second tap")
