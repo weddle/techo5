@@ -2,6 +2,7 @@ package timezone
 
 import (
 	"log/slog"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,6 +22,17 @@ var (
 	clockSet    = setSystemClock
 )
 
+// LastHATime returns when the last valid Home Assistant time sample arrived
+// during this process, or the zero time. NTP may still be keeping the clock.
+func LastHATime() time.Time {
+	if at := lastHATime.Load(); at != nil {
+		return *at
+	}
+	return time.Time{}
+}
+
+var lastHATime atomic.Pointer[time.Time]
+
 // takeTime sets the clock from Home Assistant's time, in seconds since 1970, when the clock needs it.
 func takeTime(epoch uint32) {
 	if epoch == 0 {
@@ -28,6 +40,13 @@ func takeTime(epoch uint32) {
 	}
 	ha := time.Unix(int64(epoch), 0)
 	now := clockNow()
+	if ha.Year() >= 2020 {
+		// Read the time after a possible correction of an unset clock.
+		defer func() {
+			at := clockNow()
+			lastHATime.Store(&at)
+		}()
+	}
 	if !needsClock(now, ha, clockSynced()) {
 		return
 	}

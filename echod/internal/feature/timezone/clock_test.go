@@ -50,3 +50,27 @@ func TestTakeTime(t *testing.T) {
 		t.Errorf("a right clock was set to %v", got)
 	}
 }
+
+func TestLastHATimeIsAReceiptNotAClockChange(t *testing.T) {
+	old := lastHATime.Swap(nil)
+	now, synced, set := clockNow, clockSynced, clockSet
+	t.Cleanup(func() { lastHATime.Store(old); clockNow, clockSynced, clockSet = now, synced, set })
+	at := time.Date(2026, 4, 2, 14, 5, 0, 0, time.UTC)
+	clockNow = func() time.Time { return at }
+	clockSynced = func() bool { return true }
+	clockSet = func(time.Time) error { t.Fatal("a time sample must not replace NTP"); return nil }
+	takeTime(0)
+	takeTime(1)
+	if !LastHATime().IsZero() {
+		t.Fatal("an absent or unset clock counted as valid")
+	}
+	takeTime(uint32(at.Add(-time.Minute).Unix()))
+	if !LastHATime().Equal(at) {
+		t.Fatalf("wrong receipt time %v", LastHATime())
+	}
+	at = at.Add(time.Minute)
+	takeTime(0)
+	if !LastHATime().Equal(at.Add(-time.Minute)) {
+		t.Fatal("a missing sample advanced the time")
+	}
+}
