@@ -85,7 +85,7 @@ func browsePosition(f *tessera.BrowsePage, step int) string {
 	return fmt.Sprintf("%d–%d / %d", first, last, f.Count)
 }
 
-func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
+func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tessera.SpeakerMenu) {
 	p := r.tessPalette()
 	fillCanvas(r.dst, p.bg)
 	id := strconv.FormatUint(uint64(f.ID), 10)
@@ -135,8 +135,15 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
 		title.Max.X = arrow.Min.X
 	}
 	title.Max.X -= pad
-	if title.Dx() > 3*h {
-		margin := max(title.Min.X, r.w-title.Max.X)
+	if outputs != nil && len(outputs.Rows) > 0 {
+		slot := title
+		slot.Min.X = slot.Max.X - min(380, max(h, title.Dx()/3))
+		box := r.outputChip(slot, outputs, p)
+		zones = append(zones, mediaZone{r: box, kind: mediaPartOutputs, player: m.opened, scope: outputs.Scope, id: id})
+		title.Max.X = slot.Min.X - pad
+	}
+	margin := max(title.Min.X, r.w-title.Max.X)
+	if r.w-2*margin > 3*h {
 		title.Min.X, title.Max.X = margin, r.w-margin
 	}
 	var position string

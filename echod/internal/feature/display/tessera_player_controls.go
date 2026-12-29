@@ -190,7 +190,11 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 var playerControl = tessera.PlayerControl
 
 func (z mediaZone) position(x int) int {
-	return int(math.Round(float64(z.index) * clamp01(float64(x-z.r.Min.X)/float64(max(1, z.r.Dx()-1)))))
+	limit := z.index
+	if z.kind == mediaPartOutputVolume {
+		limit = 100
+	}
+	return int(math.Round(float64(limit) * clamp01(float64(x-z.r.Min.X)/float64(max(1, z.r.Dx()-1)))))
 }
 
 // The local page keys need the same press and release protection as
@@ -208,6 +212,10 @@ func (z mediaZone) playerPress() bool {
 
 func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
 	if m == nil || z.player == nil || m.opened != z.player || z.player.tile <= 0 || !at.In(z.r) {
+		return
+	}
+	if m.outputScope != 0 || z.kind == mediaPartOutputs {
+		d.playerOutput(m, z, at)
 		return
 	}
 	if m.options {
@@ -280,7 +288,7 @@ func (d *Display) playerHold(x, y int) bool {
 	dr := &d.dashDrag
 	dr.playerKey = &z
 	dr.down = image.Pt(x, y).In(z.r)
-	if z.kind == mediaPartSeek {
+	if z.kind == mediaPartSeek || z.kind == mediaPartOutputVolume {
 		dr.value = float64(z.position(x))
 		d.wake()
 	}
@@ -296,7 +304,7 @@ func (d *Display) playerMove(x, y int) bool {
 		return false
 	}
 	dr.down = dr.down && image.Pt(x, y).In(z.r)
-	if z.kind == mediaPartSeek {
+	if z.kind == mediaPartSeek || z.kind == mediaPartOutputVolume {
 		dr.value = float64(z.position(x))
 		d.wake()
 	}

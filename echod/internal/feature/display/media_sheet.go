@@ -55,12 +55,20 @@ const (
 	mediaPartSpeakerTurn
 	mediaPartFavoriteTurn
 	mediaPartMute
+	mediaPartOutputs
+	mediaPartOutputPage
+	mediaPartOutputPick
+	mediaPartOutputJoin
+	mediaPartOutputLeave
+	mediaPartOutputVolume
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
 type mediaSheet struct {
 	sourceScope uint64
 	sourcePage  int
+	outputScope uint64
+	outputPage  int
 	browser     *tessera.Browser
 	opened      *sheetOrigin
 	options     bool
@@ -116,12 +124,14 @@ var sheetTap = func(a dashboard.Action) { sheets().Tap(a) }
 
 // mediaView is the sheet as one frame draws it: the sheet and what the player is doing now.
 type mediaView struct {
-	sheet     mediaSheet
-	now       dashboard.MediaNow
-	browsable bool
-	folder    *tessera.BrowsePage
-	seekScope uint64
-	seekTime  int
+	sheet       mediaSheet
+	now         dashboard.MediaNow
+	browsable   bool
+	folder      *tessera.BrowsePage
+	seekScope   uint64
+	seekTime    int
+	outputDrag  *mediaZone
+	outputLevel int
 }
 
 // mediaWords are the sheet's words, in the screen's language: the two lists, Done, the lists
@@ -314,7 +324,8 @@ func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
 	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry,
 		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder, mediaPartInputs, mediaPartSource, mediaPartSourcePage,
-		mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute:
+		mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute,
+		mediaPartOutputs, mediaPartOutputPage, mediaPartOutputPick, mediaPartOutputJoin, mediaPartOutputLeave:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
@@ -365,8 +376,13 @@ func (d *Display) mediaViewNow() *mediaView {
 	}
 	folder, browsable := m.browser.View()
 	v := &mediaView{sheet: *m, now: now, folder: folder, browsable: browsable}
-	if z := drag.playerKey; z != nil && z.kind == mediaPartSeek && z.player == m.opened && drag.down {
-		v.seekScope, v.seekTime = z.scope, int(drag.value)
+	if z := drag.playerKey; z != nil && z.player == m.opened && drag.down {
+		switch z.kind {
+		case mediaPartSeek:
+			v.seekScope, v.seekTime = z.scope, int(drag.value)
+		case mediaPartOutputVolume:
+			v.outputDrag, v.outputLevel = z, int(drag.value)
+		}
 	}
 	return v
 }
@@ -731,7 +747,8 @@ func mediaHit(zones []mediaZone, card image.Rectangle, x, y, slop int) (mediaZon
 		// Keep the gaps around Tessera mute and list keys inert.
 		if z.player != nil && z.player.tile > 0 {
 			switch z.kind {
-			case mediaPartSpeaker, mediaPartFavorite, mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute:
+			case mediaPartSpeaker, mediaPartFavorite, mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute,
+				mediaPartOutputs, mediaPartOutputPage, mediaPartOutputPick, mediaPartOutputJoin, mediaPartOutputLeave, mediaPartOutputVolume:
 				continue
 			}
 		}

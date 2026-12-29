@@ -13,7 +13,7 @@ import (
 // The status row is read-only except for the explicit source button.
 func (r *paint) playerStatus(b *image.Rectangle, m *tessera.Playback, p dashPal, out []mediaZone) []mediaZone {
 	c := m.Controls
-	choose := c.Source != "" && b.Dy() >= 54
+	choose := len(c.Sources) > 0 && b.Dy() >= 54
 	if !choose && (m.Title == "" || b.Dy() < 86) {
 		return out
 	}
@@ -37,7 +37,11 @@ func (r *paint) playerStatus(b *image.Rectangle, m *tessera.Playback, p dashPal,
 		label := chip
 		label.Min.X += chip.Dy() / 4
 		label.Max.X = icon.Min.X
-		r.tessLine(label, c.Source, min(28, chip.Dy()*3/5), true, p.text)
+		source := c.Source
+		if source == "" {
+			source = tr("web_deck_source")
+		}
+		r.tessLine(label, source, min(28, chip.Dy()*3/5), true, p.text)
 		out = append(out, mediaZone{kind: mediaPartInputs, r: chip, scope: c.Scope})
 	}
 	r.tessLine(row, m.State, min(26, row.Dy()*2/3), false, p.sub)
@@ -45,7 +49,7 @@ func (r *paint) playerStatus(b *image.Rectangle, m *tessera.Playback, p dashPal,
 }
 
 func (r *paint) playerSourceMenu(b image.Rectangle, m mediaSheet, c *tessera.PlayerControls, p dashPal) []mediaZone {
-	if c == nil || c.Scope != m.sourceScope || len(c.Sources) < 2 {
+	if c == nil || c.Scope != m.sourceScope || len(c.Sources) == 0 {
 		r.tessLine(b, tr("tessera_unavailable"), 32, true, p.sub)
 		return nil
 	}

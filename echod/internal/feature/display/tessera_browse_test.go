@@ -21,7 +21,7 @@ func TestTesseraBrowseLayout(t *testing.T) {
 	for _, sz := range []image.Point{{1280, 800}, {800, 480}, {960, 480}, {1024, 600}, {1920, 1080}, {600, 1024}, {240, 240}, {1920, 240}, {240, 1920}} {
 		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
 		for _, f := range []tessera.BrowsePage{full, {ID: 5, Loading: true}, {ID: 6, Failed: true}, {ID: 7}} {
-			r.tessBrowse(&f, m)
+			r.tessBrowse(&f, m, nil)
 			parts := map[int]bool{}
 			for i, z := range r.mediaZones {
 				parts[z.kind] = true
@@ -89,7 +89,7 @@ func TestTesseraBrowseSplitTargets(t *testing.T) {
 			t.Fatal("page capacity", sz, cap)
 		}
 		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
-		r.tessBrowse(&f, m)
+		r.tessBrowse(&f, m, nil)
 		checkPlayerLayout(t, r)
 		var album, inside image.Rectangle
 		var seen [4]int
@@ -124,7 +124,7 @@ func TestTesseraBrowseSplitTargets(t *testing.T) {
 			}
 		}
 		for _, status := range []tessera.BrowsePage{{Loading: true, Page: 1, Pages: 3}, {Failed: true, Page: 1, Pages: 3}} {
-			r.tessBrowse(&status, m)
+			r.tessBrowse(&status, m, nil)
 			for _, z := range r.mediaZones {
 				if z.kind != mediaPartBack && !(status.Failed && z.kind == mediaPartRetry) {
 					t.Fatal("loading and failed pages have no playable shelf or navigation arrows")
@@ -189,11 +189,11 @@ func TestTesseraBrowseHeaderAdvance(t *testing.T) {
 		pad, h := browseHeader(size.X, size.Y)
 		// Both frames have the same title, arrows and manager packet.
 		// Only the visible range changes when advancing one local screen.
-		r.tessBrowse(&f, m)
+		r.tessBrowse(&f, m, nil)
 		header := dst.Pix[:(pad+h)*dst.Stride]
 		before := bytes.Clone(header)
 		f.First += step
-		r.tessBrowse(&f, m)
+		r.tessBrowse(&f, m, nil)
 		if bytes.Equal(before, header) {
 			t.Fatal("header did not reflect the new items", size)
 		}

@@ -38,6 +38,16 @@ func (m *mediaSheet) canUse(kind int) bool {
 	if !ok {
 		return false
 	}
+	if m.outputScope != 0 {
+		return kind >= mediaPartOutputPage && kind <= mediaPartOutputVolume
+	}
+	if t.Media.Following {
+		switch kind {
+		case mediaPartOutputs, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry:
+			return true
+		}
+		return false
+	}
 	switch kind {
 	case mediaPartPrev:
 		return t.Media.Previous
@@ -91,14 +101,20 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 		}
 		t = tessera.Placed{Entity: m.entity, Name: n.Name, Volume: n.Volume, State: n.State, On: n.Playing(), Media: &tessera.Playback{Title: n.Title, Artist: n.Artist, State: stateWord(n.State), Previous: true, Play: true, Next: true}}
 	}
+	if m.outputScope != 0 {
+		r.tessSpeakers(v, t)
+		return
+	}
 	if v.folder != nil {
-		r.tessBrowse(v.folder, m)
+		r.tessBrowse(v.folder, m, t.Media.Outputs)
 		return
 	}
 	if m.volume >= 0 && t.Volume >= 0 {
 		t.Volume = m.volume
 	}
-	t.Controls = []string{"playback", "volume"}
+	if !t.Media.Following {
+		t.Controls = []string{"playback", "volume"}
+	}
 	p := r.tessPalette()
 	ground := playerGround(t.Media, p)
 	p.card = lerp(ground, p.text, .09)
@@ -110,9 +126,9 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	head.Max.Y = head.Min.Y + h
 	r.roundFill(head, float64(h)/2, p.card, p.card)
 	var zones []mediaZone
-	library := m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != ""
+	library := !t.Media.Following && m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != ""
 	folders := m.sourceScope == 0 && !m.options && v.browsable
-	options := m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "")
+	options := !t.Media.Following && m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "")
 	width, caption := h, 0
 	if library || folders {
 		// Reserve Back and a third of the header for the padded title.
@@ -174,11 +190,22 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	} else if title == "" {
 		title = n.Name
 	}
-	r.tessLine(label, title, min(40, h/2), true, p.text)
+	if outputs := t.Media.Outputs; outputs != nil && m.sourceScope == 0 && !m.options {
+		if len(outputs.Rows) != 0 {
+			box := r.outputChip(label, outputs, p)
+			zones = append(zones, mediaZone{kind: mediaPartOutputs, r: box, scope: outputs.Scope})
+		} else {
+			r.tessLine(label, outputs.Title, min(40, h/2), true, p.text)
+		}
+	} else {
+		r.tessLine(label, title, min(40, h/2), true, p.text)
+	}
 	b.Min.Y = head.Max.Y + pad
 	pages, speakers := 0, 0
 	if m.sourceScope != 0 {
 		zones = append(zones, r.playerSourceMenu(b, m, t.Media.Controls, p)...)
+	} else if m.options && t.Media.Following {
+		r.tessLine(b, tr("tessera_unavailable"), 32, true, p.sub)
 	} else if m.options {
 		var extra []mediaZone
 		extra, pages, speakers = r.tessMusicChoices(b, m, p)
