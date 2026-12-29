@@ -638,7 +638,27 @@ func SheetEntity(i int, id, revision string) (string, map[string]any, bool) {
 	if !ok || rev != revision || !plan(shown, tileOptions(shown)).active() {
 		return "", nil, false
 	}
-	return entityState(t)
+	state, a, ok := entityState(t)
+	if ok && domain(id) == "vacuum" {
+		// Only derived display values reach the sheet. Use the same battery
+		// bounds and current linked choices as the tile and options panel.
+		battery, charging, options := "", false, false
+		if state != "" && state != "unknown" && state != "unavailable" {
+			x := attrs(t.X)
+			if n := vacuumBattery(a, x); n >= 0 {
+				battery = t.numbers.Percent(n)
+			}
+			_, charging = presetInt(x, "chg", 1, 1)
+			if shown.grant != 0 && shown.linked {
+				p := describe(shown, tileOptions(shown), screenLang())
+				options = len(panelRows(p)) > 0
+			}
+		}
+		a["techo5_vacuum_battery"] = battery
+		a["techo5_vacuum_charging"] = charging
+		a["techo5_vacuum_options"] = options
+	}
+	return state, a, ok
 }
 
 func entityState(t Tile) (string, map[string]any, bool) {

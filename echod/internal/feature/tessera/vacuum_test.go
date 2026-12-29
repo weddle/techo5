@@ -76,3 +76,32 @@ func jsonNumber(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
 }
+
+// Match the tile's validated battery and option availability. An attribute
+// named like a derived field must not create an option or a reading.
+func TestVacuumSheetFacts(t *testing.T) {
+	for _, tc := range []struct {
+		name, state, attrs, extra, battery string
+		linked, charging, options          bool
+	}{
+		{"routines", "docked", "{}", robotFacts, "72%", true, false, true},
+		{"selects", "idle", "{}", robotOptions, "", true, false, true},
+		{"unlinked", "docked", "{}", robotFacts, "72%", false, false, false},
+		{"cleaning", "cleaning", "{}", robotFacts, "72%", true, false, false},
+		{"unknown state", "unknown", "{}", `{"bat":75,"chg":1}`, "", true, false, false},
+		{"empty battery", "docked", "{}", `{"bat":0,"chg":1}`, "0%", false, true, false},
+		{"level wins", "docked", `{"battery_level":100}`, `{"bat":10}`, "100%", false, false, false},
+		{"malformed", "docked", `{"techo5_vacuum_battery":"50%","techo5_vacuum_charging":true,"techo5_vacuum_options":true}`, `{"bat":112,"chg":2}`, "", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := liveRobot(t, "buttons", tc.state, tc.linked)
+			s.recv.with(func(l *Layout) {
+				l.Tiles[0].A, l.Tiles[0].X = json.RawMessage(tc.attrs), json.RawMessage(tc.extra)
+			})
+			_, a, ok := SheetEntity(0, "vacuum.demo", rev1)
+			if !ok || a["techo5_vacuum_battery"] != tc.battery || a["techo5_vacuum_charging"] != tc.charging || a["techo5_vacuum_options"] != tc.options {
+				t.Fatalf("battery %q, charging %v, options %v", a["techo5_vacuum_battery"], a["techo5_vacuum_charging"], a["techo5_vacuum_options"])
+			}
+		})
+	}
+}

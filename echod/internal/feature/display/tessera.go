@@ -184,6 +184,11 @@ func (s *vacuumSheet) robotNow() (vacuumNow, bool) {
 	v := vacuumOf(s.entity, state, a)
 	v.fromTile = true
 	v.Features, v.run, v.other = tessera.VacuumTransport(state, a)
+	v.battery, _ = a["techo5_vacuum_battery"].(string)
+	v.charging, _ = a["techo5_vacuum_charging"].(bool)
+	if len(s.picks) == 0 {
+		v.options, _ = a["techo5_vacuum_options"].(bool)
+	}
 	// A room selection must never turn into a whole-house Start.
 	if len(s.picks) != 0 && (v.run == "vacuum.start" || v.run == "vacuum.turn_on") {
 		v.run = ""

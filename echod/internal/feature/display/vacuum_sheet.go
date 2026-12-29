@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"golang.org/x/image/font"
 )
 
@@ -44,6 +45,7 @@ const (
 	vacuumPartMore      // the next page of rooms
 	vacuumPartClean     // clean the rooms picked, in the order they were
 	vacuumPartSpeedMore // the next page of suction speeds
+	vacuumPartOptions   // the same linked routines and settings picker as the tile
 )
 
 // Home Assistant's vacuum features, as supported_features has them, that the sheet's parts need.
@@ -70,8 +72,10 @@ type vacuumNow struct {
 	Entity, Name, State string
 	Features            int // -1 only on a native sheet whose vacuum says nothing about its features
 	// Tessera assigns both keys from the tile's transport policy.
-	fromTile   bool
-	run, other string
+	fromTile          bool
+	run, other        string
+	battery           string
+	charging, options bool
 	// Speed is its suction speed, Speeds the ones it offers and SpeedWords their words, as the add-on
 	// names them (empty where it names none).
 	Speed              string
@@ -301,7 +305,7 @@ func (s vacuumSheet) picked(now vacuumNow) []string {
 // vacuumWords are the sheet's words, in the screen's language: its keys, Done, and the states Home
 // Assistant's vacuums are in. Empty is English.
 var vacuumWords = map[string]map[string]string{
-	"": {"start": "Start", "pause": "Pause", "stop": "Stop", "dock": "Dock", "done": "Done",
+	"": {"start": "Start", "pause": "Pause", "stop": "Stop", "dock": "Dock", "done": "Done", "options": "Options",
 		"cleaning": "Cleaning", "docked": "Docked", "idle": "Idle", "paused": "Paused", "returning": "Returning",
 		"error": "Error", "unavailable": "Unavailable", "unknown": "Unknown",
 		"spot": "Spot", "locate": "Locate", "suction": "Suction", "rooms": "Rooms", "more": "More",
@@ -309,7 +313,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Tap rooms in cleaning order",
 		"unlinked": "To clean by room, link the robot's rooms to areas in its settings in Home Assistant",
 	},
-	"de": {"start": "Start", "pause": "Pause", "stop": "Stopp", "dock": "Zur Station", "done": "Fertig",
+	"de": {"start": "Start", "pause": "Pause", "stop": "Stopp", "dock": "Zur Station", "done": "Fertig", "options": "Optionen",
 		"cleaning": "Reinigt", "docked": "In der Station", "idle": "Untätig", "paused": "Pausiert", "returning": "Kehrt zurück",
 		"error": "Fehler", "unavailable": "Nicht verfügbar", "unknown": "Unbekannt",
 		"spot": "Spot", "locate": "Orten", "suction": "Saugstärke", "rooms": "Räume", "more": "Mehr",
@@ -317,7 +321,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Räume in Reinigungsreihenfolge antippen",
 		"unlinked": "Für die Reinigung nach Raum die Räume des Roboters in seinen Einstellungen in Home Assistant mit Bereichen verknüpfen",
 	},
-	"es": {"start": "Iniciar", "pause": "Pausa", "stop": "Detener", "dock": "A la base", "done": "Listo",
+	"es": {"start": "Iniciar", "pause": "Pausa", "stop": "Detener", "dock": "A la base", "done": "Listo", "options": "Opciones",
 		"cleaning": "Limpiando", "docked": "En la base", "idle": "Inactivo", "paused": "En pausa", "returning": "Volviendo",
 		"error": "Error", "unavailable": "No disponible", "unknown": "Desconocido",
 		"spot": "Puntual", "locate": "Localizar", "suction": "Succión", "rooms": "Habitaciones", "more": "Más",
@@ -325,7 +329,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Toca las habitaciones en orden de limpieza",
 		"unlinked": "Para limpiar por habitación, vincula las habitaciones del robot con áreas en sus ajustes de Home Assistant",
 	},
-	"fr": {"start": "Démarrer", "pause": "Pause", "stop": "Arrêter", "dock": "À la base", "done": "OK",
+	"fr": {"start": "Démarrer", "pause": "Pause", "stop": "Arrêter", "dock": "À la base", "done": "OK", "options": "Options",
 		"cleaning": "Nettoie", "docked": "Sur la base", "idle": "Inactif", "paused": "En pause", "returning": "Retour à la base",
 		"error": "Erreur", "unavailable": "Indisponible", "unknown": "Inconnu",
 		"spot": "Localisé", "locate": "Localiser", "suction": "Aspiration", "rooms": "Pièces", "more": "Plus",
@@ -333,7 +337,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Touchez les pièces dans l'ordre du nettoyage",
 		"unlinked": "Pour nettoyer par pièce, associez les pièces du robot à des zones dans ses paramètres Home Assistant",
 	},
-	"it": {"start": "Avvia", "pause": "Pausa", "stop": "Ferma", "dock": "Alla base", "done": "Fatto",
+	"it": {"start": "Avvia", "pause": "Pausa", "stop": "Ferma", "dock": "Alla base", "done": "Fatto", "options": "Opzioni",
 		"cleaning": "Pulizia", "docked": "Alla base", "idle": "Inattivo", "paused": "In pausa", "returning": "Rientro",
 		"error": "Errore", "unavailable": "Non disponibile", "unknown": "Sconosciuto",
 		"spot": "Spot", "locate": "Localizza", "suction": "Aspirazione", "rooms": "Stanze", "more": "Altro",
@@ -341,7 +345,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Tocca le stanze in ordine di pulizia",
 		"unlinked": "Per pulire per stanza, collega le stanze del robot alle aree nelle sue impostazioni di Home Assistant",
 	},
-	"pt": {"start": "Iniciar", "pause": "Pausar", "stop": "Parar", "dock": "Para a base", "done": "Pronto",
+	"pt": {"start": "Iniciar", "pause": "Pausar", "stop": "Parar", "dock": "Para a base", "done": "Pronto", "options": "Opções",
 		"cleaning": "Limpando", "docked": "Na base", "idle": "Ocioso", "paused": "Pausado", "returning": "Voltando",
 		"error": "Erro", "unavailable": "Indisponível", "unknown": "Desconhecido",
 		"spot": "Pontual", "locate": "Localizar", "suction": "Sucção", "rooms": "Cômodos", "more": "Mais",
@@ -349,7 +353,7 @@ var vacuumWords = map[string]map[string]string{
 		"pick":     "Toque nos cômodos na ordem da limpeza",
 		"unlinked": "Para limpar por cômodo, vincule os cômodos do robô a áreas nas configurações dele no Home Assistant",
 	},
-	"ru": {"start": "Старт", "pause": "Пауза", "stop": "Стоп", "dock": "На базу", "done": "Готово",
+	"ru": {"start": "Старт", "pause": "Пауза", "stop": "Стоп", "dock": "На базу", "done": "Готово", "options": "Параметры",
 		"cleaning": "Уборка", "docked": "На базе", "idle": "Простаивает", "paused": "Пауза", "returning": "Возвращается",
 		"error": "Ошибка", "unavailable": "Недоступен", "unknown": "Неизвестно",
 		"spot": "Точечно", "locate": "Найти", "suction": "Мощность", "rooms": "Комнаты", "more": "Ещё",
@@ -498,6 +502,12 @@ func (d *Display) vacuumTap(x, y int) bool {
 	switch {
 	case !in || z.kind == vacuumPartDone:
 		d.closeVacuum(s)
+	case z.kind == vacuumPartOptions && s.opened != nil && now.options && len(s.picks) == 0:
+		// This only opens the existing, permission-checked panel. Never
+		// leave a room selection behind or send an action from this key.
+		if tessera.OpenPanel(s.opened.tile-1, s.entity, s.opened.rev) {
+			d.closeVacuum(s)
+		}
 	case z.kind == vacuumPartRun:
 		// The key does what it said when it was drawn, or nothing: a vacuum that stopped cleaning
 		// before the finger lifted is not started by a tap on Pause.
@@ -651,7 +661,10 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 	c := v.now
 	pal := r.palette(th)
 	fc := r.faces()
-	draw.Draw(r.dst, r.dst.Rect, image.NewUniform(color.RGBA{0, 0, 0, 150}), image.Point{}, draw.Over)
+	if c.fromTile {
+		r.vacuumDialog(v, r.tessPalette())
+		return
+	}
 
 	pad, gap := r.s(18), r.s(10)
 	titleH, subH, rowH, chipH, btnH, headH := r.s(34), r.s(28), r.s(64), r.s(44), r.s(46), r.s(26)
@@ -741,6 +754,11 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 	if len(rooms) > 0 || len(hint) > 0 || speedRows > 0 || spot || locate {
 		h += gap
 	}
+	if chipH < tessMinKey || h+2*r.s(8) > r.h {
+		r.vacuumDialog(v, pal)
+		return
+	}
+	draw.Draw(r.dst, r.dst.Rect, image.NewUniform(color.RGBA{0, 0, 0, 150}), image.Point{}, draw.Over)
 	x0, y0 := (r.w-w)/2, max((r.h-h)/2, r.s(8))
 	card := image.Rect(x0, y0, x0+w, y0+h)
 	r.card(card, pal.rad, pal.card)
@@ -942,6 +960,10 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 	r.roundFill(btn, pal.rad, pal.accent, pal.accent)
 	r.text(fc.button, done, btn.Min.X+(bw-r.width(fc.button, done))/2, btn.Min.Y+btnH/2+r.s(9), pal.bg)
 	zones = append(zones, mediaZone{r: btn, kind: vacuumPartDone})
+	r.finishVacuum(zones, card, pal)
+}
+
+func (r *renderer) finishVacuum(zones []mediaZone, card image.Rectangle, pal dashPal) {
 	if z, ok := r.pressPart(zones, card); ok {
 		r.pressOnPart(z.r, pal)
 	}
