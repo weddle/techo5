@@ -162,11 +162,12 @@ type Tile struct {
 	grant   uint64
 	numbers NumberFormat
 	// linked is state supplied by this manager session, never a restored list of devices.
-	linked     bool
-	lamps      *lampGroup // current session only, never cloned or serialized
-	covers     *coverGroup
-	energyPeer uint64          // same live keyed connection as the Energy marker
-	instrument *instrumentLink // one current, fully described console tile
+	linked      bool
+	lamps       *lampGroup // current session only, never cloned or serialized
+	covers      *coverGroup
+	energyPeer  uint64          // same live keyed connection as the Energy marker
+	instrument  *instrumentLink // one current, fully described console tile
+	playerFrame uint64          // changes with the player or its media, even within the same layout revision
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -594,6 +595,7 @@ func (r *Receiver) hello(env envelope) Answer {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
+			t.playerFrame = 0
 			if t.instrument != nil {
 				t.instrument = nil
 				r.active.relink = true
@@ -725,6 +727,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
 		t.markEnergy(r)
+		t.playerFrame = t.mediaFrame()
 		t.protect()
 		t.takeMembers(r.groupLink(domain(t.Entity)))
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
@@ -875,6 +878,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 			old.markEnergy(r)
 		}
 	}
+	old.playerFrame = t.mediaFrame()
 	old.protect()
 	link := uint64(0)
 	if t.Entity != "" && t.A != nil {
