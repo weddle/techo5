@@ -243,7 +243,13 @@ func TestTesseraCameraTileFollowsTheLayout(t *testing.T) {
 	}
 	tessLiveAddr = func(string) (string, string, string, bool) { return "", "", "", false }
 	defer func() { fetchTessCam, tessLiveAddr = wasFetch, wasAddr }()
-	defer tessCamsOwn(t, func() {})()
+	came := make(chan struct{}, 2)
+	defer tessCamsOwn(t, func() {
+		select {
+		case came <- struct{}{}:
+		default:
+		}
+	})()
 
 	slot := func(n int) *int { return &n }
 	tile := func(i int, entity, o string) tessera.Tile {
@@ -279,7 +285,15 @@ func TestTesseraCameraTileFollowsTheLayout(t *testing.T) {
 			t.Fatalf("snapshots asked for %v", got)
 		}
 	}
-	time.Sleep(200 * time.Millisecond)
+	// The requests start before the pictures have been decoded and scaled.
+	// Wait for both publications, even when another test is using the CPU.
+	for range 2 {
+		select {
+		case <-came:
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing camera snapshot")
+		}
+	}
 	r.draw(sc)
 	if got["camera.porch"] {
 		t.Error("a camera without display live had its snapshot fetched")
