@@ -7,6 +7,7 @@ import (
 
 	"golang.org/x/image/font"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 )
 
@@ -14,7 +15,7 @@ import (
 // color reads the same across the page. Respect a chosen palette or skin.
 // Never install this as the theme of the clock or other dashboards.
 func (r *paint) tessPalette() dashPal {
-	if skinPack() != nil || shownName() != themes[0].name || walnut != themes[0].colors[roleGround] {
+	if skin() != "" || shownName() != config.DefaultTheme || walnut != themes[themeIndex(config.DefaultTheme)].colors[roleGround] {
 		return r.palette(dashboard.Theme{})
 	}
 	return dashPal{

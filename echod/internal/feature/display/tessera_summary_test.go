@@ -9,8 +9,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
+
+func TestTesseraDefaultColorsAreLocal(t *testing.T) {
+	old := current()
+	defer applyTheme(old)
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 960, 480)))
+	for _, name := range []string{config.DefaultTheme, "Walnut", "Slate", "Paper"} {
+		if err := config.Set().Screen().Theme(name); err != nil {
+			t.Fatal(err)
+		}
+		applyTheme(current())
+		before := r.palette(dashboard.Theme{})
+		p := r.tessPalette()
+		if (p == before) == (name == config.DefaultTheme) || before != r.palette(dashboard.Theme{}) {
+			t.Fatalf("Tessera changed the wrong colors for %s, skin %q", name, skin())
+		}
+		if colorContrast(p.text, p.card) < 4.5 || colorContrast(p.sub, p.card) < 4.5 {
+			t.Errorf("low-contrast text for %s", name)
+		}
+	}
+}
 
 func TestTesseraStandardWeatherIsNotAnImplicitForecast(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
