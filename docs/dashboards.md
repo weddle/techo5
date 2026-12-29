@@ -40,15 +40,16 @@ services → Devices →** your device, **Configuration** card).
    and save. It says whether it connected.
 3. Set **Dashboard** to *Streamed* and **Dashboard to show** to any dashboard.
 
-**Tessera**, pages of tiles you lay out in an editor (Show, Skylight and Panel; a preview)
+**Tessera**, pages of tiles you lay out in an editor (preview for Show, Skylight and Panel)
 
 1. Install the [Tessera](https://github.com/MaxGramser/homeassistant_espscreen) add-on in Home
    Assistant.
-2. Turn on **Tessera screen**. The device restarts, and a second device, "*name* tessera", appears.
-3. In the device's ESPHome integration options, turn on **Allow the device to perform Home Assistant
-   actions**.
-4. In Tessera, lay out tiles for the device and save. **Tile settings** on the tessera device says
-   *Synced*.
+2. [Back up an existing layout](#tessera-screens-preview) before opening it in Tessera.
+3. Turn on **Tessera screen**. The TECHO5 service restarts and a second device, "*name* tessera",
+   appears in Home Assistant.
+4. Try a sensor and a clock first. You can leave both **Allow the device to perform Home Assistant
+   actions** and **Tessera manager actions** off. Save the layout in Tessera and wait for
+   **Tile settings** on the tessera device to say *Synced*.
 5. Set **Dashboard** to *Tessera*.
 
 **Then open it:** on a Show, swipe in from the left edge of the clock; on a Spot, hold a finger on the
@@ -557,12 +558,17 @@ out pages of tiles in an editor and sends them to the screens it knows. The Echo
 those screens, and so can the Skylight and a tablet with the Panel app. Not the Spot: Tessera has no
 layout for its round screen.
 
-You need the Tessera add-on installed in Home Assistant.
+You need the Tessera add-on installed in Home Assistant. **Back up an existing layout before
+opening it.** On a screen without a recognized board, including a normally discovered TECHO5
+screen, Screen Manager 0.4.135 can hide sections in the editor and remove them on save.
+The tiles can remain after their group, sidebar or console has gone. Keep the device's own
+identity and firmware.
 
 1. On the device's page in Home Assistant, turn on **Tessera screen** in the **Configuration** card.
-   The device restarts. After that it has a second device in Home Assistant, "*name* tessera", with
-   the entities Tessera looks for: **Tile settings**, **Screen firmware**, **Device name**,
-   **Screen layout** and **Screen features**.
+   The TECHO5 service restarts. When Home Assistant reconnects, a second device, "*name* tessera",
+   appears with **Tile settings**, **Screen firmware**, **Device name**, **Screen layout** and
+   **Screen features**. Check **Tessera manager actions** on the main device if you've used
+   Tessera before. It keeps its setting when you turn **Tessera screen** off and on again.
 2. Open Tessera. The device is listed as a screen. Its grid is 4 by 2 on the Show 5 and Smart Clock,
    4 by 3 on the Show 8 and ThinkSmart, and 5 by 3 on the Skylight and Smart Display.
    On a tablet it follows the screen. There are 3 cells on the short side
@@ -577,6 +583,13 @@ You need the Tessera add-on installed in Home Assistant.
 4. Set **Dashboard** to *Tessera*. The layout is now the dashboard page: swipe in from the left edge
    to open it, or turn on **Dashboard when idle** to have it in place of the clock.
 
+### Start with a layout the manager can save
+
+For a read-only test, leave both direct actions and **Tessera manager actions** off. Keep
+the automatic grid. Try a sensor and a clock on one page and a full-page **Name and status**
+music player on another. Set the player's tap to **View only**. Save, wait for *Synced*
+and try the arrows and dots.
+
 For direct controls, enable **Allow the device to perform Home Assistant actions** in the ESPHome
 integration options. Test with a disposable helper first. The screen saves layout data and
 Home Assistant can log the arguments of a blocked action. Keep sensitive text, codes and
@@ -584,17 +597,6 @@ credentials out of the dashboard, including custom action arguments. For a fixed
 that needs private settings, configure those in a Home Assistant script and review what
 calling the script allows.
 The [optional manager actions](#optional-manager-actions) use a separate event path.
-
-### Start with a layout the manager can save
-
-Back up an existing layout before editing it. **Screen Manager 0.4.135 can remove sections
-when it opens or saves a layout for a screen without a recognized board.** The tiles can
-remain even when their group, sidebar or console has gone. This applies to a normally
-discovered TECHO5 screen. Keep its own identity and firmware.
-
-For a first test, keep the automatic grid and try an ordinary sensor and a clock on one
-page and a full-page **Name and status** music player on another. Save, wait for *Synced*
-and try the arrows and dots. Start with direct actions and **Tessera manager actions** off.
 
 The editor can hide options the device can display. These include Dock settings, preset
 rows, Glow, Sky, clock seconds, the window treatment for covers, large vacuum controls,
@@ -623,8 +625,9 @@ block, a custom span such as 3×2 or a whole page. The receiver accepts up to ei
 - Start navigation inside the page, away from a control or a side edge. Swipe over the name
   beside a slider or stepper to turn the page. On a plain dimmer the entire face can adjust
   brightness. Sliders, lists and open sheets have their own gestures. The clock's upward
-  gesture is separate. A tap in empty space can still start Assist when **Tap on the clock**
-  is *Assist*. Tapping a header reading with no link does nothing.
+  gesture is separate. When **Tap on the clock** is *Assist*, tapping empty space, the page
+  title or the clock in the top bar can start Assist. Tapping an unlinked sensor reading in
+  the top bar won't start Assist.
 - Home Assistant can [select a page by title, number or ID or display it for a limited time](actions.md#show-a-page-for-an-activity).
   Select an ID if a page title might change or be repeated.
 
@@ -665,9 +668,12 @@ and fields. Number increments and selector steps use the tile's entity without e
   A lock-only tile cannot unlock. An ordinary cover tile does not start moving just because you
   opened its card. Holding a lock for details only shows its state. The detail card cannot
   send an unlock, open a latch or collect a PIN.
-- **Alarm panels.** Try a test panel with a disposable code. A pending or triggered panel
-  can open the keypad even from another page. Check the intended mode first. With automatic
-  submission, choosing a mode can send a complete code already typed into the keypad.
+- **Alarm panels.** Use a test panel with a disposable numeric code. The keypad sends codes
+  over an encrypted ESPHome connection to Home Assistant 2025.12 or later. Check permission
+  for direct actions first. Home Assistant can log the code if it blocks the action.
+  A pending or triggered panel can open the keypad even from another page. Check the
+  intended mode first. Tapping a mode that needs no code sends the action immediately. With
+  automatic submission, choosing a mode can send a complete code already typed into the keypad.
   Changing the selected action or keypad settings clears unfinished input. A change in the
   keyed Home Assistant connection also clears the draft when the keypad next checks it.
 - **Music.** Choose **Name and status** for a full page. Cover art for the current
@@ -768,5 +774,5 @@ The built-in plugin renderers are **World clock** and **Custom card**. Install t
 plugin in Tessera to offer it in the editor. The device does not load third-party firmware
 modules or arbitrary images from plugins.
 
-Turn **Tessera screen** off to stop. The device restarts and no longer offers the tessera device.
+Turn **Tessera screen** off to stop. The TECHO5 service restarts and stops offering the tessera device.
 If Home Assistant still lists it as unavailable, delete it from the device's page.

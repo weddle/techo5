@@ -2937,8 +2937,9 @@ display actions at startup when it has a dashboard enabled or **Tessera screen**
 
 ### Select a Tessera page
 
-Turn on **Tessera screen**, save a layout and wait for **Synced**. Use `show_page` for ordinary
-navigation. For example, a button or script can go to the Weather page.
+Turn on [**Tessera screen**](dashboards.md#tessera-screens-preview), save a layout and wait
+for **Synced**. Use `show_page` for ordinary navigation. Replace `Weather` in both examples
+with a unique page title from `display_pages`.
 
 ```yaml
 - action: esphome.office_show_page
@@ -2960,6 +2961,11 @@ For a temporary view, call `display_context` with all eight arguments. This exam
 same page for 45 seconds once it appears. While a voice turn is active the request waits.
 Home Assistant chooses the target and the trigger. The display does not read the conversation
 to pick a page.
+
+To try it, start on a different page with the screen awake. Wait more than 30 seconds after
+your last dashboard touch, even a tap on a sensor. Otherwise the default hold can suppress
+this request. Leave the dashboard untouched until it returns to the previous page. Touching
+the dashboard cancels temporary requests and the automatic return.
 
 ```yaml
 - action: esphome.office_display_context
@@ -2994,8 +3000,9 @@ An edit that removes the chosen page invalidates the request.
 
 - `display_dismiss` removes one `context_id`. `display_clear` removes all temporary entries.
 - `display_home` returns to the Tessera home page in Tessera mode or opens the default dashboard.
-- `display_manual_hold` takes `seconds` from 0 to 3600. It sets how long manual navigation
-  suppresses priorities below 80. The default is 30 seconds. Zero clears the hold.
+- `display_manual_hold` takes `seconds` from 0 to 3600. It sets how long a dashboard touch
+  suppresses priorities below 80. The default is 30 seconds. Zero clears the current hold
+  and disables future holds until you set a new value or restart the TECHO5 service.
 
 If a page does not appear, check for `layout_not_ready`, `page_not_found`, `ambiguous_page`,
 `renderer_unavailable`, `screen_off`, `suppressed_by_user` or `suppressed_by_priority`.
