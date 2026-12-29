@@ -145,7 +145,9 @@ func (r *paint) tessLabelLines(f font.Face, text string, room, rows int, scroll 
 	return lines[from:to]
 }
 
-func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, center bool, text, subtle color.RGBA) {
+// tessEntityWords returns the top of the block so a full-page badge
+// can sit above it even when either label wraps.
+func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, center bool, text, subtle color.RGBA) int {
 	// Glyph ink can overhang its measured advance by a pixel on either
 	// edge. Leave room for that ink as well as the measured string.
 	inset := min(b.Dx()/8, max(2, px/10))
@@ -199,6 +201,7 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		names := r.tessLabelLines(title, name, b.Dx(), top, paging.Name, paging.Step)
 		values := r.tessLabelLines(sub, value, b.Dx(), bottom, paging.Value, paging.Step)
 		y := b.Min.Y + (b.Dy()+1-th*len(names)-sh*len(values))/2
+		first := y
 		draw := func(f font.Face, lines []string, h int, ink color.RGBA) {
 			for _, line := range lines {
 				x := b.Min.X
@@ -211,10 +214,11 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		}
 		draw(title, names, th, text)
 		draw(sub, values, sh, subtle)
-		return
+		return first
 	}
 	if t.Confirm || t.Gone {
 		name = t.Value
 	}
 	r.tessLabel(b, name, px, true, text, center)
+	return b.Min.Y
 }

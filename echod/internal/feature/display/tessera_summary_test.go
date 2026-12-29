@@ -99,3 +99,49 @@ func TestTesseraSummaryStaysInsideCell(t *testing.T) {
 		tile.Value = "Off"
 	}
 }
+
+func TestTesseraPlainFullPage(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	layout := tessOneControl("alarm_control_panel.den", "disarmed", "{}", `{"size":"full"}`, "{}")
+	tile := tessera.Place(layout, 4, 3).Pages[0].Tiles[0]
+	tile.Name = "House"
+	if tile.Icon == "" || tile.Value == "" {
+		t.Fatalf("test must include a badge and status: %+v", tile)
+	}
+	for _, size := range []image.Point{{1248, 723}, {780, 422}, {424, 693}, {1860, 200}, {206, 1820}, {187, 152}} {
+		b := image.Rectangle{Max: size}.Add(image.Pt(8, 8))
+		r := newRenderer(image.NewRGBA(b.Inset(-8)))
+		p := r.tessPalette()
+		paint := func(sample tessera.Placed) image.Rectangle {
+			clear(r.dst.Pix)
+			r.tessSummary(b, sample, p, p.card, dashAdjusting{})
+			bounds := image.Rectangle{}
+			for y := r.dst.Rect.Min.Y; y < r.dst.Rect.Max.Y; y++ {
+				for x := r.dst.Rect.Min.X; x < r.dst.Rect.Max.X; x++ {
+					if r.dst.RGBAAt(x, y).A != 0 {
+						bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+					}
+				}
+			}
+			if bounds.Empty() || !bounds.In(b) {
+				t.Fatalf("%v invalid ink %v", size, bounds)
+			}
+			return bounds
+		}
+		with := paint(tile)
+		hidden := tile
+		hidden.Icon = ""
+		without := paint(hidden)
+		for _, painted := range []image.Rectangle{with, without} {
+			if dx := painted.Min.X + painted.Max.X - b.Min.X - b.Max.X; dx < -12 || dx > 12 {
+				t.Errorf("full page %v: label or badge off center: %v", size, painted)
+			}
+			if dy := painted.Min.Y + painted.Max.Y - b.Min.Y - b.Max.Y; dy < -32 || dy > 32 {
+				t.Errorf("full page %v: unused space above or below label: %v", size, painted)
+			}
+		}
+		if with.Dy() < without.Dy()+min(20, b.Dy()/8) {
+			t.Errorf("%v: no badge above the title: with %v, without %v", size, with, without)
+		}
+	}
+}

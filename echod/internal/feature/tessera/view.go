@@ -69,6 +69,7 @@ type Placed struct {
 	Labels               LabelPaging `json:"-"`
 	I                    int         // its place in the layout, for a tap to name it
 	Col, Row, Cols, Rows int
+	FullPage             bool `json:"-"` // an explicit full-page style, not simply a large span
 
 	Entity, Name string
 	Display      string // chosen layout, independent of any extra data supplied
@@ -346,6 +347,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		t.protect()
 		pl := describe(t, o, lang)
 		pl.Clock24h = v.Clock24h
+		pl.FullPage = o.Size == "full"
 		pl.Feedback = feedback
 		if holding && !p.tilt && p.level != nil && pl.CoverInfo != nil && pl.Level != nil {
 			// Keep the position target on the thumb. Travel artwork

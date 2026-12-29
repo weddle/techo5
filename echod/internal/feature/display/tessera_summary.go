@@ -135,7 +135,43 @@ func (r *paint) tessSummary(b image.Rectangle, t tessera.Placed, p dashPal, card
 	if t.Lamp != nil && !t.Gone && !t.Confirm {
 		t.Value = lampWords(t, adj, body.Dx()*2/3)
 	}
+	if t.FullPage && !t.Confirm && len(t.Graph) == 0 && len(t.Controls) == 0 && t.Face == nil && body.Dx() >= 135 && body.Dy() >= 126 {
+		r.tessFullSummary(body, t, p, card)
+		return
+	}
 	r.tessEntityRow(body, t, p, card)
+}
+
+// A full-page plain tile puts the icon and both lines in one centered
+// stack. Leave no hole when the sender deliberately suppresses the icon.
+func (r *paint) tessFullSummary(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	w, h := b.Dx(), b.Dy()
+	side, gap := 0, 0
+	if t.Icon != "" {
+		side = min(176, w*2/5, h/3)
+		gap = max(5, side/10)
+		b.Min.Y += side + gap
+	}
+	ink := p.text
+	if t.Gone {
+		ink = lerp(card, p.text, .78)
+	}
+	first := r.tessEntityWords(b, t, min(44, max(18, min(w, h)/9)), true, ink, p.sub)
+	if side != 0 {
+		x := b.Min.X + (w-side)/2
+		r.tessEntityBadge(image.Rect(x, first-gap-side, x+side, first-gap), t, p, card)
+	}
+}
+
+func (r *paint) tessEntityBadge(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	if t.Lamp != nil && !t.Gone && t.On && (t.HS != nil || t.Lamp.NowK > 0) {
+		r.tessLampBadge(b, t, p, card)
+		return
+	}
+	ink := tessSignal(t, p, card)
+	shade := lerp(card, ink, .22)
+	r.roundFill(b, float64(b.Dx())/2, shade, shade)
+	r.tessKeyIcon(t.Icon, b, b.Dx()*3/5, ink)
 }
 
 // tessEntityRow also labels inline controls, so adding the control doesn't
@@ -144,7 +180,6 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	if b.Empty() {
 		return
 	}
-	ink := tessSignal(t, p, card)
 	w, h := b.Dx(), b.Dy()
 	side := min(104, max(30, r.s(46), min(w, h)/4), w/3, h)
 	center := w < 145 && h >= 68 || h > w*3/2
@@ -161,14 +196,7 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		} else {
 			b.Min.X += side + max(4, side/5)
 		}
-		badge := image.Rect(x, y, x+side, y+side)
-		if t.Lamp != nil && !t.Gone && t.On && (t.HS != nil || t.Lamp.NowK > 0) {
-			r.tessLampBadge(badge, t, p, card)
-		} else {
-			shade := lerp(card, ink, .22)
-			r.roundFill(badge, float64(side)/2, shade, shade)
-			r.tessKeyIcon(t.Icon, badge, side*3/5, ink)
-		}
+		r.tessEntityBadge(image.Rect(x, y, x+side, y+side), t, p, card)
 	}
 	if b.Empty() {
 		return
