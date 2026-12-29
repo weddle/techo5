@@ -41,6 +41,7 @@ func (a clockRim) point(turn, reach float64) (float64, float64) {
 // close together even on a strip and give the day its own large type.
 func (r *paint) tessDialDate(b image.Rectangle, p dashPal, now time.Time) image.Rectangle {
 	w, h := b.Dx(), b.Dy()
+	line := max(20, min(68, w/4))
 	switch {
 	case w >= h*3/2 && w-h >= 68 && h >= 76:
 		gap := max(4, h/20)
@@ -56,8 +57,8 @@ func (r *paint) tessDialDate(b image.Rectangle, p dashPal, now time.Time) image.
 		r.tessLine(tessBand(date, 1, 22), day, min(72, h/8), true, p.accent)
 		r.tessDigits(tessBand(date, 23, 77), strconv.Itoa(now.Day()), h*3/4, true, p.text)
 		r.tessLine(tessBand(date, 78, 99), month, min(60, h/9), false, p.sub)
-	case h > max(w+20, w*3/2):
-		line := max(20, min(68, w/4))
+	case h-w >= line:
+		// Use the spare height without reducing the dial diameter.
 		b.Min.Y += (h - w - line) / 2
 		b.Max.Y = b.Min.Y + w
 		row := image.Rect(b.Min.X, b.Max.Y, b.Max.X, b.Max.Y+line)

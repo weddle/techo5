@@ -109,3 +109,20 @@ func TestTesseraClockHandClearance(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraClockMiniDial(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, size := range []image.Point{{210, 307}, {443, 664}, {210, 230}} {
+		b := image.Rectangle{Max: size}
+		date := clockChanges(t, b, "dial", true, 24*time.Hour)
+		if size.Y == 230 {
+			if !date.Empty() {
+				t.Errorf("crowded dial at %v added a date at %v", size, date)
+			}
+			continue
+		}
+		if !date.In(b) || date.Min.Y < b.Dx() || date.Dy() < 12 {
+			t.Errorf("want a date below the round dial at %v, got %v", size, date)
+		}
+	}
+}
