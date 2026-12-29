@@ -222,6 +222,7 @@ const vacuumHold = 5 * time.Second
 // rooms picked, in the order they were; and the floor and the page of rooms on show.
 type vacuumSheet struct {
 	entity           string
+	opened           *sheetOrigin // manual Tessera sheet only
 	asked, from      string
 	at               time.Time
 	speed, speedFrom string
@@ -366,12 +367,17 @@ func (d *Display) vacuumPress(t *dashTile) { d.openVacuum(t.entity) }
 // openVacuum puts the vacuum sheet up for entity: not for one that is unavailable, which has nothing
 // to ask.
 func (d *Display) openVacuum(entity string) bool {
-	if now, ok := vacuumState(entity); !ok || !now.live() {
+	return d.openVacuumAt(entity, nil)
+}
+
+func (d *Display) openVacuumAt(entity string, opened *sheetOrigin) bool {
+	s := &vacuumSheet{entity: entity, opened: opened}
+	if now, ok := s.robotNow(); !ok || !now.live() {
 		return false
 	}
 	slog.Info("dashboard vacuum sheet", "entity", entity)
 	d.mu.Lock()
-	d.dashVacuum = &vacuumSheet{entity: entity}
+	d.dashVacuum = s
 	d.mu.Unlock()
 	d.wake()
 	return true
@@ -386,7 +392,7 @@ func (d *Display) vacuumViewNow() *vacuumView {
 	if s == nil {
 		return nil
 	}
-	now, ok := vacuumState(s.entity)
+	now, ok := s.robotNow()
 	if !ok {
 		d.closeVacuum(s)
 		return nil
@@ -425,7 +431,7 @@ func (d *Display) vacuumTap(x, y int) bool {
 	if s == nil || d.r == nil {
 		return false
 	}
-	raw, ok := vacuumState(s.entity)
+	raw, ok := s.robotNow()
 	if !ok {
 		d.closeVacuum(s)
 		d.wake()
@@ -434,6 +440,15 @@ func (d *Display) vacuumTap(x, y int) bool {
 	now := s.over(raw)
 	z, in := d.r.vacuumAt(x, y)
 	call := func(service string, data map[string]any, asked string) {
+		if s.opened != nil {
+			d.mu.Lock()
+			current := d.dashVacuum == s
+			d.mu.Unlock()
+			if _, ok := s.robotNow(); !ok || !current {
+				d.closeVacuum(s)
+				return
+			}
+		}
 		slog.Info("tessera vacuum", "entity", s.entity, "service", service)
 		vacuumCall(s.entity, service, data)
 		if asked != "" || service == "vacuum.return_to_base" {

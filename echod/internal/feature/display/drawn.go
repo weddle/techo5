@@ -44,7 +44,7 @@ type dashTile struct {
 // drawnDrag is a finger moving on the drawn dashboard: undecided until it has moved far enough to
 // say, then a scroll (up or down) or a slide (along a tile with a level).
 type drawnDrag struct {
-	player      *mediaOrigin
+	player      *sheetOrigin
 	folder      string
 	at          image.Point
 	startScroll int
@@ -82,9 +82,9 @@ type colorZone struct {
 	key           string
 }
 
-// mediaOrigin is new for each opening so delayed results and held gestures
-// cannot affect another player, even on reopening the same tile.
-type mediaOrigin struct {
+// sheetOrigin is new for each opening so delayed results and held gestures
+// cannot affect another sheet, even on reopening the same tile.
+type sheetOrigin struct {
 	tile int // one-based Tessera index, zero on the native dashboard
 	rev  string
 }
@@ -92,7 +92,7 @@ type mediaOrigin struct {
 // mediaZone is a part of the media sheet where it was drawn (media_sheet.go); index is the favorite's
 // or the speaker's.
 type mediaZone struct {
-	player *mediaOrigin
+	player *sheetOrigin
 	r      image.Rectangle
 	kind   int
 	index  int
@@ -103,7 +103,7 @@ type mediaZone struct {
 // colors, the media sheet's volume, or a grouped speaker's volume along its button, from lo at its
 // left end to hi at its right.
 type sheetSlider struct {
-	player   *mediaOrigin
+	player   *sheetOrigin
 	lamp     *dashboard.LightColor
 	vertical bool
 	kind     int // colorPartWhite, colorPartHue, mediaPartVolume, mediaPartSpeaker or fanPartSpeed
@@ -310,7 +310,7 @@ func (d *Display) tileAt(x, y int) *dashTile {
 
 // Do not release a hold over a new set of media items after a reply
 // or page change. Each manager folder and local page has a new ID.
-func (p *paint) mediaIdentity() (*mediaOrigin, string) {
+func (p *paint) mediaIdentity() (*sheetOrigin, string) {
 	p.zmu.Lock()
 	defer p.zmu.Unlock()
 	if len(p.mediaZones) == 0 {
@@ -334,7 +334,7 @@ func (d *Display) drawnHold(x, y int) {
 	d.mu.Unlock()
 	onSheet := d.onColorSheet(x, y)
 	var slider *sheetSlider
-	var player *mediaOrigin
+	var player *sheetOrigin
 	var folder string
 	if onSheet {
 		player, folder = d.r.mediaIdentity()

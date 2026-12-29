@@ -49,7 +49,7 @@ const (
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
 type mediaSheet struct {
 	browser *tessera.Browser
-	opened  *mediaOrigin
+	opened  *sheetOrigin
 	options bool
 	entity  string
 	name    string
@@ -171,10 +171,10 @@ func stateWord(state string) string {
 
 // openMedia puts the media sheet up for entity, and asks Home Assistant what it offers.
 func (d *Display) openMedia(entity string) bool {
-	return d.openMediaAt(entity, &mediaOrigin{})
+	return d.openMediaAt(entity, &sheetOrigin{})
 }
 
-func (d *Display) openMediaAt(entity string, opened *mediaOrigin) bool {
+func (d *Display) openMediaAt(entity string, opened *sheetOrigin) bool {
 	now, ok := sheets().MediaNow(entity)
 	if !ok {
 		return false
@@ -195,7 +195,7 @@ func (d *Display) openMediaAt(entity string, opened *mediaOrigin) bool {
 	return true
 }
 
-func (d *Display) mediaLoaded(opened *mediaOrigin, lists dashboard.MediaLists, err error) {
+func (d *Display) mediaLoaded(opened *sheetOrigin, lists dashboard.MediaLists, err error) {
 	d.mu.Lock()
 	if m := d.dashMedia; m != nil && m.opened == opened {
 		n := *m

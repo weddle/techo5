@@ -307,12 +307,13 @@ func alarmLocked(now time.Time) time.Duration {
 type alarmSheet struct {
 	mu        sync.Mutex
 	entity    string
-	auto      bool      // it opened by itself for an alarm going off (alarm_wake.go)
-	code      string    // the digits typed, until sent
-	action    string    // the service chosen, when it needs a code that is still to be typed
-	msg       string    // "Not accepted", until the next touch
-	names     string    // what is open, for the "open" message
-	openUntil time.Time // how long that message stays
+	opened    *sheetOrigin // manual Tessera keypad only
+	auto      bool         // it opened by itself for an alarm going off (alarm_wake.go)
+	code      string       // the digits typed, until sent
+	action    string       // the service chosen, when it needs a code that is still to be typed
+	msg       string       // "Not accepted", until the next touch
+	names     string       // what is open, for the "open" message
+	openUntil time.Time    // how long that message stays
 	idle      *time.Timer
 }
 
@@ -502,11 +503,15 @@ func (d *Display) alarmPress(t *dashTile) { d.openAlarm(t.entity) }
 
 // openAlarm puts the alarm sheet up for entity.
 func (d *Display) openAlarm(entity string) bool {
-	if _, ok := alarmNow(entity); !ok {
+	return d.openAlarmAt(entity, nil)
+}
+
+func (d *Display) openAlarmAt(entity string, opened *sheetOrigin) bool {
+	s := &alarmSheet{entity: entity, opened: opened}
+	if _, ok := s.panelNow(); !ok {
 		return false
 	}
 	slog.Info("dashboard alarm sheet", "entity", entity)
-	s := &alarmSheet{entity: entity}
 	s.touch(d)
 	d.mu.Lock()
 	old := d.dashAlarm
@@ -591,7 +596,7 @@ func (d *Display) alarmViewNow() *alarmView {
 		d.alarmClose(s)
 		return nil
 	}
-	now, ok := alarmNow(s.entity)
+	now, ok := s.panelNow()
 	if !ok {
 		d.alarmClose(s) // the panel is gone: so is the sheet, and what was typed
 		return nil
@@ -667,7 +672,7 @@ func (d *Display) alarmTap(x, y int) bool {
 	if s == nil || d.r == nil {
 		return false
 	}
-	now, ok := alarmNow(s.entity)
+	now, ok := s.panelNow()
 	if !ok {
 		d.alarmClose(s)
 		return true
@@ -750,6 +755,15 @@ func (d *Display) alarmKey(s *alarmSheet, v *alarmView, key string, at time.Time
 // the code is cleared as it is sent, and kept nowhere else. A call that carried one is judged later by
 // the state that follows (judge).
 func (d *Display) alarmSend(s *alarmSheet, v *alarmView, service, code string, at time.Time) {
+	if s.opened != nil {
+		d.mu.Lock()
+		current := d.dashAlarm == s
+		d.mu.Unlock()
+		if _, ok := s.panelNow(); !ok || !current {
+			d.alarmClose(s)
+			return
+		}
+	}
 	if code != "" && alarmPending() {
 		return // one is still being answered: no second code until it is
 	}

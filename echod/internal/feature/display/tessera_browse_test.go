@@ -12,7 +12,7 @@ import (
 
 func TestTesseraBrowseLayout(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
-	m := mediaSheet{opened: &mediaOrigin{tile: 1, rev: "one"}}
+	m := mediaSheet{opened: &sheetOrigin{tile: 1, rev: "one"}}
 	full := tessera.BrowsePage{ID: 4, Title: "A very long folder name in the music catalogue", Pages: 2, Count: 48}
 	for range 40 {
 		full.Items = append(full.Items, tessera.BrowseItem{Play: true, Expand: true, Title: "Play or open to show tracks", Icon: "album", Playing: true})

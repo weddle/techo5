@@ -16,7 +16,7 @@ func TestTesseraPlayerCard(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{}`, `{"artist":"Test","dur":120,"pos":30}`)
 	v := tessera.Place(l, 4, 3)
-	m := mediaView{sheet: mediaSheet{opened: &mediaOrigin{tile: 1, rev: l.Rev}, entity: "media_player.den", volume: -1}}
+	m := mediaView{sheet: mediaSheet{opened: &sheetOrigin{tile: 1, rev: l.Rev}, entity: "media_player.den", volume: -1}}
 	for range 12 {
 		m.sheet.lists.Speakers = append(m.sheet.lists.Speakers, dashboard.Speaker{Name: "Office", Entity: "media_player.office", Volume: .3})
 		m.sheet.lists.Favorites = append(m.sheet.lists.Favorites, dashboard.MediaChoice{Name: "Sunday"})
@@ -56,7 +56,7 @@ func TestTesseraPlayerBoundToOpeningTile(t *testing.T) {
 	l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{}`, `{}`)
 	tessera.Preview(l, 4, 3)
 	defer tessera.Preview(nil, 0, 0)
-	m := &mediaSheet{entity: l.Tiles[0].Entity, opened: &mediaOrigin{tile: 1, rev: l.Rev}, volume: -1}
+	m := &mediaSheet{entity: l.Tiles[0].Entity, opened: &sheetOrigin{tile: 1, rev: l.Rev}, volume: -1}
 	if !m.canUse(mediaPartVolume) || !m.canUse(mediaPartPlay) {
 		t.Fatal("live controls unavailable")
 	}
@@ -78,8 +78,8 @@ func TestTesseraPlayerBoundToOpeningTile(t *testing.T) {
 }
 
 func TestTesseraPlayerReopened(t *testing.T) {
-	old := &mediaOrigin{tile: 2, rev: "one"}
-	current := &mediaOrigin{tile: 2, rev: "one"}
+	old := &sheetOrigin{tile: 2, rev: "one"}
+	current := &sheetOrigin{tile: 2, rev: "one"}
 	d := &Display{dashMedia: &mediaSheet{opened: current, entity: "media_player.den", loading: true, volume: -1}}
 	d.mediaLoaded(old, dashboard.MediaLists{Target: "media_player.gone"}, nil)
 	d.slideSheet(sheetSlider{player: old, kind: mediaPartVolume, lo: 0, hi: 1, r: image.Rect(0, 0, 100, 30)}, 50, true)

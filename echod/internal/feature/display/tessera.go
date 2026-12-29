@@ -67,7 +67,6 @@ var swatches = map[string]color.RGBA{
 func (d *Display) tessScene(s *scene) {
 	v, on := tessera.Current()
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.tessSyncLocked(v)
 	s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.dashColor = v, on, d.tessPage, d.dashAdjust, d.dashColor
 	if s.contextSeq != 0 {
@@ -79,8 +78,15 @@ func (d *Display) tessScene(s *scene) {
 			}
 		}
 	}
-	// Do not keep an old player over a replaced page. The same entity
+	// Do not keep an old sheet over a replaced page. The same entity
 	// can be present in several layouts with different input policies.
+	var retired *alarmSheet
+	if a := d.dashAlarm; a != nil && !a.opened.matches(v, s.tessPage, a.entity) {
+		retired, d.dashAlarm = a, nil
+	}
+	if r := d.dashVacuum; r != nil && !r.opened.matches(v, s.tessPage, r.entity) {
+		d.dashVacuum = nil
+	}
 	if m := d.dashMedia; m != nil && m.opened != nil && m.opened.tile > 0 {
 		if _, ok := m.sourceTile(v, s.tessPage); !ok {
 			d.dashMedia = nil
@@ -91,6 +97,51 @@ func (d *Display) tessScene(s *scene) {
 			d.dashLibrary = nil
 		}
 	}
+	d.mu.Unlock()
+	retired.clear()
+}
+
+func (src *sheetOrigin) matches(v tessera.View, page int, entity string) bool {
+	if src == nil || src.tile == 0 {
+		return true // native sheets and automatic alarm wake have no originating tile
+	}
+	if v.Rev == src.rev && page >= 0 && page < len(v.Pages) {
+		for _, t := range v.Pages[page].Tiles {
+			if t.I+1 == src.tile && t.Entity == entity && !t.Gone && !t.Passive {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (src *sheetOrigin) state(entity string) (string, map[string]any, bool) {
+	if dashboard.Get().ActiveMode() != config.DashboardTessera {
+		return "", nil, false
+	}
+	return tessera.SheetEntity(src.tile-1, entity, src.rev)
+}
+
+func (s *alarmSheet) panelNow() (dashboard.AlarmNow, bool) {
+	if s.opened == nil {
+		return alarmNow(s.entity)
+	}
+	state, a, ok := s.opened.state(s.entity)
+	if !ok {
+		return dashboard.AlarmNow{}, false
+	}
+	return dashboard.AlarmOf(s.entity, state, a), true
+}
+
+func (s *vacuumSheet) robotNow() (vacuumNow, bool) {
+	if s.opened == nil {
+		return vacuumState(s.entity)
+	}
+	state, a, ok := s.opened.state(s.entity)
+	if !ok {
+		return vacuumNow{}, false
+	}
+	return vacuumOf(s.entity, state, a), true
 }
 
 // tessSheets is the Tessera page's side of the sheets: what an entity is doing, from the tile that
@@ -218,13 +269,14 @@ func (tessSheets) SetPresetMode(entity, preset string) {
 // tessSheet opens one of the remaining shared dashboard sheets.
 func (d *Display) tessSheet(tile *dashTile) bool {
 	entity := tile.entity
+	src := &sheetOrigin{tile: tile.tess, rev: tile.tessRev}
 	switch tesseraDomain(entity) {
 	case "media_player":
-		return d.openMediaAt(entity, &mediaOrigin{tile: tile.tess, rev: tile.tessRev})
+		return d.openMediaAt(entity, src)
 	case "alarm_control_panel":
-		return d.openAlarm(entity)
+		return d.openAlarmAt(entity, src)
 	case "vacuum":
-		return d.openVacuum(entity)
+		return d.openVacuumAt(entity, src)
 	}
 	return false
 }

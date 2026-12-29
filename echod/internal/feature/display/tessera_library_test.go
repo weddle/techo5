@@ -65,7 +65,7 @@ func TestTesseraLibraryBack(t *testing.T) {
 	defer tessera.Preview(nil, 0, 0)
 	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
 	l := libSheetWith(libAlbums, nil, "media_player.den")
-	m := &mediaSheet{opened: &mediaOrigin{tile: 1, rev: fixture.Rev}, entity: l.target}
+	m := &mediaSheet{opened: &sheetOrigin{tile: 1, rev: fixture.Rev}, entity: l.target}
 	l.player, l.categories = m, true
 	d := &Display{r: r, dashLibrary: &l}
 	tap := func(kind, index int) {

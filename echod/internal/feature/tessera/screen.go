@@ -481,6 +481,26 @@ func Entity(id string) (string, map[string]any, bool) {
 	if !ok {
 		return "", nil, false
 	}
+	return entityState(t)
+}
+
+// SheetEntity reads one specific interactive tile. The same alarm may have
+// different keypad settings on two pages. The same robot can have different
+// rooms. A stale sheet must not inherit another tile's choices.
+func SheetEntity(i int, id, revision string) (string, map[string]any, bool) {
+	s := current.Load()
+	if s == nil {
+		return "", nil, false
+	}
+	t, shown, rev, ok := s.tile(i, id, time.Now())
+	if !ok || rev != revision || !plan(shown, tileOptions(shown)).active() {
+		return "", nil, false
+	}
+	return entityState(t)
+}
+
+func entityState(t Tile) (string, map[string]any, bool) {
+	id := t.Entity
 	a := attrs(t.A)
 	if _, has := a["friendly_name"]; !has && t.Name != "" {
 		a["friendly_name"] = t.Name

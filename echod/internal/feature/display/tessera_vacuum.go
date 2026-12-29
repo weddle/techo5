@@ -14,7 +14,7 @@ import (
 )
 
 func (d *Display) tessRobotSheet(t *dashTile) {
-	if d.openVacuum(t.entity) {
+	if d.tessSheet(t) {
 		ids := tessera.TakeVacuumRooms(t.tess-1, t.entity, t.tessRev)
 		if len(ids) > 0 {
 			d.editVacuum(t.entity, func(v *vacuumSheet) { v.picks = ids })
