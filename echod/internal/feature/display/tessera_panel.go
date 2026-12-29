@@ -66,6 +66,10 @@ func tessChoiceStep(t tessera.Placed) (prev, next, label string) {
 // frame. Only an explicit back key dismisses it.
 func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal) {
 	t := p.Tile
+	if t.Fan != nil {
+		r.tessFanCard(p, rev, adj, pal)
+		return
+	}
 	domain := tesseraDomain(t.Entity)
 	pad, gap := r.s(20), r.s(10)
 	picker := domain == "select" || domain == "input_select"

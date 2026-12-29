@@ -10,8 +10,8 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
-// A read-only panel owns the complete touch map, including on a very
-// narrow Panel canvas. Only local panel navigation keys are registered.
+// A full-screen Tessera panel owns the complete touch map, including on a
+// narrow Panel canvas. Every zone carries the originating tile and revision.
 type tessInfo struct {
 	*paint
 	p     *tessera.Panel
@@ -91,7 +91,7 @@ func (c *tessInfo) header(title string, keys ...infoKey) image.Rectangle {
 		size = max(28, min(size, (name.Dx()-78)/len(keys)-c.gap))
 	}
 	w := size
-	if name.Dx() >= len(keys)*(2*size+c.gap)+max(180, c.w/4) {
+	if (len(keys) != 1 || keys[0].text != "") && name.Dx() >= len(keys)*(2*size+c.gap)+max(180, c.w/4) {
 		w = 2 * size
 	}
 	for j := len(keys) - 1; j >= 0; j-- {

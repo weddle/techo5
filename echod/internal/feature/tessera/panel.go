@@ -41,6 +41,10 @@ func panelRows(p Placed) []string {
 		}
 	case "weather":
 		return []string{"weather"}
+	case "fan":
+		if p.Fan != nil {
+			return []string{"fan-card", "slider"}
+		}
 	case "sensor", "binary_sensor", "switch", "input_boolean", "person":
 		if p.linkGrant != 0 {
 			return []string{"history"}
@@ -94,7 +98,7 @@ func PanelOpen() bool {
 }
 
 // OpenPanel is called only for a detail or a long press that didn't already
-// open one of the dashboard's own color, fan, climate, media or alarm sheets.
+// open one of the dashboard's own color, climate, media or alarm sheets.
 func OpenPanel(i int, entity, rev string) bool {
 	s := current.Load()
 	if s == nil {

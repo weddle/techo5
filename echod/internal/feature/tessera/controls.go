@@ -28,6 +28,7 @@ type ControlData struct {
 	NoInline       bool
 	Presets        []Preset
 	Robot          *VacuumTile
+	Fan            *FanCard `json:"-"`
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
 	input          textRules
@@ -141,6 +142,8 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		if canInput(t, o) {
 			p.linkGrant = t.grant
 		}
+	case "fan":
+		p.fanData(a)
 	case "light":
 		p.Presets = lightPresets(t, a)
 	case "select", "input_select":
@@ -266,6 +269,10 @@ func (p Placed) hasChoice(value string) bool {
 // A change between drawing and touch may remove a choice, never retarget it.
 func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what string, now time.Time, call func(string, map[string]string, string)) bool {
 	d := domain(t.Entity)
+	if d == "fan" && p.Fan != nil && slices.Contains(p.Controls, "fan-card") {
+		p.Fan.press(t.Entity, what, call)
+		return true
+	}
 	if p.Robot != nil && slices.Contains(p.Controls, "buttons") && s.vacuumControl(i, raw, rev, p, what, now) {
 		return true
 	}
@@ -394,6 +401,12 @@ func (s *Screen) adjust(i int, entity, kind string, v float64, now time.Time) {
 		v = min(100, max(0, v))
 	case p.validSlider(kind):
 		v = snap(v, *p.Level)
+		if p.Fan != nil && slices.Contains(p.Controls, "fan-card") {
+			v = math.Round(v)
+			if v == 0 && p.Fan.Power != "fan:off" {
+				return
+			}
+		}
 	default:
 		return
 	}
