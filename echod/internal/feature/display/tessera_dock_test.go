@@ -182,12 +182,12 @@ func TestTessDockRepeatAndNoDock(t *testing.T) {
 	now := time.Now()
 	d.tessDockTap(dockHit(t, d, "page-next", 1), now)
 	drawDockScene(t, d)
-	d.tessDockTap(dockHit(t, d, "page-dock", 1), now.Add(300*time.Millisecond))
+	d.tessDockTap(dockHit(t, d, "page-dock", 1), now.Add(699*time.Millisecond))
 	if d.tessPage != 3 || d.tessDock.group != 0 {
 		t.Fatal("quick press opened chooser while advancing")
 	}
 	drawDockScene(t, d)
-	d.tessDockTap(dockHit(t, d, "page-dock", 3), now.Add(2*time.Second))
+	d.tessDockTap(dockHit(t, d, "page-dock", 3), now.Add(1399*time.Millisecond))
 	if d.tessDock.group != 1 {
 		t.Fatal("chooser still unavailable after pause")
 	}

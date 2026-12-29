@@ -27,7 +27,7 @@ func (r *paint) tessFooter(v tessera.View, page int, pal dashPal, zones []dashTi
 
 	shown := tessPageChoices(v, false)
 	dot, gap := max(4, r.s(tessDot)), max(4, r.s(9))
-	space := min(r.w/2, max(48, r.s(52), len(shown)*(dot+gap)))
+	space := min(r.w/2, max(48, r.s(52), min(8, len(shown))*(dot+gap)))
 	center := image.Rect((r.w-space)/2, band.Min.Y, (r.w+space)/2, r.h)
 	index := 0
 	for i, n := range shown {
@@ -42,7 +42,7 @@ func (r *paint) tessFooter(v tessera.View, page int, pal dashPal, zones []dashTi
 			r.roundFill(center.Inset(2), float64(foot)/2, pal.card, pal.card)
 		}
 	}
-	if len(shown)*(dot+gap) > center.Dx() {
+	if len(shown) > 8 || len(shown)*(dot+gap) > center.Dx() {
 		r.tessLine(center, fmt.Sprintf("%d / %d", index+1, len(shown)), r.s(18), true, pal.text)
 		if !canPick {
 			zones = append(zones, dashTile{r: center, page: page + 1, ctl: "page-current"})
@@ -66,20 +66,24 @@ func (r *paint) tessFooter(v tessera.View, page int, pal dashPal, zones []dashTi
 	}
 	arrow := func(hit image.Rectangle, ctl, icon string, step int) {
 		target, ok := turnPage(v, page, step)
-		fill, ink := lerp(pal.bg, pal.card, 0.45), lerp(pal.bg, pal.sub, 0.5)
-		if ok {
-			fill, ink = r.pressTinted(r.press.on && r.press.at.In(hit), pal.card, pal.text), pal.text
-		} else {
+		ink := pal.text
+		if !ok {
+			ink = lerp(pal.bg, pal.sub, 0.56)
 			target = page
 		}
-		width := min(hit.Dx(), max(30, r.s(48)))
-		x := hit.Min.X + gap
-		if step < 0 {
-			x = hit.Max.X - gap - width
+		// The whole half accepts a tap. Keep its visible chevron at the
+		// outside edge and shade only the key when pressed.
+		width := min(hit.Dx(), max(38, min(64, foot)))
+		x := hit.Min.X
+		if step > 0 {
+			x = hit.Max.X - width
 		}
-		pill := image.Rect(x, band.Min.Y+2, x+width, band.Max.Y-2)
-		r.roundFill(pill, float64(pill.Dy())/2, fill, fill)
-		r.mdiIconIn(icon, pill, min(24, r.unscale(pill.Dy())), ink)
+		pill := image.Rect(x, band.Min.Y, x+width, band.Max.Y)
+		if ok && r.press.on && r.press.at.In(hit) {
+			fill := r.pressTinted(true, pal.card, pal.text)
+			r.roundFill(pill.Inset(2), float64(min(width, foot))/2, fill, fill)
+		}
+		r.tessKeyIcon(icon, pill, min(36, max(24, foot*2/3)), ink)
 		zones = append(zones, dashTile{r: hit, page: target + 1, ctl: ctl})
 	}
 	arrow(image.Rect(0, band.Min.Y, center.Min.X, r.h), "page-prev", "chevron-left", -1)
@@ -216,10 +220,30 @@ func (r *paint) tessDockDraw(v tessera.View, page, group int) {
 			r.mdiIconIn("chevron-right", right, r.unscale(bar.Dy()*2/3), pal.text)
 			key(right, "dock-next", page)
 		}
-		r.tessLine(bar, fmt.Sprintf("%d / %d", group+1, (len(pages)+l.capacity()-1)/l.capacity()), max(14, l.gap), false, pal.sub)
+		r.tessDockPosition(image.Rect(left.Max.X, bar.Min.Y, right.Min.X, bar.Max.Y), group, (len(pages)+l.capacity()-1)/l.capacity(), pal)
 	}
 	key(l.box, "dock-pane", page)
 	key(r.dst.Rect, "dock-close", page)
 	r.footControls(l.box.Min.Y)
 	r.setDash(zones, r.h)
+}
+
+// The active group has a different shape as well as a different color.
+// For many groups on a narrow Panel, use a count instead of merging marks.
+func (r *paint) tessDockPosition(b image.Rectangle, group, count int, pal dashPal) {
+	dot := max(4, min(10, b.Dy()/7))
+	width := dot * (2*count + 1)
+	if width > b.Dx()-4 {
+		r.tessLine(b, fmt.Sprintf("%d / %d", group+1, count), max(14, b.Dy()/3), false, pal.sub)
+		return
+	}
+	x, y := b.Min.X+(b.Dx()-width)/2, b.Min.Y+(b.Dy()-dot)/2
+	for i := 0; i < count; i++ {
+		size, ink := dot, lerp(pal.card, pal.sub, .7)
+		if i == group {
+			size, ink = 3*dot, tessLegible(pal.accent, pal.card, pal)
+		}
+		r.roundFill(image.Rect(x, y, x+size, y+dot), float64(dot)/2, ink, ink)
+		x += size + dot
+	}
 }

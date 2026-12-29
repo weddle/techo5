@@ -119,7 +119,7 @@ func (d *Display) tessDockCommand(ctl string, t *dashTile, now time.Time) {
 		case "page-prev":
 			step = -1
 		case "page-dock":
-			if now.Sub(dock.tapped) < 2*time.Second/3 {
+			if now.Sub(dock.tapped) < 700*time.Millisecond {
 				step = dock.step
 			}
 		}
