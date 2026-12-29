@@ -19,7 +19,9 @@ func tessZone(box image.Rectangle, t tessera.Placed, rev string) dashTile {
 	z.entity, z.tess, z.tessGrant = t.Entity, t.I+1, t.PressGrant
 	if t.Detail && t.PressGrant == 0 {
 		d := tesseraDomain(t.Entity)
-		z.tessDetails = d == "todo" || d == "vacuum"
+		// A player's volume strip and transport keys can surround the
+		// entire title and artwork. These still open the player.
+		z.tessDetails = d == "todo" || d == "vacuum" || d == "media_player"
 	}
 	if l := t.Level; l != nil && !t.NoInline {
 		z.adjust = &dashboard.Adjust{Entity: t.Entity, Kind: l.Kind, Value: l.Value, Min: l.Min, Max: l.Max, Step: l.Step}

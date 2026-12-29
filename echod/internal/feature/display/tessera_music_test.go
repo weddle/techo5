@@ -39,6 +39,31 @@ func TestTesseraPlayerLayouts(t *testing.T) {
 	}
 }
 
+func TestTesseraPlayerBodyBetweenControls(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tap := range []string{"auto", "detail", "toggle", "none"} {
+		l := tessOneControl("media_player.den", "playing", tessTrackFixture,
+			`{"controls":"volume_playback","size":"square","tap":"`+tap+`"}`, `{}`)
+		v := tessera.Place(l, 4, 3)
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+		d := &Display{r: r}
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+		zones, _ := r.dash()
+		var body image.Rectangle
+		for _, z := range zones {
+			if z.r.Dx()*z.r.Dy() > body.Dx()*body.Dy() {
+				body = z.r
+			}
+		}
+		at := body.Min.Add(body.Max).Div(2)
+		key := d.tileAt(at.X, at.Y)
+		want := tap == "auto" || tap == "detail"
+		if key == nil || key.ctl != "" || key.adjust != nil || (key.tess > 0) != want {
+			t.Errorf("tap %s at %v: got %+v", tap, at, key)
+		}
+	}
+}
+
 func TestTesseraPlayerVolumeDoesNotChangeTrack(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{"controls":"volume_playback","size":"square"}`, `{}`)

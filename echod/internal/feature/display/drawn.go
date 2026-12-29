@@ -31,7 +31,7 @@ type dashTile struct {
 	tessRev     string // revision that supplied this control
 	tessGrant   uint64 // manager grant associated with this hit zone
 	tessPanel   bool   // a control on the focused Tessera tile
-	tessDetails bool   // blank areas open a list or robot, never a service
+	tessDetails bool   // space between controls opens a sheet, never a service
 	ctl         string
 	// A Tessera level normally follows a horizontal drag. A standing
 	// control grows up; reverse flips either direction. A nonempty
