@@ -156,12 +156,14 @@ type Level struct {
 
 // BarItem is one item of a page's top bar.
 type BarItem struct {
-	Clock24h bool
-	Kind     string    // clock, analog, date, text or ago
-	Text     string    // a text item's words, the unit already on them
-	Icon     string    // an mdi name, or empty
-	Color    string    // six hex digits, empty for the theme's
-	At       time.Time // the moment an ago item counts from
+	Clock24h    bool
+	Kind        string    // clock, analog, date, text or ago
+	Text        string    // a text item's words, the unit already on them
+	Icon        string    // an mdi name, or empty
+	Color       string    // six hex digits, empty for the theme's
+	At          time.Time // the moment an ago item counts from
+	Link        *BarLink  `json:"-"`
+	name, value string
 }
 
 // grid is a screen's size in pixels and the cells of a page.
@@ -250,6 +252,7 @@ func tileOptions(t Tile) options {
 
 // barWire is a top-bar item as it comes: its kind, words, icon, color and moment.
 type barWire struct {
+	D json.RawMessage `json:"d"`
 	K string          `json:"k"`
 	T string          `json:"t"`
 	I json.RawMessage `json:"i"`
@@ -304,6 +307,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		items := barItems(p.Items, now)
 		for i := range items {
 			items[i].Clock24h = v.Clock24h
+			items[i].bind(l, len(v.Pages), grant)
 		}
 		page := p.navigation()
 		page.Sections = slices.Clone(p.Sections)
@@ -425,7 +429,7 @@ func barItems(raw json.RawMessage, now time.Time) []BarItem {
 		return nil
 	}
 	var out []BarItem
-	for _, entry := range entries {
+	for pos, entry := range entries {
 		var w barWire
 		if json.Unmarshal(entry, &w) != nil || w.X > 0 && now.Unix() >= w.X {
 			continue
@@ -434,6 +438,10 @@ func barItems(raw json.RawMessage, now time.Time) []BarItem {
 		switch w.K {
 		case "clock", "analog", "date":
 		case "text", "ago":
+			var target *int
+			if len(w.D) > 0 && json.Unmarshal(w.D, &target) == nil && target != nil && *target >= 0 {
+				it.Link = &BarLink{Tile: *target, slot: pos}
+			}
 			it.Icon, _ = iconName(w.I)
 			it.Color = w.C
 			if w.K == "text" {

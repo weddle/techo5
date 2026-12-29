@@ -12,6 +12,7 @@ import (
 	"golang.org/x/image/font/opentype"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/mdi"
 )
 
@@ -28,10 +29,11 @@ type dashTile struct {
 	// tess is a Tessera tile's place in its layout, one past it (zero for none); page is a page of the
 	// Tessera page a tap goes to, one past it; ctl is one of a Tessera tile's controls (tessera.go).
 	tess, page  int
-	tessRev     string // revision that supplied this control
-	tessGrant   uint64 // manager grant associated with this hit zone
-	tessPanel   bool   // a control on the focused Tessera tile
-	tessDetails bool   // space between controls opens a sheet, never a service
+	tessRev     string           // revision that supplied this control
+	tessGrant   uint64           // manager grant associated with this hit zone
+	tessBar     *tessera.BarLink // a header item opens detail only
+	tessPanel   bool             // a control on the focused Tessera tile
+	tessDetails bool             // space between controls opens a sheet, never a service
 	ctl         string
 	// A Tessera level normally follows a horizontal drag. A standing
 	// control grows up; reverse flips either direction. A nonempty

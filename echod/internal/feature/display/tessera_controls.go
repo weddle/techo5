@@ -41,6 +41,7 @@ func (t *dashTile) tessCanHold() bool {
 // hit box. Keep the command the user saw and verify its current identity.
 func (t *dashTile) sameTessZone(other *dashTile) bool {
 	return t != nil && other != nil && t.tessRev == other.tessRev && t.entity == other.entity &&
+		tessera.SameBar(t.tessBar, other.tessBar) &&
 		t.tessVertical == other.tessVertical && t.tessReverse == other.tessReverse && t.tessTrack == other.tessTrack &&
 		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel && t.tessDetails == other.tessDetails &&
 		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)

@@ -17,9 +17,11 @@ type Panel struct {
 	History          *History    `json:"-"`
 	Covers           *CoverPage  `json:"-"`
 	Energy           *EnergyView `json:"-"`
+	Reading          *BarItem    `json:"-"`
 }
 
 type panelRef struct {
+	bar         *BarLink
 	index       int
 	entity, rev string
 	page        int
@@ -210,6 +212,12 @@ func (s *Screen) panelView(v *View, now time.Time) {
 	}
 	ref := s.panel
 	if ref == nil {
+		return
+	}
+	if ref.bar != nil {
+		if !ref.bar.show(v) {
+			s.panel = nil
+		}
 		return
 	}
 	if ref.rev == v.Rev {

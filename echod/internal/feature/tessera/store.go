@@ -73,7 +73,7 @@ func (l *Layout) forDisk() *Layout {
 		switch domain(t.Entity) {
 		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock", "vacuum", "media_player":
 		default:
-			if t.Entity != "screen.text" && t.Entity != "screen.map" {
+			if t.Bar != 1 && t.Entity != "screen.text" && t.Entity != "screen.map" {
 				continue
 			}
 		}

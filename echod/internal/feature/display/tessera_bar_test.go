@@ -13,6 +13,59 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraHeaderCards(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)
+	for _, sz := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		for _, title := range []string{"", "Study"} {
+			items := []tessera.BarItem{
+				{Kind: "text", Icon: "lightbulb", Color: "FFB300", Link: &tessera.BarLink{Page: 1, Tile: 0, Entity: "light.desk", Detail: true}},
+				{Kind: "text", Text: "21 °C", Link: &tessera.BarLink{Page: 1, Tile: 1, Entity: "sensor.roof"}},
+				{Kind: "clock"},
+			}
+			p := tessera.PageView{Title: title, HomeControl: true, BarSet: true, Bar: items}
+			v := tessera.View{Rev: "demo", Columns: 4, Rows: 2, Pages: []tessera.PageView{{}, p}}
+			r.tesseraPage(v, true, 1, dashAdjusting{}, at)
+			keys, _ := r.dash()
+			links := 0
+			for i, k := range keys {
+				if k.tessBar == nil {
+					continue
+				}
+				links++
+				if !k.r.In(r.dst.Bounds()) || k.r.Empty() || k.ctl != "bar-card" || k.tessRev != v.Rev {
+					t.Errorf("%v invalid header geometry %+v", sz, k)
+				}
+				for j, q := range keys {
+					if i != j && k.r.Overlaps(q.r) {
+						t.Errorf("%v header %v overlaps %v", sz, k.r, q.r)
+					}
+				}
+				before := k
+				other := *k.tessBar
+				before.tessBar = &other
+				if !before.sameTessZone(&k) {
+					t.Fatal("redraw invalidated the same link")
+				}
+				other.Page++
+				if before.sameTessZone(&k) {
+					t.Fatal("gesture switched to another page")
+				}
+			}
+			if sz.X >= 800 && links != 2 {
+				t.Errorf("%v expected two links, found %d", sz, links)
+			}
+			v.Panel = &tessera.Panel{Reading: &items[1], Tile: tessera.Placed{I: 1, Entity: "sensor.roof", Name: "Roof", Value: "21 °C", Icon: "thermometer"}}
+			r.tesseraPage(v, true, 1, dashAdjusting{}, at)
+			keys, _ = r.dash()
+			if len(keys) != 1 || keys[0].ctl != "panel-close" || !keys[0].r.In(r.dst.Bounds()) {
+				t.Fatalf("%v readout gained an action or lost Back", sz)
+			}
+		}
+	}
+}
+
 func TestTesseraBarMoments(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	now := time.Date(2026, 9, 16, 14, 07, 0, 0, time.UTC)

@@ -1011,7 +1011,7 @@ func (r *Receiver) answer(status string) Answer {
 	}
 	features := slices.Clone(r.caps.Features)
 	if r.managerLink() != 0 {
-		features = append(features, "button", "tile_press", "media_library", "calendar_detail")
+		features = append(features, "button", "tile_press", "media_library", "calendar_detail", "bar_cards")
 	}
 	if r.groupLink("cover") != 0 {
 		features = append(features, "group_covers")

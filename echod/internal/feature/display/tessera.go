@@ -399,12 +399,25 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			}
 		}
 	}
+	edge := 0
+	if len(zones) != 0 {
+		edge = zones[0].r.Max.X
+		least = max(least, edge)
+	}
+	drawItem := func(it tessera.BarItem, start, end int) {
+		r.barItem(it, end, base, pal, now, true)
+		if link := it.Link; link != nil && end > start {
+			padding := min(r.s(10), r.s(22)/2)
+			key := image.Rect(max(edge, start-padding), bar.Min.Y, min(r.w, end+padding), bar.Max.Y)
+			zones = append(zones, dashTile{r: key, ctl: "bar-card", tess: link.Tile + 1, entity: link.Entity, tessRev: v.Rev, tessBar: link})
+		}
+	}
 	for _, it := range order {
 		w := r.barItem(it, right, base, pal, now, false)
 		if right-w < least {
 			break
 		}
-		r.barItem(it, right, base, pal, now, true)
+		drawItem(it, right-w, right)
 		right -= w + r.s(22)
 	}
 	if left {
@@ -417,7 +430,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			if at+w > right {
 				break
 			}
-			r.barItem(it, at+w, base, pal, now, true)
+			drawItem(it, at, at+w)
 			at += w + r.s(22)
 		}
 	}
@@ -860,6 +873,16 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
+	case t.tessBar != nil:
+		d.mu.Lock()
+		page := d.tessPage
+		d.mu.Unlock()
+		if t.tessBar.Open(page) {
+			if t.tessBar.Detail {
+				d.tessDetail(t)
+			}
+			d.wake()
+		}
 	case t.tess > 0 && t.ctl == consoleArc:
 		return // only a deliberate turn of the dial can set a level
 	case t.tess > 0 && t.ctl == consoleMore:

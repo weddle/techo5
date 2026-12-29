@@ -555,6 +555,9 @@ func (d *Display) tileHeld() {
 		return
 	}
 	d.pressClear() // what it was pressing has answered
+	if t.tessBar != nil {
+		return // no hold action for a reading in the header
+	}
 	if t.tess > 0 {
 		if !t.tessPanel && !tessera.PanelOpen() && t.tessCurrent() {
 			if !d.tessManager(t, true) && t.tessCanHold() {

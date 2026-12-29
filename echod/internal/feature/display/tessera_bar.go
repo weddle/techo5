@@ -14,6 +14,27 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
+func (c *tessInfo) barReading(now time.Time) {
+	t, it := c.p.Tile, c.p.Reading
+	b := c.header(t.Name)
+	ink := c.pal.accent
+	if hue, ok := barColor(*it); ok {
+		ink = tessLegible(hue, c.pal.bg, c.pal)
+	}
+	if it.Kind == "ago" {
+		t.Value = barText(*it, now)
+	}
+	if it.Icon != "" {
+		mark := tessBand(b, 10, 48)
+		c.tessKeyIcon(it.Icon, mark, min(144, mark.Dy(), mark.Dx()), ink)
+		b = tessBand(b, 50, 90)
+	}
+	if t.Value == "" {
+		t.Value = "—"
+	}
+	c.tessLabel(b, t.Value, min(112, b.Dy()*2/3), true, c.pal.text, true)
+}
+
 func barClock(it tessera.BarItem) bool {
 	return it.Kind == "clock" || it.Kind == "analog"
 }
@@ -113,8 +134,8 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 		return w
 	}
 	ink := pal.sub
-	if hex, err := strconv.ParseUint(it.Color, 16, 24); err == nil && len(it.Color) == 6 {
-		ink = barAccent(color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}, pal, it.Icon != "" && side >= 16)
+	if hue, ok := barColor(it); ok {
+		ink = barAccent(hue, pal, it.Icon != "" && side >= 16)
 	}
 	x := right - w
 	if it.Icon != "" {
@@ -126,6 +147,11 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 		r.text(face, text, x, base+tessMidline(face), ink)
 	}
 	return w
+}
+
+func barColor(it tessera.BarItem) (color.RGBA, bool) {
+	hex, err := strconv.ParseUint(it.Color, 16, 24)
+	return color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}, err == nil && len(it.Color) == 6
 }
 
 // Thin strokes lose contrast when the header shrinks. Keep small icons
