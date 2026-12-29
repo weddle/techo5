@@ -325,14 +325,27 @@ type alarmInput struct {
 	entity, format, action string
 	features, slots        int
 	armRequired, keypad    bool
+	peer                   uint64
 }
 
 func (v *alarmView) input() alarmInput {
 	return alarmInput{entity: v.now.Entity, format: v.now.CodeFormat, action: v.chosen,
-		features: v.now.Features, slots: v.slots, armRequired: v.now.ArmRequired, keypad: v.keypad}
+		features: v.now.Features, slots: v.slots, armRequired: v.now.ArmRequired, keypad: v.keypad, peer: v.peer}
 }
 
 func (s *alarmSheet) tileAlarm() bool { return s.opened != nil || s.auto }
+
+// A reconnect can leave the same tile and the same Disarm operation on
+// screen. Drop the draft and any manual choice, even if no frame was drawn
+// during the interruption. The drawn dashboard has its own link. Hold s.mu.
+func (s *alarmSheet) checkPeerLocked() {
+	if s.tileAlarm() {
+		if peer := tessera.AlarmPeerGeneration(); peer != s.input.peer {
+			s.code, s.action = "", ""
+			s.input = alarmInput{peer: peer}
+		}
+	}
+}
 
 // alarmButton is one of the panel's buttons as the sheet shows it.
 type alarmButton struct {
@@ -345,6 +358,7 @@ type alarmButton struct {
 // is there. It never holds the code, only how many digits there are.
 type alarmView struct {
 	now     dashboard.AlarmNow
+	peer    uint64 // the connection generation when the keypad was drawn
 	buttons []alarmButton
 	chosen  string        // the service Enter would send
 	keypad  bool          // the keypad is offered
@@ -654,8 +668,9 @@ func (s *alarmSheet) say(msg, names string, at time.Time) {
 func (s *alarmSheet) view(now dashboard.AlarmNow, at time.Time) *alarmView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.checkPeerLocked()
 	v := &alarmView{alert: s.auto && alarmActive(now.State), busy: alarmPending(), now: now, digits: len(s.code), msg: s.msg, names: s.names, locked: alarmLocked(at), chosen: s.action,
-		slots: now.SendAfter, sends: now.SendAfter > 0}
+		slots: now.SendAfter, sends: now.SendAfter > 0, peer: s.input.peer}
 	if v.alert && !now.EndsAt.IsZero() && now.State == "pending" {
 		v.left = max(now.EndsAt.Sub(at), 0)
 	}
@@ -736,6 +751,7 @@ func (d *Display) alarmButton(s *alarmSheet, v *alarmView, b alarmButton, at tim
 	}
 	s.mu.Lock()
 	if s.tileAlarm() {
+		s.checkPeerLocked()
 		if s.input != v.input() {
 			s.mu.Unlock()
 			return
@@ -774,6 +790,7 @@ func (d *Display) alarmKey(s *alarmSheet, v *alarmView, key string, at time.Time
 		}
 	default:
 		s.mu.Lock()
+		s.checkPeerLocked()
 		if s.tileAlarm() && (!v.keypad || s.input != v.input()) {
 			s.mu.Unlock()
 			return
@@ -813,14 +830,6 @@ func (d *Display) alarmSend(s *alarmSheet, v *alarmView, service, code string, a
 			d.alarmClose(s)
 			return
 		}
-		if code != "" {
-			s.mu.Lock()
-			matches := s.code == code && s.input.action == service && s.input.keypad
-			s.mu.Unlock()
-			if !matches {
-				return
-			}
-		}
 	}
 	if code != "" && alarmPending() {
 		return // one is still being answered: no second code until it is
@@ -829,11 +838,18 @@ func (d *Display) alarmSend(s *alarmSheet, v *alarmView, service, code string, a
 	if code != "" && route == alarmRouteNone {
 		return // no encrypted link: the sheet offers no keypad, so this is not a code to send
 	}
-	slog.Info("dashboard alarm", "entity", s.entity, "service", service)
 	// What was typed is cleared before the call: a verdict that comes at once must not be wiped by this.
 	s.mu.Lock()
+	if s.tileAlarm() {
+		s.checkPeerLocked()
+		if s.input.peer != v.peer || code != "" && (s.code != code || s.input.action != service || !s.input.keypad) {
+			s.mu.Unlock()
+			return
+		}
+	}
 	s.action, s.msg, s.code = "", "", ""
 	s.mu.Unlock()
+	slog.Info("dashboard alarm", "entity", s.entity, "service", service)
 	alarmBegin(s.entity, service, v.now.State, code != "", route == alarmRouteSecret, v.now.Refusal, at)
 	entity := s.entity
 	alarmCall(entity, service, code, route, func(err error) { d.alarmAnswered(entity, at, err) })

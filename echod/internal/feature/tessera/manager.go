@@ -16,6 +16,11 @@ import (
 // from the same address. The API still owns HA's action permission.
 var peerChanges atomic.Uint64
 
+// AlarmPeerGeneration changes when a keyed Home Assistant connection joins
+// or leaves, including a reconnect at the same address. Keypad input uses
+// this for continuity only. Direct alarm calls need no manager permission.
+func AlarmPeerGeneration() uint64 { return peerChanges.Load() }
+
 func init() {
 	hapeers.Default.Changed.Listen(func(struct{}) {
 		peerChanges.Add(1)
