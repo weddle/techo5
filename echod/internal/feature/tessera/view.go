@@ -636,7 +636,12 @@ func describe(t Tile, o options, lang string) Placed {
 			}
 		}
 	}
-	p.Value = numbers.tileWords(lang, d, state, a, o.Sub)
+	if d == "media_player" && o.Display == "watch" && (o.Sub == "" || o.Sub == "auto") {
+		// Watch shows the player state even when the track has a title and artist.
+		p.Value = numbers.words(lang, d, state, nil)
+	} else {
+		p.Value = numbers.tileWords(lang, d, state, a, o.Sub)
+	}
 	if d == "vacuum" && !p.Gone && state != "unknown" && state != "" && (o.Sub == "" || o.Sub == "auto") {
 		if n := vacuumBattery(a, attrs(t.X)); n >= 0 {
 			p.Value += " · " + numbers.Percent(n)

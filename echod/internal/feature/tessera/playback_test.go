@@ -44,6 +44,35 @@ func TestTesseraPlaybackMetadata(t *testing.T) {
 	}
 }
 
+func TestTesseraPlaybackWatch(t *testing.T) {
+	tile := Tile{Entity: "media_player.den", State: "playing", A: json.RawMessage(`{"media_title":"Dawn"}`), X: json.RawMessage(`{"artist":"June","s":"Radio"}`)}
+	o := options{Display: "watch", Size: "square"}
+	for _, tc := range []struct{ state, sub, lang, want string }{
+		{"playing", "", "", "Playing"},
+		{"paused", "auto", "de", "Pausiert"},
+		{"unknown", "", "", "—"},
+		{"unavailable", "text:Custom", "", "Unavailable"},
+		{"playing", "none", "", ""},
+		{"playing", "text:Custom", "", "Custom"},
+		{"playing", "attr:source", "", "Radio"},
+	} {
+		current := tile
+		current.State, o.Sub = tc.state, tc.sub
+		p := describe(current, o, tc.lang)
+		if p.Value != tc.want || p.Media != nil || len(p.Controls) != 0 {
+			t.Errorf("Watch %s sub %q: got %q, want %q without controls, player %v controls %v", tc.state, tc.sub, p.Value, tc.want, p.Media, p.Controls)
+		}
+	}
+	o.Sub, o.Tap = "", "none"
+	paused := pending{state: "paused"}.over(tile)
+	if p := describe(paused, o, ""); p.Value != "Paused" || !p.Passive || p.Taps {
+		t.Errorf("passive Watch in transition: value %q passive %v taps %v", p.Value, p.Passive, p.Taps)
+	}
+	if p := describe(tile, options{}, ""); p.Value != "Dawn · June" {
+		t.Errorf("ordinary player lost its track line: %q", p.Value)
+	}
+}
+
 func TestTesseraPlaybackFullCover(t *testing.T) {
 	tile := Tile{Entity: "media_player.den", Slot: new(int), grant: 1, State: "playing", A: json.RawMessage(`{"media_title":"One","volume_level":0.5,"supported_features":53}`)}
 	for _, tc := range []struct {
