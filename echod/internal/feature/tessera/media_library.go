@@ -30,6 +30,7 @@ type BrowsePage struct {
 	First, Page, Pages, Count int
 	Loading, Failed           bool
 	folder                    int
+	tail                      int // slots per local view when entering the previous packet
 }
 
 type BrowseItem struct {
@@ -137,9 +138,10 @@ func (b *Browser) Move(view uint32, action BrowseAction, index int) {
 	r := b.r
 	r.mu.Lock()
 	event := b.move(view, action, index)
+	grant := b.grant
 	r.mu.Unlock()
-	if event.Name != "" {
-		component.Fire.Emit(event)
+	if s := current.Load(); event.Name != "" && s != nil && s.recv == r {
+		s.emitManager(grant, event)
 	}
 }
 
@@ -161,7 +163,7 @@ func (b *Browser) move(view uint32, action BrowseAction, index int) component.Ev
 		return none
 	}
 	data := map[string]string{"inbox": r.active.Begin.Inbox, "entity": b.entity, "session": r.session, "rev": b.rev}
-	var folder, page int
+	var folder, page, tail int
 	var title string
 	switch action {
 	case BrowseRoot:
@@ -182,13 +184,16 @@ func (b *Browser) move(view uint32, action BrowseAction, index int) component.Ev
 		if !p.Failed {
 			return none
 		}
-		folder, page, title = p.folder, p.Page, p.Title
+		folder, page, title, tail = p.folder, p.Page, p.Title, p.tail
 		b.stack = b.stack[:n-1]
 	case BrowseStep:
 		if p.Loading || p.Failed || index == 0 || index > browseLimit || index < -browseLimit {
 			return none
 		}
 		next := p.First + index
+		if next < 0 && p.First > 0 {
+			next = 0 // after a change to a wider grid
+		}
 		if next >= 0 && next < len(p.Items) {
 			p.First, p.ID = next, r.nextBrowse()
 			return none
@@ -196,6 +201,7 @@ func (b *Browser) move(view uint32, action BrowseAction, index int) component.Ev
 		folder, page, title = p.folder, p.Page, p.Title
 		if next < 0 {
 			page--
+			tail = -index
 		} else {
 			page++
 		}
@@ -226,7 +232,7 @@ func (b *Browser) move(view uint32, action BrowseAction, index int) component.Ev
 		r.browse.clear()
 	}
 	id := r.nextBrowse()
-	b.stack = append(b.stack, BrowsePage{ID: id, Title: title, Page: page, folder: folder, Loading: true})
+	b.stack = append(b.stack, BrowsePage{ID: id, Title: title, Page: page, folder: folder, tail: tail, Loading: true})
 	r.browse = b
 	b.until = time.Now().Add(browseTimeout)
 	data["folder"], data["page"], data["view"] = strconv.Itoa(folder), strconv.Itoa(page), strconv.FormatUint(uint64(id), 10)
@@ -294,6 +300,10 @@ func (r *Receiver) browseReply(raw []byte) bool {
 	}
 	if p.Failed {
 		p.Items = nil
+	} else if p.tail > 0 && len(items) != 0 {
+		// The manager pages by bytes. A packet may occupy several
+		// local views. Back up by one local view, not a whole packet.
+		p.First = (len(items) - 1) / p.tail * p.tail
 	}
 	r.browse = nil
 	return true

@@ -178,3 +178,53 @@ func TestTesseraBrowseRevocation(t *testing.T) {
 		})
 	}
 }
+
+func TestTesseraBrowseReverseAcrossPackets(t *testing.T) {
+	keyedLampPeer(t, 1)
+	s := inputFixture(t, true, libraryInput)
+	b := PlayerBrowser(0, libraryPlayer, rev1)
+	b.Move(0, BrowseRoot, 0)
+	seq := 4
+	respond := func(page int) *BrowsePage {
+		t.Helper()
+		p, _ := b.View()
+		if p == nil || !p.Loading || p.Page != page {
+			t.Fatal("missing request", page)
+		}
+		rows := `[[10,"One",1,""],[20,"Two",1,""],[30,"Three",1,""],[40,"Four",1,""],[50,"Five",1,""],[60,"Six",1,""]]`
+		if page != 0 {
+			rows = `[[70,"Seven",1,""]]`
+		}
+		seq++
+		body := fmt.Sprintf(`"op":"browse","e":"media_player.den","view":%d,"f":0,"i":%d,"n":2,"t":"Music","c":7,"k":%s`, p.ID, page, rows)
+		s.recv.Receive(packet(seq, rev1, body))
+		p, _ = b.View()
+		if p == nil || p.Failed || p.Loading {
+			t.Fatal("invalid answer")
+		}
+		return p
+	}
+	p := respond(0)
+	b.Move(p.ID, BrowseStep, 4)
+	p, _ = b.View()
+	if p.First != 4 {
+		t.Fatal("local advance", p.First)
+	}
+	b.Move(p.ID, BrowseStep, 4)
+	p = respond(1)
+	b.Move(p.ID, BrowseStep, -4)
+	p, _ = b.View()
+	s.recv.expireBrowse(p.ID)
+	p, _ = b.View()
+	b.Move(p.ID, BrowseRetry, 0)
+	p = respond(0)
+	if p.First != 4 || p.Items[p.First].Title != "Five" {
+		t.Fatal("previous should reach the last local group", p.First)
+	}
+	// A wider screen may now have room for the whole first group.
+	b.Move(p.ID, BrowseStep, -6)
+	p, _ = b.View()
+	if p.First != 0 || p.Loading {
+		t.Fatal("lost the beginning of the first packet", p)
+	}
+}
