@@ -136,7 +136,7 @@ func (o options) isPress(t Tile) bool {
 // incompatible parts as a whole, including a key for another slot.
 func (o options) press(t Tile, hold bool) (press, bool) {
 	var p press
-	if t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 || o.ButtonKey != strconv.Itoa(*t.Slot) || t.State == "unavailable" || o.Tap == "none" {
+	if t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 || o.ButtonKey != strconv.Itoa(*t.Slot) || t.cannotAct() || o.Tap == "none" {
 		return p, false
 	}
 	raw := o.ButtonTap
@@ -194,7 +194,7 @@ func Press(i int, entity, rev string, grant uint64, hold bool) (string, bool) {
 
 func (s *Screen) press(i int, entity, rev string, grant uint64, hold bool, now time.Time) (string, bool) {
 	raw, t, active, ok := s.tile(i, entity, now)
-	if !ok || active != rev || grant == 0 || t.grant != grant || t.State == "unavailable" {
+	if !ok || active != rev || grant == 0 || t.grant != grant || t.cannotAct() {
 		return "", true
 	}
 	o := tileOptions(t)

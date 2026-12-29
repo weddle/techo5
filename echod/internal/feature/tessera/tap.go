@@ -21,6 +21,23 @@ type tapPlan struct {
 
 func (p tapPlan) active() bool { return p.detail || p.local || p.call.Service != "" }
 
+// A blind toggle can turn a load on. Wait for power feedback before
+// offering controls or accepting a press, including on the manager path.
+// A never-run button or scene and a cover without position feedback can
+// still be operated.
+func (t Tile) cannotAct() bool {
+	switch t.State {
+	case "unavailable":
+		return true
+	case "", "unknown":
+		switch domain(t.Entity) {
+		case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren":
+			return true
+		}
+	}
+	return false
+}
+
 func plan(t Tile, o options) tapPlan {
 	d := domain(t.Entity)
 	if !strings.HasPrefix(t.Entity, "plugin:") && !validTileEntity(t.Entity) {
@@ -31,7 +48,7 @@ func plan(t Tile, o options) tapPlan {
 		// The built-in clock still offers its local page on a hold.
 		// A regular tap stays silent and cannot start Assist.
 		return tapPlan{local: true}
-	case t.State == "unavailable", o.Tap == "none":
+	case t.cannotAct(), o.Tap == "none":
 		return tapPlan{}
 	case d == "sun" && t.State != "above_horizon" && t.State != "below_horizon":
 		return tapPlan{}
