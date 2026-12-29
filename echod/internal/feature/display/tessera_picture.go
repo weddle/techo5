@@ -58,14 +58,6 @@ func (p *tessPicture) hidden(now time.Time) bool {
 	return now.Sub(p.drawn) >= tessPictureGrace && tessPictureFrames.Load() > p.frame+1
 }
 
-// Finish the first load even on a slow page. Starting another one, or
-// starting a decoder, needs a current frame. The screen can also go dark
-// without composing a replacement frame.
-func (p *tessPicture) refreshing(now time.Time) bool {
-	n := tessPictureFrames.Load()
-	return n == p.frame || n == p.frame+1 && now.Sub(p.drawn) < tessPictureGrace
-}
-
 func (p *tessPicture) expired(now time.Time, idle time.Duration) bool {
 	return now.Sub(p.drawn) >= idle || p.peer != tessPicturePeer()
 }

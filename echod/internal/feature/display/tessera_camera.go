@@ -158,6 +158,17 @@ func (s *tessCamSet) current(key tessCamKey, c *tessCam, now time.Time) bool {
 	return true
 }
 
+// The screen can go dark without composing a replacement frame. A tile
+// waiting for a live slot must not take it as soon as another idle camera
+// releases it. The first load can still finish on a slow page.
+func (c *tessCam) refreshing(now time.Time) bool {
+	if !c.liveAt.IsZero() && now.Sub(c.drawn) >= tessLiveIdle {
+		return false
+	}
+	n := tessPictureFrames.Load()
+	return n == c.frame || n == c.frame+1 && now.Sub(c.drawn) < tessPictureGrace
+}
+
 // A single timer follows the earlier of refresh and idle expiry. It also
 // retires a camera waiting for a fetch slot or a stalled live decoder.
 func (s *tessCamSet) schedule(key tessCamKey, c *tessCam, now time.Time) {

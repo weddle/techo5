@@ -291,3 +291,46 @@ func TestTesseraPicturePageSwitch(t *testing.T) {
 		}
 	})
 }
+
+// There may be no more compositions when the screen goes dark. Newly
+// available decoder slots belong only to cameras still being requested.
+func TestTesseraCameraBusySlotAfterHide(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		still, addr, open := fetchTessStill, tessLiveAddr, openTessLive
+		defer func() { fetchTessStill, tessLiveAddr, openTessLive = still, addr, open }()
+		jpg := tessPictureJPEG(t, 220)
+		fetchTessStill = func(context.Context, string, int) ([]byte, error) { return jpg, nil }
+		tessLiveAddr = func(string) (string, string, string, bool) { return "stream", "", "", true }
+		var opened atomic.Int32
+		openTessLive = func(_ context.Context, _, _, _ string, w, h int, _ bool) (tessLive, error) {
+			opened.Add(1)
+			return &fakeLive{frame: image.NewRGBA(image.Rect(0, 0, w, h)), closed: make(chan struct{})}, nil
+		}
+		set := &tessCamSet{cams: map[tessCamKey]*tessCam{}}
+		show := func() {
+			for _, e := range []string{"camera.one", "camera.two", "camera.three"} {
+				set.frame(e, image.Pt(16, 10), false, 30*time.Second)
+			}
+			synctest.Sleep(tessLiveDwell + 100*time.Millisecond)
+			synctest.Wait()
+		}
+		show()
+		if opened.Load() != 2 || len(tessLiveSlots) != 2 {
+			t.Error("the first two cameras did not go live")
+		}
+		synctest.Sleep(tessLiveIdle + time.Second)
+		synctest.Wait()
+		if n := opened.Load(); n != 2 || len(tessLiveSlots) != 0 {
+			t.Errorf("hidden tiles opened %d streams, want just the initial two", n)
+		}
+		show()
+		if opened.Load() != 4 || len(tessLiveSlots) != 2 {
+			t.Error("the returning page did not reclaim the slots")
+		}
+		synctest.Sleep(tessCamIdle + time.Second)
+		synctest.Wait()
+		if len(set.cams) != 0 || len(tessLiveSlots) != 0 {
+			t.Error("camera workers survived the final hide")
+		}
+	})
+}
