@@ -227,6 +227,17 @@ func (d *powerDiagram) pair(b image.Rectangle, home string, q *tessera.Power, pa
 		d.radius = min(125, w*2/5, span/5)
 		mid.Y = b.Min.Y + h/2
 		offset = image.Pt(0, min(span/4, d.radius*3))
+		// A single grid reading can move inside the circle to free both
+		// captions. Keep room for the flow marker between the two rings
+		// and leave long readings in the full-width caption instead.
+		const labeled = 45
+		room := min(w*2/5, offset.Y-8)
+		if q.Sources == 2 && len(parts) == 1 && d.radius < labeled && room >= labeled {
+			const inner = 2 * (labeled - labeled/8)
+			if f := d.textFacePx(true, 14); f != nil && d.width(f, parts[0].label(d)) <= inner && d.width(f, d.watts(q.Watts[5])) <= inner {
+				d.radius = labeled
+			}
+		}
 	}
 	// Compact circles have one caption. Keep both grid directions
 	// in the summary when two readings cannot fit in the node.

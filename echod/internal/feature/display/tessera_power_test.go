@@ -240,3 +240,38 @@ func TestTesseraCompactPowerTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraPortraitGridCaptions(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	const grid = `{"h":2,"p":[0,480,0,0,0,480],"f":[0,0,0,480,0,0,0],"n":"Garden"}`
+	for _, span := range []string{"full", "square"} {
+		l := tessOneControl("screen.energy", "ok", "{}", `{"size":"`+span+`","flow":"lines"}`, grid)
+		v := tessera.Place(l, 2, 2)
+		q := v.Pages[0].Tiles[0].Face.Power
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 320)))
+		draw := func() []byte {
+			r.tesseraLayout(v, true, 0, dashAdjusting{}, time.Time{}, image.Rectangle{})
+			return bytes.Clone(r.dst.Pix)
+		}
+		before := draw()
+		q.Home = "Loft"
+		if bytes.Equal(before, draw()) {
+			t.Errorf("%s lost household caption", span)
+		}
+		q.Home = "Garden"
+		for _, i := range []int{1, 5} {
+			q.Watts[i] = 530
+			if bytes.Equal(before, draw()) {
+				t.Errorf("%s lost reading %d", span, i)
+			}
+			q.Watts[i] = 480
+		}
+		// Long values need the full caption width outside the circle.
+		q.Watts[1] = 987654321000
+		large := draw()
+		q.Watts[1] = 987654322000
+		if bytes.Equal(large, draw()) {
+			t.Errorf("%s lost a long import reading", span)
+		}
+	}
+}
