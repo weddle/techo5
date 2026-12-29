@@ -4,6 +4,7 @@ package tessera
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,11 +15,17 @@ import (
 func TestHelloNamesThePluginsDrawnHere(t *testing.T) {
 	r := NewReceiver(capabilities(grid{1280, 800, 4, 3}), nil)
 	r.newID = func() string { return session }
-	b, err := json.Marshal(hello(t, r))
+	got := hello(t, r)
+	for _, f := range []string{"plugins", "vacuum_card", "short_values"} {
+		if !slices.Contains(got.Features, f) {
+			t.Errorf("hello missing %s", f)
+		}
+	}
+	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"features":["plugins","vacuum_card"]`, `"plugin_api":"0.13"`,
+	for _, want := range []string{`"plugin_api":"0.13"`,
 		`"plugins":[{"id":"world_clock","version":"0.4.0","tiles":["clocks"]},{"id":"custom_card","version":"0.7.0","tiles":["card"]}]`} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("answer %s lacks %s", b, want)

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 )
 
 // The layout in force is kept on disk, so a restart does not leave the screen empty until the add-on
@@ -15,8 +16,58 @@ import (
 // titles change, never for a state: states change all day, and the add-on sends every one again after a
 // restart anyway.
 
-// storeVersion is the shape of the file. A file of another version is not read.
-const storeVersion = 1
+// Bump when adding features that change what the same editor revision sends.
+// Older layouts can still be shown but require a full transaction to refresh.
+const storeVersion = 2
+
+// Text entities can carry the actual password. Never retain it, even in memory,
+// and treat an absent mode as private. Subtitles may mirror the input.
+func (t *Tile) protect() {
+	switch domain(t.Entity) {
+	case "text", "input_text":
+		if str(attrs(t.A), "mode") != "text" {
+			if t.State != "unavailable" && t.State != "unknown" {
+				t.State = "••••"
+			}
+			t.A, t.X, t.History = nil, nil, nil
+		}
+	}
+}
+
+// Persist geometry and labels for these tiles, never a calendar agenda, text
+// value, alarm status or location. Wait for current data after a restart.
+func (l *Layout) forDisk() *Layout {
+	saved := *l
+	// Resolved bar text carries no source entity or mode. Keep positions
+	// for bar_value updates, but never cache these values on flash.
+	saved.Pages = slices.Clone(l.Pages)
+	for i := range saved.Pages {
+		var items []json.RawMessage
+		if json.Unmarshal(saved.Pages[i].Items, &items) != nil || len(items) == 0 {
+			continue
+		}
+		for j, raw := range items {
+			var it struct{ K, T string }
+			if json.Unmarshal(raw, &it) != nil || it.K == "text" || it.T == "text" {
+				items[j] = json.RawMessage("{}")
+			}
+		}
+		saved.Pages[i].Items, _ = json.Marshal(items)
+	}
+	saved.Tiles = slices.Clone(l.Tiles)
+	for i := range saved.Tiles {
+		t := &saved.Tiles[i]
+		switch domain(t.Entity) {
+		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock":
+		default:
+			if t.Entity != "screen.text" && t.Entity != "screen.map" {
+				continue
+			}
+		}
+		t.State, t.A, t.X, t.History = "unavailable", nil, nil, nil
+	}
+	return &saved
+}
 
 type stored struct {
 	Version int     `json:"version"`
@@ -30,7 +81,7 @@ func Save(path string, l *Layout) error {
 	if l == nil {
 		return errors.New("no layout")
 	}
-	b, err := json.Marshal(stored{Version: storeVersion, Layout: l})
+	b, err := json.Marshal(stored{Version: storeVersion, Layout: l.forDisk()})
 	if err != nil {
 		return err
 	}
@@ -81,8 +132,12 @@ func Load(path string) (*Layout, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
-	if s.Version != storeVersion {
+	if s.Version < 1 || s.Version > storeVersion {
 		return nil, fmt.Errorf("layout file version %d, want %d", s.Version, storeVersion)
+	}
+	if s.Layout != nil && s.Version < storeVersion {
+		s.Layout = s.Layout.forDisk()
+		s.Layout.refresh = true
 	}
 	return s.Layout, nil
 }

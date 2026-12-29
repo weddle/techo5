@@ -183,9 +183,12 @@ func TestMessagesOutOfTheSessionChangeNothing(t *testing.T) {
 	}
 	hello(t, r)
 	r.Receive(msgs[0])
-	// The same sequence number again, as a retried call would carry.
-	if a := r.Receive(msgs[0]); a.Status != StatusResend || a.Seq != 1 {
+	// The sender retries the exact packet after a dropped reply.
+	if a := r.Receive(msgs[0]); a.Status != StatusLoading || a.Seq != 1 {
 		t.Errorf("a repeated message answered %+v", a)
+	}
+	if a := r.Receive(msgs[0] + " "); a.Status != StatusResend || a.Seq != 1 {
+		t.Errorf("a different packet with the same sequence answered %+v", a)
 	}
 	// Another session.
 	other := strings.Replace(msgs[1], session, "0000000000000000", 1)
@@ -542,5 +545,145 @@ func TestAPluginTileIsPlaced(t *testing.T) {
 	}
 	if _, _, ok := pluginTile("plugin:world_clock"); ok {
 		t.Error("a plugin with no tile was taken for a tile")
+	}
+}
+
+func TestStateReplacesExtrasAndShortSensorValuesDoNot(t *testing.T) {
+	r, _, seq := committed(t)
+	send := func(fields string) Answer {
+		seq++
+		return r.Receive(packet(seq, rev1, fields))
+	}
+	if a := send(`"op":"state","i":1,"entity":"sensor.outside","state":"20","a":{"unit_of_measurement":"°C"},"history":{"values":[19,20]},"x":{"s":"old"}`); a.Status != StatusSynced {
+		t.Fatal(a)
+	}
+	a := send(`"op":"value","i":1,"entity":"sensor.outside","state":"21"`)
+	tile := r.Layout().Tiles[1]
+	if a.Status != StatusSynced || tile.State != "21" || tile.A == nil || tile.X == nil || tile.History == nil {
+		t.Errorf("value changed more than the reading: %+v", tile)
+	}
+	if a := send(`"op":"state","i":1,"entity":"sensor.outside","state":"22","a":{}`); a.Status != StatusSynced {
+		t.Fatal(a)
+	}
+	if t1 := r.Layout().Tiles[1]; t1.X != nil || t1.History != nil || t1.State != "22" || t1.O == nil {
+		t.Fatalf("stale extras or lost options: %+v", t1)
+	}
+	for _, body := range []string{
+		`"op":"state","i":1,"entity":"sensor.other","state":"31","a":{}`,
+		`"op":"value","i":0,"entity":"light.ceiling","state":"on"`,
+		`"op":"state","i":1,"slot":3,"state":"19"`,
+		`"op":"state","i":1,"k":0,"state":"19"`,
+		`"op":"state","i":1,"a":[],"state":"19"`,
+		`"op":"state","i":1,"state":null`,
+		`"op":"state","i":1`,
+		`"op":"state","i":null,"state":"off"`,
+		`"op":"state","state":"off"`,
+		`"op":"value","i":1,"entity":"sensor.outside"`,
+	} {
+		if a := send(body); a.Status == StatusSynced {
+			t.Fatal("accepted an invalid update", body)
+		}
+	}
+	if r.Layout().Tiles[1].State != "22" || r.Layout().Tiles[0].State != "on" {
+		t.Fatal("changed tile")
+	}
+}
+
+func TestBadRestoreKeepsAppliedLayout(t *testing.T) {
+	r, _ := newTestReceiver(t)
+	original := &Layout{Rev: rev1, Begin: Begin{Pages: 1}, Pages: []Page{{Title: "One"}}}
+	r.Restore(original)
+	for _, bad := range []*Layout{
+		{Begin: Begin{Pages: 9}, Pages: make([]Page, 9)},
+		{Begin: Begin{Pages: 1, Tiles: 65}, Pages: []Page{{}}, Tiles: make([]Tile, 65)},
+		{Begin: Begin{Pages: 1, Home: 1}, Pages: []Page{{}}},
+		{Begin: Begin{Pages: 2}, Pages: []Page{{ID: "a"}, {ID: "A"}}},
+		{Begin: Begin{Pages: 1}, Pages: []Page{{Items: []byte("{")}}},
+	} {
+		r.Restore(bad)
+		if got := r.Layout(); got == nil || got.Rev != rev1 {
+			t.Fatal("an invalid restore displaced the active layout")
+		}
+	}
+}
+
+func TestDroppedCommitReplyIsIdempotent(t *testing.T) {
+	r, saved, seq := committed(t)
+	msgs := layoutMessages(rev1)
+	a := r.Receive(msgs[len(msgs)-1])
+	if !a.Applied || a.Status != StatusSynced || a.Seq != uint32(seq) || len(*saved) != 1 {
+		t.Fatal(a, len(*saved))
+	}
+}
+
+func TestEarlierCapabilitiesRequestFreshTilesOnSameRevision(t *testing.T) {
+	r, _, _ := committed(t)
+	file := filepath.Join(t.TempDir(), "layout")
+	b, _ := json.Marshal(stored{Version: 1, Layout: r.Layout()})
+	if err := os.WriteFile(file, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _ := newTestReceiver(t)
+	next.Restore(l)
+	hello(t, next)
+	if reply := next.Receive(layoutMessages(rev1)[0]); reply.Status != StatusLoading || reply.Applied || next.Layout().Rev != rev1 {
+		t.Fatalf("resumed outdated options: %+v", reply)
+	}
+}
+
+func TestProtectSensitiveTileData(t *testing.T) {
+	l := &Layout{Pages: []Page{{Items: json.RawMessage(`[{"k":"text","t":"private title"},{"k":"clock"}]`)}}, Tiles: []Tile{
+		{Entity: "calendar.demo", X: json.RawMessage(`{"cal":"private event"}`)},
+		{Entity: "input_text.demo", State: "private input", A: json.RawMessage(`{"mode":"password"}`)},
+	}}
+	file := filepath.Join(t.TempDir(), "layout")
+	if err := Save(file, l); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil || bytes.Contains(b, []byte("private")) {
+		t.Fatal("wrote private fields", err)
+	}
+	if l.Tiles[0].X == nil || !bytes.Contains(l.Pages[0].Items, []byte("private title")) {
+		t.Fatal("save mutated live calendar")
+	}
+	l.Tiles[1].protect()
+	if l.Tiles[1].State != "••••" || l.Tiles[1].X != nil {
+		t.Fatal("password visible")
+	}
+}
+
+func TestBarAddressesAndValuesAreExplicit(t *testing.T) {
+	r, _, seq := committed(t)
+	before := r.Layout().Pages[0].Items
+	for _, fields := range []string{
+		`"op":"bar","items":[]`, `"op":"bar","p":0,"items":null`,
+		`"op":"bar","p":0,"items":{}`, `"op":"bar","p":0,"items":[{},{},{},{},{},{},{}]`,
+		`"op":"bar_value","item":null,"targets":[0]`,
+	} {
+		seq++
+		if r.Receive(packet(seq, rev1, fields)).Status == StatusSynced ||
+			!bytes.Equal(before, r.Layout().Pages[0].Items) {
+			t.Fatal("malformed bar update applied", fields)
+		}
+	}
+}
+
+func TestReceiverCapabilitiesAreSnapshots(t *testing.T) {
+	c := testCaps()
+	c.Plugins = []Plugin{{ID: "test", Tiles: []string{"clock"}}}
+	r := NewReceiver(c, nil)
+	c.Plugins[0].Tiles[0] = "mutated"
+	a := hello(t, r)
+	if a.Plugins[0].Tiles[0] != "clock" {
+		t.Fatal("shared caller storage")
+	}
+	a.Plugins[0].Tiles[0] = "mutated"
+	if hello(t, r).Plugins[0].Tiles[0] != "clock" {
+		t.Fatal("shared answer storage")
 	}
 }

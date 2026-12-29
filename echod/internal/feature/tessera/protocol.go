@@ -2,10 +2,12 @@ package tessera
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -209,6 +211,9 @@ type Layout struct {
 
 	// gotPages and gotTiles are which pages and tiles of a layout being sent have come.
 	gotPages, gotTiles []bool
+	// A previous release may have been sent older fallbacks for the same revision.
+	// Keep it visible while the sender negotiates and replaces its options.
+	refresh bool
 }
 
 // complete is whether every page and every tile the begin promised has come.
@@ -228,6 +233,7 @@ func (l *Layout) clone() *Layout {
 	if json.Unmarshal(b, &out) != nil {
 		return nil
 	}
+	out.refresh = l.refresh
 	return &out
 }
 
@@ -247,13 +253,15 @@ type Receiver struct {
 	applied func(*Layout)
 	drawn   func()
 
-	mu      sync.Mutex
-	status  string
-	request string
-	session string
-	seq     uint32
-	active  *Layout
-	pending *Layout
+	mu         sync.Mutex
+	status     string
+	request    string
+	session    string
+	seq        uint32
+	lastPacket [sha256.Size]byte
+	lastStatus string
+	active     *Layout
+	pending    *Layout
 	// shown is set by a message that changed what the layout in force shows, for drawn; lazy by one whose
 	// change is kept on disk within saveEvery rather than at once.
 	shown, lazy bool
@@ -280,14 +288,29 @@ var saveEvery = 5 * time.Second
 
 // NewReceiver is a receiver that says it takes caps, and saves each layout with save (nil saves nothing).
 func NewReceiver(caps Capabilities, save func(*Layout) error) *Receiver {
-	return &Receiver{caps: caps, save: save, newID: randomID, status: StatusReady}
+	return &Receiver{caps: caps.clone(), save: save, newID: randomID, status: StatusReady}
+}
+
+func clonePlugins(in []Plugin) []Plugin {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Tiles = slices.Clone(out[i].Tiles)
+	}
+	return out
+}
+
+func (c Capabilities) clone() Capabilities {
+	c.TileSizes = slices.Clone(c.TileSizes)
+	c.Features = slices.Clone(c.Features)
+	c.Plugins = clonePlugins(c.Plugins)
+	return c
 }
 
 // takes changes what the screen says it takes, from the next answer on: for a grid known only once the
 // device is.
 func (r *Receiver) takes(caps Capabilities) {
 	r.mu.Lock()
-	r.caps = caps
+	r.caps = caps.clone()
 	r.mu.Unlock()
 }
 
@@ -302,12 +325,21 @@ func randomID() string {
 // for the same revision is answered as applied, so the add-on sends only states. The status stays Ready:
 // there is no session yet, and Ready is what has the add-on start one.
 func (r *Receiver) Restore(l *Layout) {
-	if l == nil || len(l.Pages) == 0 || len(l.Pages) != l.Begin.Pages || len(l.Tiles) != l.Begin.Tiles {
+	if l == nil || len(l.Pages) == 0 || len(l.Pages) != l.Begin.Pages || len(l.Tiles) != l.Begin.Tiles ||
+		l.Begin.Home < 0 || l.Begin.Home >= len(l.Pages) {
 		return
 	}
 	r.mu.Lock()
-	r.active = l.clone()
-	r.mu.Unlock()
+	defer r.mu.Unlock()
+	if len(l.Pages) > r.caps.MaxPages || len(l.Tiles) > r.caps.MaxTiles || !r.validPages(l.Pages) {
+		return
+	}
+	if copy := l.clone(); copy != nil {
+		for i := range copy.Tiles {
+			copy.Tiles[i].protect()
+		}
+		r.active = copy
+	}
 }
 
 // with runs fn on the layout in force, nil while there is none, under the lock: fn must not keep it or
@@ -440,8 +472,12 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		return r.hello(env), false
 	}
 
-	// Anything else belongs to a session, and comes in order. One that does not is from before a restart, or
-	// another add-on, or a call that was retried: it changes nothing and the add-on is told to start again.
+	// The sender retries an unacknowledged packet once, byte for byte. Re-acknowledge just
+	// the most recent success, without applying it again or retaining household text.
+	digest := sha256.Sum256([]byte(raw))
+	if env.Seq != 0 && env.Session == r.session && env.Seq == r.seq && digest == r.lastPacket {
+		return r.answer(r.lastStatus), false
+	}
 	if r.session == "" || env.Session != r.session || env.Seq <= r.seq {
 		// Info, not debug: a layout that never arrives is these, a line per try (#387).
 		slog.Info("tessera: out of session", "op", env.Op, "session", env.Session, "seq", env.Seq, "have", r.seq)
@@ -451,6 +487,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	status, saved := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
+		r.lastPacket, r.lastStatus = digest, status
 	}
 	// A refused message is answered with the revision held, not the one it was about: the add-on compares
 	// them, and only an answer with its own revision, session and sequence counts as taken.
@@ -467,28 +504,79 @@ func (r *Receiver) hello(env envelope) Answer {
 	return r.answer(sessionPrefix + r.session)
 }
 
+func (r *Receiver) validBar(raw json.RawMessage) bool {
+	if raw == nil {
+		return true // an initial page can omit the bar
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(raw, &items) != nil || items == nil || r.caps.MaxBarItems > 0 && len(items) > r.caps.MaxBarItems {
+		return false
+	}
+	for _, it := range items {
+		if len(it) == 0 || it[0] != '{' {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Receiver) validPages(pages []Page) bool {
+	seen := make(map[string]bool, len(pages))
+	for _, p := range pages {
+		id := strings.ToLower(p.ID)
+		// A page without a bar in an older stored layout round trips as
+		// null. Live packets use an array, checked separately in readPage.
+		if id != "" && seen[id] || string(p.Items) != "null" && !r.validBar(p.Items) {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
+}
+
+func (r *Receiver) readPage(raw []byte, size int, bar bool) (Page, bool) {
+	var wire struct {
+		Page
+		Index *int `json:"p"`
+	}
+	if json.Unmarshal(raw, &wire) != nil || wire.Index == nil || *wire.Index < 0 || *wire.Index >= size ||
+		bar && wire.Items == nil || !r.validBar(wire.Items) {
+		return Page{}, false
+	}
+	wire.P = *wire.Index
+	if wire.Items == nil {
+		wire.Items = json.RawMessage("[]")
+	}
+	return wire.Page, true
+}
+
 // apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
 func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	switch env.Op {
 	case "begin":
 		return r.begin(env, raw)
 	case "page":
-		var p Page
-		if r.pending == nil || r.pending.Rev != env.Rev || json.Unmarshal(raw, &p) != nil ||
-			p.P < 0 || p.P >= len(r.pending.Pages) {
+		if r.pending == nil || r.pending.Rev != env.Rev {
 			return r.refuse(errInvalid), false
 		}
-		if p.Items == nil {
-			p.Items = json.RawMessage("[]")
+		p, ok := r.readPage(raw, len(r.pending.Pages), false)
+		if !ok {
+			return r.refuse(errInvalid), false
 		}
 		r.pending.Pages[p.P], r.pending.gotPages[p.P] = p, true
 		return r.set(StatusLoading), false
 	case "tile":
-		var t Tile
-		if r.pending == nil || r.pending.Rev != env.Rev || json.Unmarshal(raw, &t) != nil ||
-			t.I < 0 || t.I >= len(r.pending.Tiles) {
+		var msg struct {
+			Tile
+			Index *int `json:"i"`
+		}
+		if r.pending == nil || r.pending.Rev != env.Rev || json.Unmarshal(raw, &msg) != nil ||
+			msg.Index == nil || *msg.Index < 0 || *msg.Index >= len(r.pending.Tiles) || msg.Entity == "" {
 			return r.refuse(errInvalid), false
 		}
+		t := msg.Tile
+		t.I = *msg.Index
+		t.protect()
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
 		return r.set(StatusLoading), false
 	case "commit":
@@ -498,6 +586,10 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		if !r.pending.complete() {
 			r.pending = nil
 			return r.refuse(errIncomplete), false
+		}
+		if !r.validPages(r.pending.Pages) {
+			r.pending = nil
+			return r.refuse(errInvalid), false
 		}
 		r.active, r.pending = r.pending, nil
 		r.active.gotPages, r.active.gotTiles = nil, nil
@@ -511,14 +603,13 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	}
 	switch env.Op {
 	case "state":
-		return r.state(raw), false
+		return r.state(raw, false), false
+	case "value":
+		return r.state(raw, true), false
 	case "bar":
-		var p Page
-		if json.Unmarshal(raw, &p) != nil || p.P < 0 || p.P >= len(r.active.Pages) {
+		p, ok := r.readPage(raw, len(r.active.Pages), true)
+		if !ok {
 			return r.refuse(errInvalid), false
-		}
-		if p.Items == nil {
-			p.Items = json.RawMessage("[]")
 		}
 		r.active.Pages[p.P].Items = p.Items
 		r.shown = true
@@ -547,7 +638,7 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		r.pending = nil
 		return r.refuse(errInvalid), false
 	}
-	if a := r.active; a != nil && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles {
+	if a := r.active; a != nil && !a.refresh && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles {
 		r.pending = nil
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
@@ -566,15 +657,36 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 }
 
 // state is a tile's new state: what it shows, never where it sits.
-func (r *Receiver) state(raw []byte) string {
-	var t Tile
-	if json.Unmarshal(raw, &t) != nil || t.I < 0 || t.I >= len(r.active.Tiles) {
+func (r *Receiver) state(raw []byte, short bool) string {
+	// Both 0 and "" are real values. Missing or null fields may not
+	// silently clear tile zero. Only the transaction can change placement.
+	var msg struct {
+		Tile
+		Index *int    `json:"i"`
+		Value *string `json:"state"`
+	}
+	if json.Unmarshal(raw, &msg) != nil || msg.Index == nil || msg.Value == nil {
+		return r.refuse(errInvalid)
+	}
+	t := msg.Tile
+	t.I, t.State = *msg.Index, *msg.Value
+	if t.I < 0 || t.I >= len(r.active.Tiles) || t.Slot != nil || t.In != nil || t.K != nil ||
+		t.Bar != 0 || t.O != nil || len(t.A) != 0 && t.A[0] != '{' {
 		return r.refuse(errInvalid)
 	}
 	old := &r.active.Tiles[t.I]
-	// A state that leaves out the entity or the name leaves them as they were.
-	if t.Entity != "" {
-		old.Entity = t.Entity
+	if t.Entity != "" && t.Entity != old.Entity {
+		return r.refuse(errInvalid)
+	}
+	if short {
+		if !strings.HasPrefix(t.Entity, "sensor.") || t.A != nil || t.X != nil || t.Name != "" || t.History != nil || t.Icon != nil {
+			return r.refuse(errInvalid)
+		}
+	} else if t.Entity != "" && t.A != nil {
+		// The stock sender includes attributes (even {}) in a full state. A missing
+		// extra then means it went away, e.g. a timer ended or the forecast vanished.
+		// Older partial messages, and "value", leave omitted fields alone.
+		old.X, old.History, old.Icon = nil, nil, nil
 	}
 	if t.Name != "" {
 		old.Name = t.Name
@@ -592,6 +704,7 @@ func (r *Receiver) state(raw []byte) string {
 	if t.History != nil {
 		old.History = t.History
 	}
+	old.protect()
 	r.shown = true
 	return r.set(StatusSynced)
 }
@@ -599,7 +712,7 @@ func (r *Receiver) state(raw []byte) string {
 // barValue sets one value on several items, all of them or, when one is out of reach, none.
 func (r *Receiver) barValue(raw []byte) string {
 	var v barValue
-	if json.Unmarshal(raw, &v) != nil || len(v.Targets) == 0 || v.Item == nil {
+	if json.Unmarshal(raw, &v) != nil || len(v.Targets) == 0 || len(v.Item) == 0 || v.Item[0] != '{' || v.W < 0 {
 		return r.refuse(errInvalid)
 	}
 	step := v.W
@@ -727,6 +840,6 @@ func (r *Receiver) answer(status string) Answer {
 		Features:    features,
 		TileSizes:   slices.Clone(r.caps.TileSizes),
 		PluginAPI:   r.caps.PluginAPI,
-		Plugins:     slices.Clone(r.caps.Plugins),
+		Plugins:     clonePlugins(r.caps.Plugins),
 	}
 }

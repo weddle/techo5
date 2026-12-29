@@ -132,15 +132,17 @@ func build() *Tessera {
 // for a layout that repeats one (#387).
 func capabilities(g grid) Capabilities {
 	return Capabilities{
-		MaxTiles:    64,
-		MaxPages:    8,
-		MaxBarItems: 6,
-		TileSizes:   sizes(g),
-		FreePages:   true,
-		TileRepeats: true,
-		Features:    []string{"plugins", "vacuum_card"},
-		PluginAPI:   pluginAPI,
-		Plugins:     slices.Clone(builtInPlugins),
+		MaxTiles:          64,
+		MaxPages:          8,
+		MaxBarItems:       6,
+		TileSizes:         sizes(g),
+		FreePages:         true,
+		TileRepeats:       true,
+		BarValues:         true,
+		AppearanceUpdates: true,
+		Features:          []string{"plugins", "vacuum_card", "short_values"},
+		PluginAPI:         pluginAPI,
+		Plugins:           slices.Clone(builtInPlugins),
 	}
 }
 
