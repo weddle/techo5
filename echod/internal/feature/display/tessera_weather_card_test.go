@@ -3,8 +3,10 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,11 +20,19 @@ func TestTesseraWeatherCard(t *testing.T) {
 	const conditions = `{"temperature":-5.2,"temperature_unit":"°C","apparent_temperature":-10,"humidity":91,"wind_speed":5,"wind_speed_unit":"km/h"}`
 	const daily = `"days":[{"d":"Mon","h":-2.3,"l":-7.1,"c":"snowy","p":42},{"d":"Tue","h":0,"c":"sunny"}]`
 	const hours = `"hours":[{"t":"01:00","h":1},{"t":"02:00","h":2},{"t":"03:00","h":3},{"t":"04:00","h":4},{"t":"05:00","h":5}]`
+	var week []string
+	for i := range 48 {
+		week = append(week, fmt.Sprintf(`{"o":%d,"h":%d,"r":0}`, 14+i, 46+5*i%11))
+	}
 	for _, tc := range []struct {
-		x          string
-		switchable bool
+		x                    string
+		switchable, extended bool
 	}{
-		{"{" + daily + "," + hours + "}", true}, {"{" + daily + "}", false}, {"{" + hours + "}", false}, {"{}", false},
+		{"{" + daily + "," + hours + "}", true, false},
+		{"{" + daily + `,"hours":[` + strings.Join(week, ",") + `]}`, true, true},
+		{"{" + daily + "}", false, false},
+		{"{" + hours + "}", false, false},
+		{"{}", false, false},
 	} {
 		for _, sz := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}, {800, 1280}} {
 			l := tessOneControl("weather.demo", "snowy", conditions, `{"display":"hourly","size":"wide"}`, tc.x)
@@ -70,7 +80,13 @@ func TestTesseraWeatherCard(t *testing.T) {
 				if v, _ := tessera.Current(); v.Panel.Mode != "hours" {
 					t.Error("did not open on hourly")
 				}
-				if sz.X == 240 {
+				// All five short labels fit down the portrait display. The
+				// extended sequence must still paginate at both extremes.
+				_, next := keys["panel-next"]
+				if next != (tc.extended || sz == image.Pt(240, 240)) {
+					t.Fatalf("%v extended=%t unexpected next button %t", sz, tc.extended, next)
+				}
+				if next {
 					tap("panel-next")
 					keys = draw()
 					if _, ok := keys["panel-prev"]; !ok {
