@@ -78,6 +78,11 @@ func (p *Preset) resolve(t Tile, a, m map[string]any) bool {
 		return false
 	}
 	p.Brightness = b
+	lamp := lampOf(a)
+	modes, _ := a["supported_color_modes"].([]any)
+	if len(modes) > 0 && !lamp.Dim {
+		return false
+	}
 	if v, ok := m["fx"]; ok {
 		var valid bool
 		p.effect, valid = presetWord(v)
@@ -92,6 +97,9 @@ func (p *Preset) resolve(t Tile, a, m map[string]any) bool {
 	case white && (hue || sat):
 		return false
 	case white:
+		if len(modes) > 0 && !lamp.White {
+			return false
+		}
 		p.Kelvin, ok = presetInt(m, "k", 1000, 15000)
 		if !ok {
 			return false
@@ -103,6 +111,9 @@ func (p *Preset) resolve(t Tile, a, m map[string]any) bool {
 			return false
 		}
 	case hue || sat:
+		if len(modes) > 0 && !lamp.Color {
+			return false
+		}
 		h, okH := presetInt(m, "h", 0, 360)
 		s, okS := presetInt(m, "s", 0, 100)
 		if !okH || !okS {
@@ -122,12 +133,12 @@ func (p Preset) matches(a map[string]any) bool {
 		return false
 	}
 	if p.Kelvin != 0 {
-		k, ok := num(a, "color_temp_kelvin")
-		return ok && math.Abs(k-float64(p.Kelvin)) <= 50
+		k := activeWhite(a)
+		return k != 0 && math.Abs(float64(k-p.Kelvin)) <= 50
 	}
 	if p.Color {
 		hs := hueOf(a)
-		if hs == nil {
+		if hs == nil || activeWhite(a) != 0 {
 			return false
 		}
 		delta := math.Abs(hs[0] - float64(p.Hue))
@@ -234,14 +245,18 @@ func (s *Screen) applyPreset(i int, raw Tile, rev string, p Preset, now time.Tim
 
 func withPreset(raw json.RawMessage, p Preset) json.RawMessage {
 	a := attrs(raw)
-	a["brightness"] = float64(p.Brightness) * 255 / 100
+	if p.Brightness > 0 {
+		a["brightness"] = float64(p.Brightness) * 255 / 100
+	}
 	if p.Kelvin > 0 || p.Color {
 		delete(a, "rgb_color")
 		delete(a, "color_temp_kelvin")
 		delete(a, "hs_color")
 		if p.Color {
+			a["color_mode"] = "hs"
 			a["hs_color"] = []int{p.Hue, p.Saturation}
 		} else {
+			a["color_mode"] = "color_temp"
 			a["color_temp_kelvin"] = p.Kelvin
 		}
 	}

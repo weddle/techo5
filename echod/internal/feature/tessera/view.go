@@ -62,6 +62,7 @@ type Placed struct {
 	Color  color.RGBA
 	Kelvin float64
 	HS     *[2]float64
+	Lamp   *Lamp
 	Face   *Face
 	// Reading is a tile whose value is the point of it, a sensor's: drawn large.
 	Reading bool
@@ -446,10 +447,7 @@ func lightColor(a map[string]any) (color.RGBA, float64) {
 			return color.RGBA{c[0], c[1], c[2], 255}, 0
 		}
 	}
-	if k, ok := num(a, "color_temp_kelvin"); ok && k > 0 {
-		return color.RGBA{}, k
-	}
-	return color.RGBA{}, 0
+	return color.RGBA{}, float64(activeWhite(a))
 }
 
 func str(a map[string]any, key string) string {
@@ -505,10 +503,16 @@ func describe(t Tile, o options, lang string) Placed {
 	p.State = state
 	p.Gone = state == "unavailable"
 	p.On = lit(d, state)
-	if d == "light" && p.On {
-		p.Color, p.Kelvin = lightColor(a)
-		if p.Color.A == 0 && p.Kelvin == 0 {
-			p.HS = hueOf(a)
+	if d == "light" {
+		lamp := lampOf(a)
+		lamp.Auto = o.Sub == "" || o.Sub == "auto"
+		p.Lamp = &lamp
+		if p.On {
+			p.Color, p.Kelvin = lightColor(a)
+			lamp.NowK = activeWhite(a)
+			if lamp.NowK == 0 {
+				p.HS = hueOf(a)
+			}
 		}
 	}
 	p.Value = words(lang, d, state, a)
@@ -789,17 +793,11 @@ func trimNumber(v float64) string {
 func level(domain, state string, a map[string]any) *Level {
 	switch domain {
 	case "light":
-		modes, _ := a["supported_color_modes"].([]any)
-		dims := false
-		for _, m := range modes {
-			dims = dims || m != "onoff"
-		}
-		b, has := num(a, "brightness")
-		if !dims && !has {
+		if !lampOf(a).Dim {
 			return nil
 		}
 		v := 0.0
-		if state == "on" {
+		if b, ok := num(a, "brightness"); state == "on" && ok && b >= 0 && b <= 255 {
 			v = b / 255 * 100
 		}
 		return &Level{Kind: "brightness", Value: v, Min: 0, Max: 100, Step: 1}
