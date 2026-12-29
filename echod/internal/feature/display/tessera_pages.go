@@ -184,7 +184,7 @@ func (d *Display) pageReferenceLocked(v tessera.View, from int, ref string) (pag
 func (d *Display) tessGo(page int) { d.tessNavigate(page, "", false) }
 
 func (d *Display) tessNavigate(page int, rev string, back bool) {
-	v, on := tessera.Current()
+	v, on := tessera.Pages()
 	if on && rev != "" && rev != v.Rev {
 		return // the frame under the finger belongs to an old layout
 	}

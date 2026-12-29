@@ -82,3 +82,17 @@ func TestTesseraPageSelectionAndReorder(t *testing.T) {
 	tessera.Preview(l, 4, 2)
 	selectPage("id:0123456789abcdef", 1, false)
 }
+
+func TestTesseraLocalNavigationReadsOnlyMetadata(t *testing.T) {
+	l := namedTessLayout()
+	d := dockRig(t, l)
+	metadata := testing.AllocsPerRun(20, func() { tessera.Pages() })
+	navigate := testing.AllocsPerRun(20, func() { d.tessNavigate(1, l.Rev, false) })
+	if d.tessPage != 1 || navigate > metadata+1 {
+		t.Fatalf("page %d, navigation took %.0f allocations, metadata took %.0f", d.tessPage, navigate, metadata)
+	}
+	d.tessNavigate(0, "previous", false)
+	if d.tessPage != 1 {
+		t.Fatal("accepted a key from an obsolete layout")
+	}
+}
