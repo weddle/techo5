@@ -215,23 +215,15 @@ func (d *Display) tessSheet(entity string) bool {
 		return d.openAlarm(entity)
 	case "vacuum":
 		return d.openVacuum(entity)
-	case "light":
-		c, ok := sheets().LightColor(entity)
-		if !ok {
-			return false
-		}
-		slog.Info("tessera color sheet", "entity", entity, "whites", c.Kelvin, "colors", c.Colors)
-		d.mu.Lock()
-		d.dashColor = &c
-		d.mu.Unlock()
-		d.wake()
-		return true
 	}
 	return false
 }
 
 // tessSheetViews fills in the sheets that are up over the Tessera page, for a frame.
 func (d *Display) tessSheetViews(s *scene) {
+	if s.dashColor != nil {
+		d.lampFrame(s)
+	}
 	s.dashMedia = d.mediaViewNow()
 	s.dashClimate = d.climateViewNow()
 	s.dashFan = d.fanViewNow()
@@ -1057,11 +1049,7 @@ func (d *Display) tessTapZone(t *dashTile) {
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
 	case t.tess > 0 && t.ctl == tessMore:
-		if tesseraDomain(t.entity) == "light" && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
-			d.wake()
-		} else {
-			d.tessDetail(t)
-		}
+		d.tessDetail(t)
 	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":
 		d.tessRobotSheet(t)
 	case t.tess > 0 && t.ctl == "vacuum-routines" && tesseraDomain(t.entity) == "vacuum":
@@ -1134,6 +1122,7 @@ func (d *Display) tessControl(i int, entity, ctl string) {
 func (d *Display) tessHold(x, y int) {
 	if d.colorOpen() {
 		d.drawnHold(x, y) // the sheet's, as on the drawn dashboard
+		d.keepLampKey(x, y)
 		return
 	}
 	t := d.tileAt(x, y)
@@ -1179,6 +1168,9 @@ func (d *Display) tessMove(x, y int) {
 // page or the one before, of those the dots show. A finger that stayed put until it was a long press
 // opened the tile's sheet then (tileHeld), and lifts on nothing.
 func (d *Display) tessRelease(x, y int) {
+	if d.cancelLampKey(x, y) {
+		return
+	}
 	if d.colorOpen() {
 		d.drawnRelease(x, y)
 		return

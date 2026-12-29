@@ -631,7 +631,11 @@ func (r *renderer) dashboardPage(s scene) {
 			r.dashHandle(s)
 			r.drawNowPlayingTimers(timers)
 		}
-		r.colorSheet(s.dashColor, dashboard.Theme{})
+		if s.lamp != nil {
+			r.tessLampSheet(s.lamp)
+		} else {
+			r.colorSheet(s.dashColor, dashboard.Theme{})
+		}
 		r.mediaSheet(s.dashMedia, dashboard.Theme{})
 		r.climateSheet(s.dashClimate, dashboard.Theme{})
 		r.fanSheet(s.dashFan, dashboard.Theme{})

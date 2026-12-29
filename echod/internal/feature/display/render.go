@@ -113,12 +113,13 @@ type scene struct {
 	dashTiles   string                // the Dashboard tiles setting: "", "large" or "fill"
 	dashLayout  string                // the Dashboard tile layout setting: "" or "below"
 	dashColor   *dashboard.LightColor // the color sheet over the page, while it is up
-	dashMedia   *mediaView            // the media sheet over the page, while it is up
-	dashClimate *climateView          // the thermostat sheet over the page, while it is up
-	dashFan     *fanView              // the fan sheet over the page, while it is up
-	dashAlarm   *alarmView            // the alarm sheet over the page, while it is up
-	dashVacuum  *vacuumView           // the vacuum sheet over the Tessera page, while it is up
-	dashLibrary *libraryView          // the music library over the page, while it is up
+	lamp        *lampView
+	dashMedia   *mediaView   // the media sheet over the page, while it is up
+	dashClimate *climateView // the thermostat sheet over the page, while it is up
+	dashFan     *fanView     // the fan sheet over the page, while it is up
+	dashAlarm   *alarmView   // the alarm sheet over the page, while it is up
+	dashVacuum  *vacuumView  // the vacuum sheet over the Tessera page, while it is up
+	dashLibrary *libraryView // the music library over the page, while it is up
 	// The Tessera layout, when that is the dashboard: whether Tessera screen is on, and the page shown.
 	tessera    tessera.View
 	tessOn     bool

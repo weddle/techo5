@@ -54,15 +54,20 @@ type drawnDrag struct {
 	onSheet bool
 	// slider is the sheet's slider the finger came down on, if it did: it follows the finger along,
 	// and is set where the finger lifts.
-	slider *sheetSlider
+	slider   *sheetSlider
+	lampDown colorZone // Tessera light key captured before any redraw
 }
 
 // colorZone is a part of the color sheet where it was drawn (color_sheet.go): Done, the band of whites
 // from lo to hi kelvin, or a color whose hue is value.
 type colorZone struct {
 	r             image.Rectangle
+	hit           image.Rectangle // the full slider row, including rounded ends, if wider
+	vertical      bool
 	kind          int
 	value, lo, hi float64
+	lamp          *dashboard.LightColor
+	key           string
 }
 
 // mediaZone is a part of the media sheet where it was drawn (media_sheet.go); index is the favorite's
@@ -78,20 +83,33 @@ type mediaZone struct {
 // colors, the media sheet's volume, or a grouped speaker's volume along its button, from lo at its
 // left end to hi at its right.
 type sheetSlider struct {
-	kind   int // colorPartWhite, colorPartHue, mediaPartVolume, mediaPartSpeaker or fanPartSpeed
-	r      image.Rectangle
-	lo, hi float64
-	entity string  // the speaker, for mediaPartSpeaker; the fan, for fanPartSpeed
-	step   float64 // the steps a fan's speed takes, for fanPartSpeed
+	lamp     *dashboard.LightColor
+	vertical bool
+	kind     int // colorPartWhite, colorPartHue, mediaPartVolume, mediaPartSpeaker or fanPartSpeed
+	r        image.Rectangle
+	lo, hi   float64
+	entity   string  // the speaker, for mediaPartSpeaker; the fan, for fanPartSpeed
+	step     float64 // the steps a fan's speed takes, for fanPartSpeed
 	// from and base are, on a speaker's button, where the finger came down and the volume it had: the
 	// button is no bar to aim at, so the volume moves by as much as the finger does, as a tile's level.
 	from int
 	base float64
 }
 
-// at is the value under x, kept to the slider's ends when the finger is past them.
+func (s sheetSlider) axis(x, y int) int {
+	if s.vertical {
+		return y
+	}
+	return x
+}
+
+// at is the value along the track, clamped at its ends. A standing
+// dimmer increases from bottom to top.
 func (s sheetSlider) at(x int) float64 {
 	f := float64(x-s.r.Min.X) / float64(max(s.r.Dx()-1, 1))
+	if s.vertical {
+		f = float64(s.r.Max.Y-1-x) / float64(max(s.r.Dy()-1, 1))
+	}
 	return s.lo + min(max(f, 0), 1)*(s.hi-s.lo)
 }
 
@@ -327,7 +345,7 @@ func (d *Display) drawnMove(x, y int) {
 			return
 		}
 		if slider != nil && slider.slides(moved) {
-			d.slideSheet(*slider, x, false)
+			d.slideSheet(*slider, slider.axis(x, y), false)
 		}
 		return
 	}
@@ -385,7 +403,7 @@ func (d *Display) drawnRelease(x, y int) {
 		return // a drag that lifted on another part of the sheet: neither was tapped
 	}
 	if dr.slider != nil && d.colorOpen() && dr.slider.slides(dr.moved) {
-		d.slideSheet(*dr.slider, x, true) // where it lifted, wherever it went on the way
+		d.slideSheet(*dr.slider, dr.slider.axis(x, y), true) // where it lifted, wherever it went on the way
 		return
 	}
 	// A finger held still on an item in the music library is its action sheet, not a tap.

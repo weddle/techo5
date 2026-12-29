@@ -213,8 +213,11 @@ func (p *Preset) resolveRows(x map[string]any, raw any) bool {
 }
 
 func (s *Screen) applyPreset(i int, raw Tile, rev string, p Preset, now time.Time) {
-	if p.Brightness > 0 {
-		data := map[string]any{"brightness_pct": p.Brightness}
+	if p.Brightness > 0 || p.Kelvin > 0 || p.Color {
+		data := map[string]any{}
+		if p.Brightness > 0 {
+			data["brightness_pct"] = p.Brightness
+		}
 		if p.Kelvin > 0 {
 			data["color_temp_kelvin"] = p.Kelvin
 		}

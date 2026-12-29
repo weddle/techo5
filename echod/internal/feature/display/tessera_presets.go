@@ -59,7 +59,7 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 		case p.Brightness == 0:
 			r.tessKeyIcon("tune", at, width/2, ink)
 		case p.ShowLevel:
-			r.tessLine(swatch, strconv.Itoa(p.Brightness), min(swatch.Dx()/2, 30), true, ink)
+			r.tessLine(swatch, strconv.Itoa(p.Brightness), min(swatch.Dx()/2, 52), true, ink)
 		}
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: p.ID})
 		x += width + gap

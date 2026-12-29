@@ -15,6 +15,10 @@ import (
 )
 
 func (d *Display) tessDetail(t *dashTile) {
+	if tesseraDomain(t.entity) == "light" {
+		d.openTessLamp(t)
+		return
+	}
 	if tesseraDomain(t.entity) == "vacuum" {
 		d.tessRobotSheet(t)
 		return

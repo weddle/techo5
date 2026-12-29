@@ -295,6 +295,7 @@ type Display struct {
 	rooms       roomsView
 	roomF       roomFinger
 	dashColor   *dashboard.LightColor // the color sheet, while it is up
+	tessLamp    lampSession
 	dashMedia   *mediaSheet           // the media sheet, while it is up
 	dashClimate *climateSheet         // the thermostat sheet, while it is up
 	climateTaps map[string]climateTap // the preset last tapped on each thermostat's sheet (follow)

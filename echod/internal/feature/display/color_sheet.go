@@ -122,8 +122,8 @@ func (d *Display) sliderAt(x, y int) (sheetSlider, bool) {
 	if d.r == nil {
 		return sheetSlider{}, false
 	}
-	if z, in := d.r.colorAt(x, y); in && (z.kind == colorPartWhite || z.kind == colorPartHue) {
-		return sheetSlider{kind: z.kind, r: z.r, lo: z.lo, hi: z.hi}, true
+	if z, in := d.r.colorAt(x, y); in && (z.kind == colorPartWhite || z.kind == colorPartHue || z.kind == lampPartBrightness || z.kind == lampPartSaturation) {
+		return z.slider(), true
 	}
 	z, _, in := d.r.mediaAt(x, y)
 	if in && z.kind == mediaPartVolume {
@@ -178,7 +178,7 @@ func (d *Display) samePartOnSheet(a, b image.Point) bool {
 	za, ina := d.r.colorAt(a.X, a.Y)
 	zb, inb := d.r.colorAt(b.X, b.Y)
 	if ina || inb {
-		return ina == inb && za.kind == zb.kind && za.r == zb.r
+		return ina == inb && za.kind == zb.kind && za.r == zb.r && za.lamp == zb.lamp && za.key == zb.key
 	}
 	ma, _, ina := d.r.mediaAt(a.X, a.Y)
 	mb, _, inb := d.r.mediaAt(b.X, b.Y)
@@ -240,6 +240,10 @@ func (d *Display) sliderBegins(s sheetSlider) {
 // along it, and the light or the speaker follows it too (sendSlider); final, when the finger lifts,
 // sets where it ended.
 func (d *Display) slideSheet(s sheetSlider, x int, final bool) {
+	if s.lamp != nil {
+		d.slideLamp(s, x, final)
+		return
+	}
 	v := s.at(x)
 	switch s.kind {
 	case colorPartWhite:
@@ -444,6 +448,9 @@ func (d *Display) colorTap(x, y int) bool {
 		return false
 	}
 	z, in := d.r.colorAt(x, y)
+	if d.lampTap(c, z, x, y, in) {
+		return true
+	}
 	switch {
 	case !in || z.kind == colorPartDone:
 		d.mu.Lock()
@@ -616,10 +623,10 @@ func colorHit(zones []colorZone, card image.Rectangle, x, y int) (colorZone, boo
 		return colorZone{}, false
 	}
 	for _, z := range zones {
-		if !pt.In(z.r) {
+		if !pt.In(z.r) && !pt.In(z.hit) {
 			continue
 		}
-		f := float64(x-z.r.Min.X) / float64(max(z.r.Dx()-1, 1))
+		f := min(1., max(0., float64(x-z.r.Min.X)/float64(max(z.r.Dx()-1, 1))))
 		switch z.kind {
 		case colorPartWhite:
 			k := math.Round((z.lo+f*(z.hi-z.lo))/kelvinSnap) * kelvinSnap
