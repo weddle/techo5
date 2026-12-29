@@ -198,6 +198,28 @@ func (c *tessInfo) energyDevices(b image.Rectangle, a *tessera.EnergyView) {
 		c.tessLine(energyPart(bar, 1, 3, c.gap), fmt.Sprintf("%d / %d", d.Page+1, d.Pages), min(26, bar.Dy()*2/3), false, p.sub)
 		b.Max.Y = bar.Min.Y - c.gap
 	}
+	c.energyRows(b, a, d, "row:")
+}
+
+// The adjacent page is household consumption even on Solar, and it
+// stays on the whole period while inspecting an individual bucket.
+func (c *tessInfo) energyEquipment(b image.Rectangle, a *tessera.EnergyView) {
+	d := a.Equipment
+	heading := b
+	heading.Max.Y = heading.Min.Y + min(106, b.Dy()/5)
+	title := energyWord("devices") + "  ·  " + energyAmount(d.Tracked)
+	context := energyWord("home") + "  ·  " + energyDate(a, -1, c.p.Tile.Clock24h)
+	if d.Pages > 1 {
+		context += fmt.Sprintf("   ·   1 / %d", d.Pages)
+	}
+	c.tessLine(tessBand(heading, 0, 55), title, min(36, heading.Dy()*2/5), true, c.pal.text)
+	c.tessLine(tessBand(heading, 55, 100), context, min(24, heading.Dy()/3), false, c.pal.sub)
+	b.Min.Y = heading.Max.Y + c.gap
+	c.energyRows(b, a, d, "equipment:")
+}
+
+func (c *tessInfo) energyRows(b image.Rectangle, a *tessera.EnergyView, d *tessera.EnergyReport, prefix string) {
+	p := c.pal
 	n := len(d.Rows)
 	if n == 0 {
 		c.tessLine(b, "—", min(52, b.Dy()/3), false, p.sub)
@@ -208,12 +230,12 @@ func (c *tessInfo) energyDevices(b image.Rectangle, a *tessera.EnergyView) {
 	top := b.Min.Y + (b.Dy()-n*step+gap)/2
 	for j, item := range d.Rows {
 		box := image.Rect(b.Min.X, top+j*step, b.Max.X, top+(j+1)*step-gap)
-		c.hit(box, a.Key("row:"+strconv.Itoa(j)))
+		c.hit(box, a.Key(prefix+strconv.Itoa(j)))
 		mark := energyInk(energyColor(item.Color), p, p.card)
 		card := c.pressTinted(c.press.on && c.press.at.In(box), p.card, p.text)
 		c.card(box, min(float64(box.Dy())/4, p.rad), card)
 		line := box.Inset(min(c.gap, box.Dy()/12))
-		if d.Max > 0 && box.Dy() >= 30 {
+		if d.Max > 0 && item.Value > 0 && box.Dy() >= 30 {
 			fill := line
 			fill.Max.X = fill.Min.X + max(2, int(float64(line.Dx())*clamp01(item.Value/d.Max)))
 			fill.Min.Y = fill.Max.Y - max(3, min(14, line.Dy()/9))
@@ -249,7 +271,10 @@ func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick in
 	storage := a.What == "storage"
 	gap := c.gap
 	area := b
-	if storage && b.Dx() >= 760 && b.Dy() >= 280 {
+	if a.Equipment != nil && a.Tab("devices") && (a.What == "usage" || a.What == "solar") && !a.Loading && !a.TimedOut && tessera.EnergyOverviewFits(c.w, c.h) {
+		area.Max.X = b.Max.X - max(284, b.Dx()*35/100) - gap
+		c.energyEquipment(image.Rect(area.Max.X+gap, b.Min.Y, b.Max.X, b.Max.Y), a)
+	} else if storage && b.Dx() >= 760 && b.Dy() >= 280 {
 		area.Max.X = b.Min.X + b.Dx()*2/3
 		c.energyBattery(image.Rect(area.Max.X+gap, b.Min.Y, b.Max.X, b.Max.Y), d)
 	}
@@ -298,9 +323,9 @@ func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick in
 	c.energyLegend(foot, a)
 	peak := c.energyBars(plot, &d.EnergyDay, p, p.card, storage, pick, d.Charge)
 	c.hit(plot, historyCursor)
-	if peak > 0 && area.Dx() > 540 && plot.Dy() >= 105 && pick < 0 && a.What != "device" && len(d.Forecast) == 0 {
+	if peak > 0 && area.Dx() >= 448 && plot.Dy() >= 105 && pick < 0 && a.What != "device" && len(d.Forecast) == 0 {
 		left := head
-		inset := head.Dx() / 5
+		inset := max(110, head.Dx()/5)
 		left.Max.X = left.Min.X + inset
 		head.Min.X += inset
 		head.Max.X -= inset
