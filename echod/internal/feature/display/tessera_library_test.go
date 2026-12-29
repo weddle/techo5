@@ -10,6 +10,25 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraLibraryCaption(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	for _, tc := range []struct {
+		width, height    int
+		name, page, want string
+	}{
+		{460, 57, playerMALibrary, "", "Music Assistant"},
+		{460, 57, playerHAFolders, "", "Home Assistant"},
+		{460, 57, playerHAFolders, "11–20 / 48", "Home Assistant · 11–20 / 48"},
+		{105, 43, playerHAFolders, "11–20 / 48", "11–20 / 48"},
+		{110, 43, playerMALibrary, "", ""},
+	} {
+		if got := r.libraryCaption(tc.width, tc.height, tc.name, tc.page); got != tc.want {
+			t.Fatalf("%+v label %q", tc, got)
+		}
+	}
+}
+
 func TestTesseraLibrarySizes(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	items := libEntries("album", 10)

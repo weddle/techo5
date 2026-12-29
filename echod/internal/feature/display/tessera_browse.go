@@ -139,13 +139,11 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
 		margin := max(title.Min.X, r.w-title.Max.X)
 		title.Min.X, title.Max.X = margin, r.w-margin
 	}
+	var position string
 	if paged {
-		// Keep the count visible even if the title needs an ellipsis.
-		at := tessBand(title, 58, 100)
-		r.tessLine(at, browsePosition(f, step), min(24, at.Dy()*3/4), false, p.sub)
-		title.Max.Y = at.Min.Y
+		position = browsePosition(f, step)
 	}
-	r.tessLine(title, heading, min(36, h/2), true, p.text)
+	r.tessLibraryTitle(title, heading, playerHAFolders, position, p)
 	switch {
 	case f.Loading, f.Failed, len(f.Items) == 0:
 		message, icon := libWord(libWordEmpty), "playlist-remove"

@@ -28,6 +28,33 @@ func (r *renderer) tessLibrary(v *libraryView) {
 	r.zmu.Unlock()
 }
 
+// Both browsers can say "Albums", but a tap on the same title can play
+// it in one and open its tracks in the other. Keep the source visible
+// when there is room. A paging indicator has priority on a small screen.
+func (r *paint) libraryCaption(width, height int, provider, position string) string {
+	if height < 48 || width < 180 {
+		return position
+	}
+	text := provider
+	if position != "" {
+		text += " · " + position
+	}
+	if face := r.textFacePx(false, 16); face == nil || r.width(face, text) > width {
+		return position
+	}
+	return text
+}
+
+func (r *paint) tessLibraryTitle(title image.Rectangle, name, provider, position string, p dashPal) {
+	h := title.Dy()
+	if line := r.libraryCaption(title.Dx(), h, provider, position); line != "" && line != name {
+		at := tessBand(title, 58, 100)
+		r.tessLine(at, line, min(24, at.Dy()*3/4), false, p.sub)
+		title.Max.Y = at.Min.Y
+	}
+	r.tessLine(title, name, min(36, h/2), true, p.text)
+}
+
 func (r *renderer) tessLibraryHeader(l *librarySheet, p dashPal) (libGeom, []mediaZone) {
 	g := r.libGeometry()
 	g.tessera = true
@@ -97,7 +124,7 @@ func (r *renderer) tessLibraryHeader(l *librarySheet, p dashPal) (libGeom, []med
 		margin := max(title.Min.X, r.w-title.Max.X)
 		title.Min.X, title.Max.X = margin, r.w-margin
 	}
-	r.tessLine(title, word, min(36, h/2), true, p.text)
+	r.tessLibraryTitle(title, word, playerMALibrary, "", p)
 	if l.categories {
 		zones = append(zones, r.tessCategories(g.view, p, pad)...)
 		if z, ok := r.pressPart(zones, r.dst.Rect); ok {
