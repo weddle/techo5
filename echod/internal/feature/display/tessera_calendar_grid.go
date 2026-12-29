@@ -54,7 +54,7 @@ func (g *tessCalendar) dayCell(b image.Rectangle, day int, month, selectOnly boo
 		// available through the date, never through tiny title buttons.
 		n := min(count, (line.Dy()-24)/18)
 		end := line.Max.Y
-		line.Max.Y = line.Min.Y + min(40, line.Dy()/2, line.Dy()-n*18)
+		line.Max.Y = line.Min.Y + min(32, line.Dy()/2, line.Dy()-n*18)
 		room := end - line.Max.Y
 		for j, i := range titles[:n] {
 			e := g.a.Events[i]
@@ -97,11 +97,15 @@ func (g *tessCalendar) month(b image.Rectangle) {
 	}
 	d := g.date(g.day)
 	first := d.AddDate(0, 0, 1-d.Day())
-	offset := daysBetween(g.base, first) - (int(first.Weekday())+6)%7
+	// The feed's six-week source mask can extend beyond the displayed
+	// month. Give space only to ISO weeks that include a day in it.
+	leading := (int(first.Weekday()) + 6) % 7
+	offset := daysBetween(g.base, first) - leading
+	weeks := (leading + first.AddDate(0, 1, -1).Day() + 6) / 7
 	if g.a.Settings.WeekNumbers {
 		b.Min.X += min(54, b.Dx()/10)
 	}
-	title := min(50, max(0, b.Dy()-6*24), b.Dy()/10)
+	title := min(50, max(0, b.Dy()-weeks*24), b.Dy()/10)
 	if title >= 16 {
 		for j := range 7 {
 			cell := image.Rect(b.Min.X+j*b.Dx()/7, b.Min.Y, b.Min.X+(j+1)*b.Dx()/7, b.Min.Y+title)
@@ -109,8 +113,8 @@ func (g *tessCalendar) month(b image.Rectangle) {
 		}
 		b.Min.Y += title
 	}
-	for i := range 6 {
-		y0, y1 := b.Min.Y+i*b.Dy()/6, b.Min.Y+(i+1)*b.Dy()/6
+	for i := range weeks {
+		y0, y1 := b.Min.Y+i*b.Dy()/weeks, b.Min.Y+(i+1)*b.Dy()/weeks
 		if g.a.Settings.WeekNumbers {
 			_, week := g.date(offset + i*7).ISOWeek()
 			g.tessLine(image.Rect(g.gap, y0, b.Min.X, y1), strconv.Itoa(week), min(23, (y1-y0)/2), false, g.pal.sub)
