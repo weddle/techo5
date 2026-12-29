@@ -121,7 +121,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			r.mdiIconIn("pause", image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dy()/5, b.Min.Y+b.Dy()/5), 16, p.sub)
 		}
 	case "screen.energy":
-		r.tessEnergy(b, t, p, card)
+		return r.tessEnergy(b, t, p, card), true
 	case "screen.energy_today", "screen.solar_today":
 		r.tessEnergyDay(b, t, p, card)
 	case "watch":
@@ -413,106 +413,4 @@ func tessWatts(w float64) string {
 		return fmt.Sprintf("%.2f kW", w/1000)
 	}
 	return fmt.Sprintf("%.0f W", w)
-}
-
-// A compact live power diagram. Keep grid import and export and battery
-// charge and discharge separate, as sent by Screen Manager.
-func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
-	q := t.Face.Power
-	r.tessLine(tessBand(b, 0, 23), t.Name, r.s(25), false, p.sub)
-	if q == nil {
-		r.tessLine(tessBand(b, 30, 85), tr("tessera_unavailable"), r.s(24), false, p.sub)
-		return
-	}
-	r.tessLine(tessBand(b, 22, 56), tessWatts(q.Watts[5]), r.s(62), true, p.text)
-	type item struct {
-		icon     string
-		watts    float64
-		charging bool
-	}
-	var sources []item
-	if q.Sources&1 != 0 {
-		sources = append(sources, item{"solar-power", q.Watts[0], false})
-	}
-	if q.Sources&2 != 0 {
-		if q.Watts[1] > 0 || q.Watts[2] == 0 {
-			sources = append(sources, item{"transmission-tower", q.Watts[1], false})
-		}
-		if q.Watts[2] > 0 {
-			sources = append(sources, item{"transmission-tower", q.Watts[2], true})
-		}
-	}
-	if q.Sources&4 != 0 {
-		if q.Watts[3] > 0 || q.Watts[4] == 0 {
-			sources = append(sources, item{"battery", q.Watts[3], false})
-		}
-		if q.Watts[4] > 0 {
-			sources = append(sources, item{"battery-charging", q.Watts[4], true})
-		}
-	}
-	for i, s := range sources {
-		a := tessBand(b, 58, 99)
-		a.Min.X = b.Min.X + b.Dx()*i/len(sources)
-		a.Max.X = b.Min.X + b.Dx()*(i+1)/len(sources)
-		c := p.accent
-		arrow := "↑ "
-		if s.charging {
-			c = swatches["green"]
-			arrow = "↓ "
-		}
-		c = tessLegible(c, card, p)
-		if a.Dy() > 30 && a.Dx() > 28 {
-			r.mdiIconIn(s.icon, tessBand(a, 0, 45), max(12, min(38, r.unscale(a.Dy()*2/5))), c)
-			a = tessBand(a, 44, 100)
-		}
-		if a.Dx() < 76 {
-			arrow = ""
-		}
-		a.Min.X += 3
-		a.Max.X -= 3
-		if a.Dx() < 38 {
-			continue
-		}
-		r.tessLine(a, arrow+tessWatts(s.watts), r.s(23), true, c)
-	}
-}
-
-func (r *paint) tessEnergyDay(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
-	q := t.Face.Energy
-	r.tessLine(tessBand(b, 0, 25), t.Name, r.s(23), false, p.sub)
-	if q == nil || q.Total == nil {
-		r.tessLine(tessBand(b, 30, 82), tr("tessera_unavailable"), r.s(24), false, p.sub)
-		return
-	}
-	r.tessLine(tessBand(b, 23, 57), fmt.Sprintf("%.2f kWh", *q.Total), r.s(48), true, p.text)
-	var sum [25]float64
-	n := 0
-	for _, layer := range q.Series {
-		n = max(n, min(len(sum), len(layer)))
-		for i, v := range layer[:min(len(layer), len(sum))] {
-			if v != nil && *v > 0 && *v < 1e9 {
-				sum[i] += *v
-			}
-		}
-	}
-	highest := 0.
-	for _, s := range sum {
-		highest = max(highest, s)
-	}
-	a := tessBand(b, 62, 97)
-	if n == 0 || highest == 0 {
-		return
-	}
-	for i := 0; i < n; i++ {
-		h := int(sum[i] / highest * float64(a.Dy()))
-		col := p.accent
-		if h == 0 {
-			h = 1
-			col = lerp(card, p.sub, .4)
-		}
-		cell := image.Rect(a.Min.X+a.Dx()*i/n, a.Max.Y-h, a.Min.X+a.Dx()*(i+1)/n-1, a.Max.Y)
-		if cell.Dx() > 0 {
-			r.roundFill(cell, 1, col, col)
-		}
-	}
 }

@@ -1,6 +1,9 @@
 package tessera
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Panel is a focused view of one tile. It is local, never serialized, and
 // rebuilt from current values on every redraw.
@@ -11,8 +14,9 @@ type Panel struct {
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
-	History          *History   `json:"-"`
-	Covers           *CoverPage `json:"-"`
+	History          *History    `json:"-"`
+	Covers           *CoverPage  `json:"-"`
+	Energy           *EnergyView `json:"-"`
 }
 
 type panelRef struct {
@@ -24,6 +28,7 @@ type panelRef struct {
 	event       *eventRequest
 	grant       uint64
 	draft       *draft
+	energy      *energyPanel
 	view        uint32
 	asked       time.Time
 	history     *History
@@ -39,6 +44,9 @@ func panelRows(p Placed) []string {
 	}
 	if p.Run != nil {
 		return []string{"run-card"}
+	}
+	if p.energy != "" {
+		return []string{"energy"}
 	}
 	if readable(p.Entity) {
 		return []string{"document"}
@@ -127,6 +135,9 @@ func OpenPanel(i int, entity, rev string) bool {
 	if domain(entity) == "calendar" && !p.Passive {
 		p.Face = faceOf(t, o)
 	}
+	if p.energy != "" {
+		return OpenEnergy(i, entity, rev, p.linkGrant, "")
+	}
 	if len(panelRows(p)) == 0 {
 		return false
 	}
@@ -203,6 +214,17 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							v.Panel, s.panel = nil, nil
 							return
 						}
+						if card := ref.energy; card != nil {
+							if card.root != p.energy {
+								v.Panel, s.panel = nil, nil
+								return
+							}
+							copy := card.EnergyView
+							v.Panel.Energy = &copy
+						} else if p.energy != "" {
+							v.Panel, s.panel = nil, nil
+							return
+						}
 						if h := ref.history; h != nil {
 							if h.Loading && now.Sub(ref.asked) >= historyTimeout {
 								ref.history = &History{Hours: h.Hours, TimedOut: true}
@@ -226,11 +248,15 @@ func (s *Screen) panelView(v *View, now time.Time) {
 	s.panel = nil
 }
 
-// PanelNav navigates a local panel. A history range or a compact calendar
-// event can request additional data from the opted-in manager.
+// PanelNav navigates locally. History, energy and a compact calendar event
+// can request additional data from the opted-in manager.
 func PanelNav(i int, entity, rev, what string) {
 	s := current.Load()
 	if s == nil {
+		return
+	}
+	if strings.HasPrefix(what, "panel-energy:") {
+		s.navigateEnergy(i, entity, rev, what)
 		return
 	}
 	switch what {

@@ -35,6 +35,7 @@ type ControlData struct {
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
 	group          *coverGroup
+	energy         string
 	input          textRules
 }
 
@@ -147,7 +148,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	if p.Passive {
 		return
 	}
-	if historyAllowed(t, o) {
+	if root := t.liveEnergy(o); root != "" {
+		p.energy, p.linkGrant = root, t.grant
+	} else if historyAllowed(t, o) {
 		p.linkGrant = t.grant
 	}
 	switch d {

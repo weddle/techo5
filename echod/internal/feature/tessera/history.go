@@ -49,7 +49,7 @@ func historyDomain(d string) bool {
 }
 
 func historyAllowed(t Tile, o options) bool {
-	if t.grant == 0 || !historyDomain(domain(t.Entity)) || t.State == "unavailable" || o.isPress(t) || !validTileEntity(t.Entity) {
+	if t.grant == 0 || !historyDomain(domain(t.Entity)) || t.energyRoot() == "device" || t.State == "unavailable" || o.isPress(t) || !validTileEntity(t.Entity) {
 		return false
 	}
 	switch o.Tap {
@@ -76,7 +76,7 @@ func (s *Screen) requestHistory(i int, entity, rev string, hours int) {
 		p := s.panel
 		r := s.recv
 		now := time.Now()
-		if p == nil || p.grant == 0 || p.index != i || p.entity != entity || p.rev != rev || r.managerGrant(now) != p.grant ||
+		if p == nil || p.energy != nil || p.grant == 0 || p.index != i || p.entity != entity || p.rev != rev || r.managerGrant(now) != p.grant ||
 			l == nil || l.Rev != rev || i < 0 || i >= len(l.Tiles) {
 			return
 		}

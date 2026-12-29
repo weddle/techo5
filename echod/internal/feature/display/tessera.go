@@ -851,6 +851,10 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.wake()
 	case t.tess > 0 && t.ctl == tessMore:
 		d.tessDetail(t)
+	case t.tess > 0 && t.entity == "screen.energy" && strings.HasPrefix(t.ctl, "energy:"):
+		if tessera.OpenEnergy(t.tess-1, t.entity, t.tessRev, t.tessGrant, strings.TrimPrefix(t.ctl, "energy:")) {
+			d.wake()
+		}
 	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":
 		d.tessRobotSheet(t)
 	case t.tess > 0 && t.ctl == "vacuum-routines" && tesseraDomain(t.entity) == "vacuum":

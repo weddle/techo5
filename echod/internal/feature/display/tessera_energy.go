@@ -1,0 +1,437 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"strconv"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
+)
+
+var energyLabels = map[string][7]string{
+	"usage":    {"Usage", "Verbrauch", "Consumo", "Usage", "Consumo", "Consumo", "Расход"},
+	"devices":  {"Devices", "Geräte", "Dispositivos", "Appareils", "Dispositivi", "Dispositivos", "Устройства"},
+	"device":   {"Device", "Gerät", "Dispositivo", "Appareil", "Dispositivo", "Dispositivo", "Устройство"},
+	"solar":    {"Solar", "Solar", "Solar", "Solaire", "Solare", "Solar", "Солнце"},
+	"storage":  {"Storage", "Speicher", "Batería", "Stockage", "Accumulo", "Bateria", "Хранилище"},
+	"year":     {"Year", "Jahr", "Año", "Année", "Anno", "Ano", "Год"},
+	"grid":     {"Grid", "Netz", "Red", "Réseau", "Rete", "Rede", "Сеть"},
+	"battery":  {"Battery", "Akku", "Batería", "Batterie", "Batteria", "Bateria", "Батарея"},
+	"charge":   {"In", "Ein", "Entrada", "Entrée", "Entrata", "Entrada", "Заряд"},
+	"out":      {"Out", "Aus", "Salida", "Sortie", "Uscita", "Saída", "Расход"},
+	"home":     {"Home", "Haus", "Casa", "Maison", "Casa", "Casa", "Дом"},
+	"return":   {"Export", "Einspeisung", "Vertido", "Injection", "Immissione", "Exportação", "Отдача"},
+	"forecast": {"Forecast", "Prognose", "Previsión", "Prévision", "Previsione", "Previsão", "Прогноз"},
+	"peak":     {"Peak", "Maximum", "Máximo", "Maximum", "Picco", "Pico", "Пик"},
+	"average":  {"Average", "Mittel", "Media", "Moyenne", "Media", "Média", "Среднее"},
+	"other":    {"Untracked", "Sonstiges", "Sin medir", "Non suivi", "Altro", "Outros", "Прочее"},
+	"cycles":   {"Cycles", "Zyklen", "Ciclos", "Cycles", "Cicli", "Ciclos", "Циклы"},
+}
+
+func energyWord(key string) string {
+	switch key {
+	case "day":
+		return tr("day")
+	case "week":
+		return tr("week")
+	case "month":
+		return tr("month")
+	}
+	n := map[string]int{"de": 1, "es": 2, "fr": 3, "it": 4, "pt": 5, "ru": 6}[screenLang()]
+	return energyLabels[key][n]
+}
+
+func energyPercent(value float64) string { return fmt.Sprintf("%.0f%%", value) }
+
+func energyDate(e *tessera.EnergyView, index int, h24 bool) string {
+	d := e.Report
+	if d == nil {
+		return ""
+	}
+	day := time.Unix(d.Start+d.Offset, 0).UTC()
+	lang := screenLang()
+	switch e.Span {
+	case "day":
+		if index >= 0 {
+			return tessTime(day.Add(time.Duration(index)*time.Hour), h24)
+		}
+		if e.Back == 0 {
+			return locale.Today(lang)
+		}
+		if e.Back == 1 {
+			return locale.Yesterday(lang)
+		}
+		return locale.ShortDate(day, lang)
+	case "week":
+		if index >= 0 {
+			return locale.ShortWeekday(day.AddDate(0, 0, index), lang)
+		}
+		return locale.ShortMonthDay(day, lang) + " – " + locale.ShortMonthDay(day.AddDate(0, 0, 6), lang)
+	case "month":
+		if index >= 0 {
+			return locale.ShortMonthDay(day.AddDate(0, 0, index), lang)
+		}
+		return locale.MonthYear(day, lang)
+	default:
+		if index >= 0 {
+			return locale.ShortMonthYear(day.AddDate(0, index, 0), lang)
+		}
+		return strconv.Itoa(day.Year())
+	}
+}
+
+func (r *paint) tessEnergyCard(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal) {
+	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(18, min(r.w, r.h)/58))}
+	a := p.Energy
+	title := energyWord(a.What)
+	if a.Report != nil && a.Report.Name != "" {
+		title = a.Report.Name
+	} else if a.What == "device" && !a.House {
+		title = p.Tile.Name
+	}
+	stamp := energyDate(a, -1, p.Tile.Clock24h)
+	if a.Report != nil && a.Loading {
+		stamp += " · " + tr("ui_loading")
+	}
+	var retry []infoKey
+	if a.TimedOut {
+		stamp = tr("tessera_unavailable")
+		retry = []infoKey{{id: a.Key("retry"), icon: "refresh", active: true}}
+	}
+	b := c.statusHeader(title, stamp, retry...)
+	c.zones[0].ctl = a.Key("back")
+	b = c.energyNavigation(b, a)
+	switch {
+	case a.Report == nil:
+		msg := tr("ui_loading")
+		if a.TimedOut {
+			msg = tr("tessera_unavailable")
+		}
+		r.tessLine(b, msg, min(44, b.Dy()/3), false, pal.sub)
+	case a.What == "devices":
+		c.energyDevices(b, a)
+	default:
+		pick := -1
+		if adj.entity == p.Tile.Entity && adj.kind == historyCursor {
+			pick = min(a.Report.Count-1, int(clamp01(adj.value)*float64(a.Report.Count)))
+		}
+		c.energyGraph(b, a, pick)
+	}
+	r.setDash(c.zones, r.h)
+}
+
+func (c *tessInfo) energyNavigation(b image.Rectangle, a *tessera.EnergyView) image.Rectangle {
+	h := max(31, min(c.w/7, c.h/11, 76))
+	var tabs []infoKey
+	for _, k := range []infoKey{{id: "usage", icon: "home"}, {id: "solar", icon: "solar-power"}, {id: "storage", icon: "battery"}, {id: "devices", icon: "view-grid"}} {
+		if a.Tab(k.id) {
+			k.text = energyWord(k.id)
+			k.active = k.id == a.What || k.id == "devices" && a.What == "device"
+			k.id = a.Key(k.id)
+			tabs = append(tabs, k)
+		}
+	}
+	if len(tabs) > 1 {
+		bar := b
+		bar.Max.Y = bar.Min.Y + h
+		for i, k := range tabs {
+			cell := energyPart(bar, i, len(tabs), c.gap)
+			if cell.Dx() < 112 {
+				k.text = ""
+			}
+			c.button(cell, k)
+		}
+		b.Min.Y = bar.Max.Y + c.gap
+	}
+	bar := b
+	bar.Min.Y = bar.Max.Y - h
+	for j, key := range []string{"earlier", "day", "week", "month", "year", "later"} {
+		cell := energyPart(bar, j, 6, c.gap)
+		if j == 0 || j == 5 {
+			icon, enabled := "chevron-left", a.Earlier()
+			if j == 5 {
+				icon, enabled = "chevron-right", a.Back > 0
+			}
+			if enabled {
+				c.button(cell, infoKey{id: a.Key(key), icon: icon})
+			} else {
+				c.tessKeyIcon(icon, cell, min(40, h*3/5), lerp(c.pal.bg, c.pal.sub, .45))
+			}
+			continue
+		}
+		label := energyWord(key)
+		if cell.Dx() < 60 || cell.Dx() < 75 && len([]rune(label)) > 6 {
+			if letters := []rune(label); len(letters) > 0 {
+				label = string(letters[0])
+			}
+		}
+		c.button(cell, infoKey{id: a.Key(key), text: label, active: key == a.Span})
+	}
+	b.Max.Y = bar.Min.Y - c.gap
+	return b
+}
+
+func (c *tessInfo) energyDevices(b image.Rectangle, a *tessera.EnergyView) {
+	d, p := a.Report, c.pal
+	heading := b
+	heading.Max.Y = heading.Min.Y + min(68, max(20, b.Dy()/6))
+	text := energyWord("devices") + "  " + energyAmount(d.Tracked) + "   ·   " + energyWord("other") + "  " + energyAmount(d.Untracked)
+	if b.Dx() < 335 {
+		text = energyAmount(d.Tracked) + "   ·   " + energyWord("other") + " " + energyAmount(d.Untracked)
+	}
+	c.tessLine(heading, text, min(36, heading.Dy()*3/4), true, p.text)
+	b.Min.Y = heading.Max.Y
+	if d.Pages > 1 {
+		bar := b
+		bar.Min.Y = bar.Max.Y - min(max(24, b.Dy()/7), 56)
+		if d.Page > 0 {
+			c.button(energyPart(bar, 0, 3, c.gap), infoKey{id: a.Key("prev"), icon: "chevron-left"})
+		}
+		if d.Page+1 < d.Pages {
+			c.button(energyPart(bar, 2, 3, c.gap), infoKey{id: a.Key("next"), icon: "chevron-right"})
+		}
+		c.tessLine(energyPart(bar, 1, 3, c.gap), fmt.Sprintf("%d / %d", d.Page+1, d.Pages), min(26, bar.Dy()*2/3), false, p.sub)
+		b.Max.Y = bar.Min.Y - c.gap
+	}
+	n := len(d.Rows)
+	if n == 0 {
+		c.tessLine(b, "—", min(52, b.Dy()/3), false, p.sub)
+		return
+	}
+	step := min(156, (b.Dy()+c.gap)/n)
+	gap := min(c.gap, max(1, step/10))
+	top := b.Min.Y + (b.Dy()-n*step+gap)/2
+	for j, item := range d.Rows {
+		box := image.Rect(b.Min.X, top+j*step, b.Max.X, top+(j+1)*step-gap)
+		c.hit(box, a.Key("row:"+strconv.Itoa(j)))
+		mark := energyInk(energyColor(item.Color), p, p.card)
+		card := c.pressTinted(c.press.on && c.press.at.In(box), p.card, p.text)
+		c.card(box, min(float64(box.Dy())/4, p.rad), card)
+		line := box.Inset(min(c.gap, box.Dy()/12))
+		if d.Max > 0 && box.Dy() >= 30 {
+			fill := line
+			fill.Max.X = fill.Min.X + max(2, int(float64(line.Dx())*clamp01(item.Value/d.Max)))
+			fill.Min.Y = fill.Max.Y - max(3, min(14, line.Dy()/9))
+			c.roundFill(fill, float64(fill.Dy())/2, mark, mark)
+			line.Max.Y = fill.Min.Y
+		}
+		icon := line
+		icon.Max.X = icon.Min.X + min(line.Dx()/9, line.Dy())
+		name := item.Icon
+		if name == "" {
+			name = "flash"
+		}
+		c.tessKeyIcon(name, icon, min(56, icon.Dy()*3/4), mark)
+		line.Min.X = icon.Max.X + gap
+		arrow := line
+		arrow.Min.X = arrow.Max.X - min(42, max(14, line.Dy()/2))
+		c.tessKeyIcon("chevron-right", arrow, arrow.Dx(), p.sub)
+		line.Max.X = arrow.Min.X
+		value := line
+		value.Min.X = value.Max.X - min(280, max(70, line.Dx()/3))
+		c.tessLine(value, energyAmount(item.Value), min(44, line.Dy()*2/3), true, mark)
+		label := item.Name
+		if item.Inside > 0 {
+			label += fmt.Sprintf(" (%d)", item.Inside)
+		}
+		line.Max.X = value.Min.X - gap
+		c.tessLabel(line, label, min(40, line.Dy()*2/3), true, p.text, false)
+	}
+}
+
+func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick int) {
+	d, p := a.Report, c.pal
+	storage := a.What == "storage"
+	gap := c.gap
+	area := b
+	if storage && b.Dx() >= 760 && b.Dy() >= 280 {
+		area.Max.X = b.Min.X + b.Dx()*2/3
+		c.energyBattery(image.Rect(area.Max.X+gap, b.Min.Y, b.Max.X, b.Max.Y), d)
+	}
+	c.card(area, min(p.rad, float64(area.Dy()/10)), p.card)
+	area = area.Inset(min(gap, area.Dy()/18))
+	head := tessBand(area, 0, 23)
+	label := tr("tessera_unavailable")
+	for i := range d.Count {
+		if _, _, known := energyBucket(&d.EnergyDay, i, storage); known {
+			label = energyAmount(*d.Total)
+			break
+		}
+	}
+	if storage && a.Span == "day" && a.Back == 0 && d.Percent != nil {
+		label = energyPercent(*d.Percent)
+		if d.Power != nil {
+			label += "  ·  " + tessWatts(*d.Power)
+		}
+	}
+	if pick >= 0 {
+		out, in, known := energyBucket(&d.EnergyDay, pick, storage)
+		label = "—"
+		if known {
+			label = energyAmount(out)
+		}
+		if storage && known {
+			label += "  /  " + energyAmount(in)
+		}
+		if !known && pick < len(d.Forecast) && d.Forecast[pick] > 0 {
+			label = energyWord("forecast") + " " + energyAmount(d.Forecast[pick])
+		}
+		if storage && pick < len(d.Charge) && d.Charge[pick] != nil {
+			label += " · " + energyPercent(*d.Charge[pick])
+		}
+		label = energyDate(a, pick, c.p.Tile.Clock24h) + "   " + label
+	}
+	foot := tessBand(area, 79, 100)
+	times := tessBand(area, 67, 79)
+	plot := tessBand(area, 26, 66)
+	if area.Dy() < 180 {
+		head = tessBand(area, 0, 20)
+		plot = tessBand(area, 21, 50)
+		times = tessBand(area, 50, 66)
+		foot = tessBand(area, 66, 100)
+	}
+	c.energyLegend(foot, a)
+	peak := c.energyBars(plot, &d.EnergyDay, p, p.card, storage, pick, d.Charge)
+	c.hit(plot, historyCursor)
+	if peak > 0 && area.Dx() > 540 && plot.Dy() >= 105 && pick < 0 && a.What != "device" && len(d.Forecast) == 0 {
+		left := head
+		inset := head.Dx() / 5
+		left.Max.X = left.Min.X + inset
+		head.Min.X += inset
+		head.Max.X -= inset
+		c.tessLine(left, energyWord("peak")+" "+energyAmount(peak), min(24, head.Dy()/3), false, p.sub)
+	}
+	c.tessLine(head, label, min(72, head.Dy()*4/5), true, p.text)
+	// Centre each tick on its own bar. Leave enough space on both
+	// sides for the first and last labels on narrow displays.
+	labels := min(d.Count, max(2, min(7, times.Dx()/90)))
+	if d.Count == 24 && labels >= 4 {
+		labels -= labels % 2
+	}
+	for j := range labels {
+		i := int(float64(d.Count) * (float64(j) + .5) / float64(labels))
+		box := energyPart(times, j, labels, 0)
+		mid := times.Min.X + times.Dx()*(i*2+1)/(d.Count*2)
+		half := min(mid-box.Min.X, box.Max.X-mid)
+		box.Min.X, box.Max.X = mid-half, mid+half
+		c.tessLine(box, energyDate(a, i, c.p.Tile.Clock24h), min(22, times.Dy()*3/4), false, p.sub)
+	}
+}
+
+func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView) {
+	d, p := a.Report, c.pal
+	type entry struct {
+		name  string
+		value float64
+		ink   color.RGBA
+	}
+	var entries []entry
+	for k, key := range d.Sources {
+		label := key
+		if a.What == "storage" && key == "battery" {
+			label = "out"
+		}
+		if a.What == "solar" && key == "solar" {
+			label = "home"
+		}
+		ink := energyInk(key, p, p.card)
+		if a.What == "device" {
+			best, sum, n := 0., 0., 0
+			for _, v := range d.Series[k] {
+				if v != nil {
+					best = max(best, *v)
+					sum += *v
+					n++
+				}
+			}
+			if n > 0 {
+				entries = []entry{{"average", sum / float64(n), ink}, {"peak", best, p.text}}
+			}
+			break
+		}
+		entries = append(entries, entry{label, d.Totals[k], ink})
+	}
+	if len(d.Forecast) > 0 {
+		sum := 0.
+		for _, v := range d.Forecast {
+			sum += v
+		}
+		entries = append(entries, entry{"forecast", sum, p.sub})
+	}
+	for i, e := range entries {
+		cell := energyPart(b, i, len(entries), 2)
+		text := energyAmount(e.value)
+		if cell.Dy() < 32 {
+			if cell.Dx() >= 122 {
+				text = energyWord(e.name) + " " + text
+			}
+			c.tessLine(cell, text, min(22, cell.Dy()*4/5), true, e.ink)
+		} else {
+			c.tessLine(tessBand(cell, 0, 50), energyWord(e.name), min(24, cell.Dy()/3), true, e.ink)
+			c.tessLine(tessBand(cell, 50, 100), text, min(32, cell.Dy()*2/5), true, p.text)
+		}
+	}
+}
+
+func (c *tessInfo) energyBattery(b image.Rectangle, d *tessera.EnergyReport) {
+	p := c.pal
+	c.card(b, p.rad, p.card)
+	b = b.Inset(c.gap)
+	var lines []string
+	if d.Capacity != nil {
+		s := energyAmount(*d.Capacity)
+		if d.Percent != nil {
+			s = energyAmount(*d.Capacity**d.Percent/100) + " / " + s
+		}
+		lines = append(lines, s)
+	}
+	if d.Full > 0 || d.Empty > 0 {
+		when, to := d.Full, "100%"
+		if when == 0 {
+			when, to = d.Empty, "0%"
+		}
+		lines = append(lines, to+" · "+tessTime(time.Unix(when+d.Offset, 0).UTC(), c.p.Tile.Clock24h))
+	}
+	if len(d.Flow) == 4 {
+		for i, key := range []string{"solar", "grid", "home", "grid"} {
+			prefix := energyWord("charge")
+			if i >= 2 {
+				prefix = energyWord("out")
+			}
+			lines = append(lines, prefix+" · "+energyWord(key)+"  "+energyAmount(d.Flow[i]))
+		}
+	}
+	if d.Coverage != nil {
+		lines = append(lines, energyWord("home")+"  "+energyPercent(*d.Coverage))
+	}
+	if d.Cycles != nil {
+		lines = append(lines, energyWord("cycles")+fmt.Sprintf("  %.2f", *d.Cycles))
+	}
+	if d.Efficiency != nil {
+		lines = append(lines, energyWord("out")+" / "+energyWord("charge")+"  "+energyPercent(*d.Efficiency))
+	}
+	for _, cell := range d.Batteries {
+		word := cell.Name
+		if cell.Percent != nil {
+			word += "  " + energyPercent(*cell.Percent)
+		}
+		if cell.Capacity != nil {
+			word += " · " + energyAmount(*cell.Capacity)
+		}
+		lines = append(lines, word)
+	}
+	rows := min(len(lines), max(1, b.Dy()/22))
+	for i := range rows {
+		at := tessBand(b, 100*i/rows, 100*(i+1)/rows)
+		ink := p.text
+		if i%2 == 1 {
+			ink = p.sub
+		}
+		c.tessLine(at, lines[i], min(27, at.Dy()*2/3), false, ink)
+	}
+}

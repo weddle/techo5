@@ -77,15 +77,18 @@ type Meter struct {
 }
 
 type Power struct {
-	Sources int       `json:"h"`
-	Watts   []float64 `json:"p"` // solar, grid in/out, battery out/in, household
-	Charge  *float64  `json:"c"`
+	Equipment []PowerLoad `json:"d"`
+	Sources   int         `json:"h"`
+	Watts     []float64   `json:"p"` // solar, grid in/out, battery out/in, household
+	Charge    *float64    `json:"c"`
 }
 
 type EnergyDay struct {
-	Total   *float64     `json:"u"`
-	Sources []string     `json:"k"`
-	Series  [][]*float64 `json:"s"`
+	Total    *float64     `json:"u"`
+	Sources  []string     `json:"k"`
+	Series   [][]*float64 `json:"s"`
+	Forecast []float64    `json:"f"`
+	Current  int          `json:"now"`
 }
 
 func meterOf(t Tile) *Meter {

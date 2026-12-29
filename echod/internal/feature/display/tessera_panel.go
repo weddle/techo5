@@ -65,6 +65,10 @@ func tessChoiceStep(t tessera.Placed) (prev, next, label string) {
 // frame. Only an explicit back key dismisses it.
 func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal) {
 	t := p.Tile
+	if p.Energy != nil {
+		r.tessEnergyCard(p, rev, adj, pal)
+		return
+	}
 	if t.Comfort != nil {
 		r.tessComfortCard(p, rev, adj, pal)
 		return

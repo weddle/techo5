@@ -112,6 +112,7 @@ func newScreen(recv *Receiver, g grid) *Screen {
 	recv.mu.Lock()
 	recv.history = s.receiveHistory
 	recv.calendar = s.receiveEvent
+	recv.energy = s.receiveEnergy
 	recv.mu.Unlock()
 	return s
 }

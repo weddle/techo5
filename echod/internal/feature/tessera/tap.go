@@ -43,6 +43,8 @@ func plan(t Tile, o options) tapPlan {
 	case d == "media_player" && o.Display == "favorite" && o.Tap != "action":
 		// The manager owns the playlist and speaker. Never toggle the current player.
 		return tapPlan{local: t.grant != 0 && (o.Tap == "" || o.Tap == "auto")}
+	case t.liveEnergy(o) != "":
+		return tapPlan{detail: true}
 	case o.Tap == "action":
 		return tapPlan{call: tileAction(t, o)}
 	case o.Tap == "run":

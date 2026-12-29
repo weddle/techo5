@@ -161,9 +161,10 @@ type Tile struct {
 	// grant is copied onto a tile only for a live draw or gesture. Never received or saved.
 	grant uint64
 	// linked is state supplied by this manager session, never a restored list of devices.
-	linked bool
-	lamps  *lampGroup // current session only, never cloned or serialized
-	covers *coverGroup
+	linked     bool
+	lamps      *lampGroup // current session only, never cloned or serialized
+	covers     *coverGroup
+	energyPeer uint64 // same live keyed connection as the Energy marker
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -275,6 +276,8 @@ type Receiver struct {
 	history     func([]byte, uint64) bool
 	calendar    func([]byte, uint64, uint64) bool
 	historyView uint32
+	energy      func([]byte, uint64) bool
+	energyView  uint32
 	browse      *Browser
 	browseView  uint32
 
@@ -570,7 +573,7 @@ func (r *Receiver) hello(env envelope) Answer {
 				t.lamps, t.covers = nil, nil
 				r.active.relink = true
 			}
-			if r.peerEpoch != 0 && domain(t.Entity) == "media_player" {
+			if r.peerEpoch != 0 && (domain(t.Entity) == "media_player" || t.energyRoot() != "") {
 				r.active.relink = true
 			}
 			// After an answer timeout the sender keeps its acknowledged
@@ -644,6 +647,11 @@ func (r *Receiver) readPage(raw []byte, l *Layout, bar bool) (Page, string) {
 // apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
 func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	switch env.Op {
+	case "energy":
+		if r.energy != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil && r.managerLink() != 0 {
+			r.shown = r.energy(raw, r.managerGrant(time.Now()))
+		}
+		return r.status, false
 	case "browse":
 		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
 			r.shown = r.browseReply(raw)
@@ -687,6 +695,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t := msg.Tile
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
+		t.markEnergy(r)
 		t.protect()
 		t.takeMembers(r.groupLink(domain(t.Entity)))
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
@@ -821,6 +830,12 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	}
 	if t.History != nil {
 		old.History = t.History
+	}
+	if !short {
+		old.energyPeer = 0
+		if t.Entity != "" && t.A != nil {
+			old.markEnergy(r)
+		}
 	}
 	old.protect()
 	link := uint64(0)
