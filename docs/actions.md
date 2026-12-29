@@ -2925,6 +2925,79 @@ tap_action:
     mode: streamed
 ```
 
+## Show a page for an activity
+
+These ESPHome actions are for rectangular screens. Replace `office` with the device's node
+name. Check the action list in Home Assistant for the exact name. The screen registers the
+display actions at startup when it has a dashboard enabled or **Tessera screen** is on.
+
+### Select a Tessera page
+
+Turn on **Tessera screen**, save a layout and wait for **Synced**. Use `show_page` for ordinary
+navigation. For example, a button or script can go to the Weather page.
+
+```yaml
+- action: esphome.office_show_page
+  data:
+    page: "title:Weather"
+```
+
+Use `id:` followed by the page ID to keep the same target through renames and reordering.
+`index:2` selects the second page. `title:` requires a unique, case-insensitive title.
+The receiver also accepts bare 16-digit hexadecimal IDs, one-based page numbers, ordinary
+titles, `@home`, `@next`, `@previous` and `@back`. Prefix a numeric title with `title:`.
+`display_pages` returns the committed page IDs, titles, positions, home and exclusion flags.
+It omits the tiles and any layout still in transit. Page names can identify rooms, so avoid
+posting the response unredacted.
+
+### Show a temporary page
+
+For a temporary view, call `display_context` with all eight arguments. This example uses the
+same page for 45 seconds once it appears. While a voice turn is active the request waits.
+Home Assistant chooses the target and the trigger. The display does not read the conversation
+to pick a page.
+
+```yaml
+- action: esphome.office_display_context
+  data:
+    mode: tessera
+    page: "title:Weather"
+    context_id: "weather"
+    duration: 45
+    priority: 30
+    restore: previous
+    wake: false
+    voice_behavior: deferred
+  response_variable: display_result
+```
+
+| Field | Behavior |
+| --- | --- |
+| `mode` | `tessera`, `drawn`, `streamed` or `current`. The chosen renderer must be available. |
+| `page` | A Tessera reference or a Home Assistant view path for the chosen renderer. Use `""` for the current or default view. |
+| `context_id` | Up to 64 ASCII letters, digits, dots, underscores or hyphens. Reusing an ID replaces its entry. |
+| `duration` | 1–86400 seconds from first presentation. Zero has no automatic deadline after presentation. |
+| `priority` | 0–100. The highest priority wins, with the newest entry winning ties among accepted requests. |
+| `restore` | `previous`, `home`, `clock`, `default` or `stay`. Use `previous` to uncover what was there. |
+| `wake` | When true, allow the view to wake a screen darkened by night mode. A manually switched-off screen stays off. |
+| `voice_behavior` | `deferred` waits for voice to finish. `companion` permits the dashboard behind a voice cue where the screen can present both. |
+
+A queued or deferred response means the request was accepted. Use `display_state` to see the
+current renderer, visibility, page, context, remaining time, pending count and last result.
+An obscured frame cannot start a new timer. An already started timer continues under a higher
+priority view. At most eight requests fit. An unshown request expires after three minutes.
+An edit that removes the chosen page invalidates the request.
+
+- `display_dismiss` removes one `context_id`. `display_clear` removes all temporary entries.
+- `display_home` returns to the Tessera home page in Tessera mode or opens the default dashboard.
+- `display_manual_hold` takes `seconds` from 0 to 3600. It sets how long manual navigation
+  suppresses priorities below 80. The default is 30 seconds. Zero clears the hold.
+
+If a page does not appear, check for `layout_not_ready`, `page_not_found`, `ambiguous_page`,
+`renderer_unavailable`, `screen_off`, `suppressed_by_user` or `suppressed_by_priority`.
+An explicit change of view can supersede a queued request. Recheck the page list before
+retrying.
+
 ## Press a deck button
 
 In YAML, refer to this action as `esphome.<node>_deck_press`.
