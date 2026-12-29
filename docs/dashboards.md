@@ -1,8 +1,9 @@
 # Home Assistant dashboards on the screen
 
-The Echo Show, the Echo Spot, the Skylight and the TECHO5 Panel app can show a Home Assistant dashboard, as a page you open or in place
-of the clock. There are two ways to do it, and they are for different things. Pick the one that
-matches what you want before you set anything up.
+On the Echo Show, Echo Spot, Skylight and TECHO5 Panel app, you can open a dashboard
+as a page or have it take the place of the clock. For a dashboard you made in Home
+Assistant, choose **Drawn** or **Streamed**. To lay out a separate grid of tiles for a
+rectangular screen, see [Tessera](#tessera-screens-preview).
 
 | | **Drawn on the device** | **Streamed** |
 |---|---|---|
@@ -20,9 +21,8 @@ Streamed.
 
 ## Quick start
 
-Three ways, each a few steps. If you're not sure, start with the first: it needs nothing installed.
-Every setting named here is on the device's page in Home Assistant (**Settings → Devices &
-services → Devices →** your device, **Configuration** card).
+If you're not sure, start with Drawn. The dashboard settings are on the device's page in
+Home Assistant (**Settings → Devices & services → Devices →** your device, **Configuration**).
 
 **Drawn on the device** (Show and Spot)
 
@@ -40,17 +40,16 @@ services → Devices →** your device, **Configuration** card).
    and save. It says whether it connected.
 3. Set **Dashboard** to *Streamed* and **Dashboard to show** to any dashboard.
 
-**Tessera**, pages of tiles you lay out in an editor (preview for Show, Skylight and Panel)
+**Tessera**, a separate tile editor for [rectangular screens](#tessera-screens-preview) (preview)
 
-1. Install the [Tessera](https://github.com/MaxGramser/homeassistant_espscreen) add-on in Home
-   Assistant.
-2. [Back up an existing layout](#tessera-screens-preview) before opening it in Tessera.
-3. Turn on **Tessera screen**. The TECHO5 service restarts and a second device, "*name* tessera",
-   appears in Home Assistant.
-4. Try a sensor and a clock first. You can leave both **Allow the device to perform Home Assistant
-   actions** and **Tessera manager actions** off. Save the layout in Tessera and wait for
-   **Tile settings** on the tessera device to say *Synced*.
-5. Set **Dashboard** to *Tessera*.
+1. Install [Tessera Screen Manager](https://github.com/MaxGramser/homeassistant_espscreen)
+   in Home Assistant. [Back up an existing layout](#tessera-screens-preview) before opening it.
+2. Turn on **Tessera screen**. The TECHO5 service restarts. Look for a second device,
+   "*name* tessera", when Home Assistant reconnects.
+3. In Screen Manager, use the screen it discovers. Try a sensor and a clock first. You can
+   leave both [action permissions](#tessera-action-permissions) off for this.
+4. Save the layout and wait for **Tile settings** on the second device to say *Synced*.
+   Set **Dashboard** on the main device to *Tessera*.
 
 **Then open it:** on a Show, swipe in from the left edge of the clock; on a Spot, hold a finger on the
 screen and pick **Dashboard** from the ring menu. To make it the main screen, turn on **Dashboard when
@@ -106,8 +105,8 @@ Everything is on the device's page in Home Assistant: **Settings → Devices & s
 your device. In the **Configuration** card (expand it if it ends in "+ N entities not shown"). The
 setup page's **Screen** tab has the same settings, except which dashboard to show and **Dashboard without its header**:
 
-- **Dashboard**: *Off*, *Drawn on the device* or *Streamed*, and on the Show, the Skylight and the Panel app *Tessera*
-  ([Tessera screens](#tessera-screens-preview)).
+- **Dashboard** offers *Off*, *Drawn on the device* and *Streamed*. Rectangular screens
+  also offer [*Tessera*](#tessera-screens-preview).
 - **Dashboard to show**: which dashboard, from a list of yours and their views. The list updates by
   itself within about five minutes of a dashboard being added, renamed or removed, when the device
   reconnects to Home Assistant for a moment to show it. Each view is a choice of its own, and the list
@@ -267,19 +266,21 @@ Home Assistant itself has no view of these names, so the same card does nothing 
 
 ## Music library
 
-On the Echo Show (and the Skylight and Panel builds), a drawn dashboard can open Music Assistant's
-whole library over the page, to browse it and play from it. The Echo Dot and the Echo Spot don't
-have it.
+On rectangular screens, a Drawn or Tessera dashboard can open Music Assistant's library.
+The Echo Dot and the Echo Spot don't have it.
 
 **Opening it**
 
-- Long press a media player for its sheet, and tap **Library**. The button is there when Music
-  Assistant plays to that player, and the library plays on it.
-- Or give any card a tap action that navigates to `#techo5-library`. With an `entity` (a media
-  player), the library plays on Music Assistant's player for it, found the way the media sheet finds
-  it. Without one, it plays on this device.
-- Or from Home Assistant, with the [`library_show` action](actions.md#show-the-music-library), on a
-  tab of your choosing: an automation, or a spoken "show my playlists" with a sentence trigger.
+- On a Drawn dashboard, hold a player for its sheet and tap **Library**. On a
+  [Tessera player](#music-on-a-tessera-page), open the card and look for the playlist
+  icon. The button appears when Music Assistant can play to that player.
+- On a Drawn dashboard, you can also give a card a tap action that navigates to
+  `#techo5-library`. With a media player as its `entity`, the library plays on the
+  matching Music Assistant player. Without one, it plays on this device.
+- From Home Assistant, use the [`library_show` action](actions.md#show-the-music-library)
+  to open a category. An automation or sentence trigger can do this.
+
+Here's an example button for a Drawn dashboard.
 
 ```yaml
 type: button
@@ -296,6 +297,9 @@ Music Assistant player can be found, the library still opens for browsing, Play 
 grayed out, and a line at the top says so.
 
 **What it shows**
+
+Tessera uses a category page. Follow the back arrow to return to the categories and
+again to close the library. The description below uses the Drawn dashboard's tabs.
 
 - Tabs along the top for **Artists**, **Albums**, **Playlists**, **Tracks**, **Radio** and search
   (the magnifier). Each tab is a grid of large covers with names under them; artists are round.
@@ -550,66 +554,87 @@ sign-in in it, and keeps it on its own site. A web page can't be drawn on the de
 
 ## Tessera screens (preview)
 
-**Preview.** Tried with the Tessera add-on on a Show 5: the layout arrives, the page draws it and taps
-work. Not every kind of tile is drawn yet (see the end of this section).
+[Tessera Screen Manager](https://github.com/MaxGramser/homeassistant_espscreen) sends
+pages of tiles through Home Assistant. TECHO5 draws them on the device. An earlier preview
+received a layout, drew a page and handled taps on a Show 5. The checks for this revision
+used simulated data and Screen Manager 0.4.135 offline. It still needs testing on hardware.
 
-[Tessera](https://github.com/MaxGramser/homeassistant_espscreen) is a Home Assistant add-on that lays
-out pages of tiles in an editor and sends them to the screens it knows. The Echo Show can be one of
-those screens, and so can the Skylight and a tablet with the Panel app. Not the Spot: Tessera has no
-layout for its round screen.
-
-You need the Tessera add-on installed in Home Assistant. **Back up an existing layout before
-opening it.** On a screen without a recognized board, including a normally discovered TECHO5
-screen, Screen Manager 0.4.135 can hide sections in the editor and remove them on save.
-The tiles can remain after their group, sidebar or console has gone. Keep the device's own
-identity and firmware.
-
-1. On the device's page in Home Assistant, turn on **Tessera screen** in the **Configuration** card.
-   The TECHO5 service restarts. When Home Assistant reconnects, a second device, "*name* tessera",
-   appears with **Tile settings**, **Screen firmware**, **Device name**, **Screen layout** and
-   **Screen features**. Check **Tessera manager actions** on the main device if you've used
-   Tessera before. It keeps its setting when you turn **Tessera screen** off and on again.
-2. Open Tessera. The device is listed as a screen. Its grid is 4 by 2 on the Show 5 and Smart Clock,
-   4 by 3 on the Show 8 and ThinkSmart, and 5 by 3 on the Skylight and Smart Display.
-   On a tablet it follows the screen. There are 3 cells on the short side
-   (2 below 600 pixels) and as many on the long side as fit, so 4 by 3 on a 2560x1600 tablet. A
-   tablet's first start with Tessera on tells the add-on a Show 8's grid until the screen opens.
-   For more or bigger tiles, pick another grid in **Tessera grid** (the device's **Configuration**
-   card): it offers the grids whose cells stay at least 120 pixels each way, such as 6 by 3 or 8 by 4
-   on the Show 5. *Automatic* goes back to the screen's own. Re-arrange the tiles in Tessera after a
-   change.
-3. Add tiles to its pages and save. **Tile settings** on the tessera device says *Synced* once the
-   layout has arrived.
-4. Set **Dashboard** to *Tessera*. The layout is now the dashboard page: swipe in from the left edge
-   to open it, or turn on **Dashboard when idle** to have it in place of the clock.
+**Back up your layout before opening it.** Screen Manager 0.4.135 normally lists TECHO5
+as an unknown board. It can hide sections in the editor and remove them on save, leaving
+the tiles behind without their group, sidebar or console. Try changes on a copy. Keep
+the device's own identity and firmware. Skip the steps for flashing an ESP32.
 
 ### Start with a layout the manager can save
 
-For a read-only test, leave both direct actions and **Tessera manager actions** off. Keep
-the automatic grid. Try a sensor and a clock on one page and a full-page **Name and status**
-music player on another. Set the player's tap to **View only**. Save, wait for *Synced*
-and try the arrows and dots.
+1. Turn on **Tessera screen** in **Configuration** on the main device in Home Assistant.
+   It starts off. The TECHO5 service restarts. Look for "*name* tessera" and check its
+   **Screen layout**. **Device name**, **Screen features** and **Screen firmware** help
+   Screen Manager identify the screen and choose a layout format. **Screen firmware**
+   gives a compatibility version. Check the TECHO5 release separately.
+2. Start with the automatic grid. Try a sensor and a clock on one page and a full-page
+   **Name and status** player on another. Set the player's **On tap** to **View only**.
+3. Save in Screen Manager. When **Tile settings** says *Synced*, the layout has arrived.
+   Check the result on the screen. An import can keep an option the editor hides for a
+   new tile. Saving can also change a control or reject a size.
+4. Set **Dashboard** to *Tessera*. Swipe in from the clock's left edge or turn on
+   **Dashboard when idle**. Try the arrows and dots to move between pages.
 
-For direct controls, enable **Allow the device to perform Home Assistant actions** in the ESPHome
-integration options. Test with a disposable helper first. The screen saves layout data and
-Home Assistant can log the arguments of a blocked action. Keep sensitive text, codes and
-credentials out of the dashboard, including custom action arguments. For a fixed operation
-that needs private settings, configure those in a Home Assistant script and review what
-calling the script allows.
-The [optional manager actions](#optional-manager-actions) use a separate event path.
+Options the editor may hide include the Dock, clock faces and seconds, light presets,
+**Filled with light** (Glow), Sky, the window style for covers, large vacuum controls,
+template and to-do tiles, daily energy tiles and Album cover. It can describe a text
+helper as read-only even when the screen can edit it.
 
-The editor can hide options the device can display. These include Dock settings, preset
-rows, Glow, Sky, clock seconds, the window treatment for covers, large vacuum controls,
-template and task tiles, daily energy tiles and the Album cover choice. A text tile can
-also be described as read-only even when it has an eligible plain-text field. Check the
-options offered for the actual screen and the result after Save. A firmware version alone
-does not tell you which choices the editor offers.
+### Tessera action permissions
+
+Both permissions can stay off for viewing. Check them separately before using an existing
+layout. Changing one leaves the other in effect.
+
+| Setting | Where to find it | What it allows |
+| --- | --- | --- |
+| **Allow the device to perform Home Assistant actions** | The device's ESPHome integration options in Home Assistant | Direct actions such as dimming a light or changing a helper. This setting applies to the device as a whole. |
+| **Tessera manager actions** | **Configuration** on the main device while **Tessera screen** is on | [Requests to Screen Manager](#optional-manager-actions), including buttons, task changes and speaker choices. Some controls also need direct actions. |
+
+**Tessera manager actions** starts off and keeps its setting when you switch **Tessera
+screen** off and on again. Enable it only for a manager and layout you trust. Review tap
+and hold actions first. A button can run a script even with direct actions disabled.
+Use a disposable helper to try direct actions.
+
+TECHO5 saves the layout locally. Keep private information out of page names, tile labels,
+top bar readings and action arguments. A header can arrive as plain text without any
+privacy information. Home Assistant can log the arguments of a blocked action. Put private
+settings in a Home Assistant script and check what running it allows.
+
+### Tessera grids and tile sizes
+
+**Screen layout** gives the drawing size in pixels, then the grid in columns by rows.
+
+| Screen | Pixels | Automatic grid |
+| --- | --- | --- |
+| Lenovo Smart Clock | 800×480 | 4×2 |
+| Echo Show 5 | 960×480 | 4×2 |
+| Lenovo Smart Display 7 | 1024×600 | 5×3 |
+| Echo Show 8 and Lenovo ThinkSmart View | 1280×800 | 4×3 |
+| Skylight | 1920×1080 | 5×3 |
+
+The Panel app uses its whole drawing area, including in [portrait](panel.md#portrait).
+Each side can be 240 to 1920 pixels. The short side gets two cells below 600 pixels and
+three otherwise. The long side gets as many as fit, up to eight. An 800×480 Panel gets
+3×2 and a 480×800 Panel gets 2×3. Until the app opens, TECHO5 uses the last size or, on
+first start, the Show 8's grid. Tessera is unavailable on the Echo Spot and Dot.
+
+To change the grid, use **Tessera grid** on the main device. The choices allow at least
+120 pixels per cell each way, before the header, footer and gaps. A cell can be up to
+twice as long one way as the other. The largest choices are 8×5 in landscape and 5×8
+in portrait, where they fit. Choose *Automatic* to go back. Check the tile positions in
+Screen Manager after changing the grid.
+
+A tile can use one cell, two side by side, two stacked, a 2×2 square, another rectangle
+such as 3×2 or the whole page. The screen accepts up to eight pages and 64 tiles in all.
+The manager checks each choice. A bedside clock needs the whole page. A page shortcut
+needs a smaller tile. Give a forecast or Sun path at least two columns. On a single row,
+a light with brightness and presets can lose the dimmer. Try a taller tile for both rows.
 
 ### Pages, tiles and details
-
-The page keeps the grid you chose in Tessera. A tile may occupy one cell, a wide, tall or square
-block, a custom span such as 3×2 or a whole page. The receiver accepts up to eight pages and
-64 tiles. The manager still checks which layouts and controls it can deliver to this screen.
 
 - The top bar follows the layout, including an explicitly empty list of items. A section can
   group tiles under an icon, title and live reading. Its contrast can apply to the background
@@ -618,10 +643,15 @@ block, a custom span such as 3×2 or a whole page. The receiver accepts up to ei
 - Swipe sideways inside the dashboard or use the arrows at the bottom. Tap the dots or swipe
   up from the footer to open the page chooser. Pause briefly after an arrow. A tap on
   the dots within 700 milliseconds can keep turning pages. Swipe down to close the chooser.
-  A supplied **Show in Dock** setting controls whether the page appears there. A page can
-  stay in the swipe order when hidden from the Dock. If there are no choices, the dots can
-  select pages directly. A detail page has a Back control. In the open Dock, swipe sideways
-  for more pages or swipe up again from the footer to go Home.
+  The **In the Dock** setting, when supplied, can hide a page from the chooser while
+  keeping it in the swipe order. With no choices the dots can select pages directly.
+  Swipe sideways in the Dock for more pages or swipe up again from the footer to go Home.
+- A page shortcut uses the page's number in the layout, counting from one. A detail page
+  can have a shortcut even if swipes skip it. Use **Back** to return to the previous page,
+  or Home if there's no previous page. Look in the header for Back if the footer is hidden.
+- The ordinary **Settings** shortcut opens TECHO5's own settings, with the usual PIN
+  protection. Use those settings for display preferences such as brightness and night
+  mode. On very small Panels the settings can be hard to read.
 - Start navigation inside the page, away from a control or a side edge. Swipe over the name
   beside a slider or stepper to turn the page. On a plain dimmer the entire face can adjust
   brightness. Sliders, lists and open sheets have their own gestures. The clock's upward
@@ -635,38 +665,55 @@ The *tessera* device's configuration entities control **Page buttons**, **Show h
 **Swipe between pages**. These start on. The Home button also needs a layout that includes it.
 Keep a way to move between pages if you hide the footer. **Loop pages**, **Back to page 1**
 and **Back to page 1 on standby** start off. Both return settings use your layout's Home page.
-Set **Back to page 1 after** between 30 and 3600 seconds (default 120). The dashboard's
-**Return after** setting still controls when the entire dashboard closes.
+Set **Back to page 1 after** between 30 and 3600 seconds (default 120). The separate
+**Dashboard returns to the clock after** setting controls how long a dashboard you opened
+by hand stays up.
 
-**Watch** hides the inline controls. A tap on the tile or a hold can still run an action.
-For an ordinary read-only tile, choose **View only** for the tap and clear any custom tap
-and hold actions. Check the choices again after saving. Setting a custom tap can replace
-**View only**. A Watch player shows its playback state unless you chose a second line.
+For a tile icon, use **Automatic** or choose a symbol from the manager's list. A missing
+Home Assistant icon can get a default symbol. Screen Manager can reject an unlisted name
+or `none`. Where a layout explicitly hides the tile icon, controls can still have their
+own symbols. Emoji inside a label can disappear before the text reaches the screen.
 
-A tile's tap setting matters. With the automatic action, a light or switch toggles and a scene
-runs. A cover, media player or remote opens its controls. An explicit *Details* action opens the
-available card. A disabled control stays inert. A key drawn on a tile has its own action.
-Small spans may put controls in the detail view. The manager may also change which rows it
-sends. For example, a single-row light tile with brightness and presets may receive only
-presets. Use a taller tile for both rows. Custom actions work only for recognized operations
-and fields. Number increments and selector steps use the tile's entity without extra fields.
+**Roll a long name** and **Roll a long second line** work independently. On eligible tiles
+long lines advance a section at a time. A short line stays still.
+
+### What a tap does
+
+For an ordinary read-only tile, set **On tap** to **View only** and clear custom tap and
+hold actions. Check both again after saving. A custom tap can replace **View only**.
+**Large value** (Watch) hides controls on the tile. You can still open a card or run an
+action by tapping or holding it. A clock can still show local information on a hold.
+
+With **Automatic**, tap the body of a light or switch to toggle it, a scene to run it,
+or a cover, player or remote to open its controls. **Open control** opens the available
+card. A custom action can change what tapping the body does, even on a shortcut.
+Check any keys and sliders still shown. They have their own actions. Use the card if
+a small tile has no room for all its controls.
+
+For a direct **Perform action**, the screen accepts supported operations and fields for
+the tile's own entity. It rejects a different target or a template to run in Home Assistant.
+Number increments and selector steps take no extra fields.
 
 While Home Assistant reports an empty or unknown state for a light, switch, input boolean,
 fan, automation, humidifier or siren, the tile waits for a new reading. This also pauses
 fixed actions and manager buttons on that tile. No press is queued. Use a separate button
 for an independent action. You can still run a scene or press a button for the first time.
 
-- **Lights.** The automatic tap calls `light.toggle`. If an automation changed the light
-  after the last reading, Home Assistant toggles the current state. To avoid switching a light on,
-  choose a fixed Turn off action. Hold a light to open its card.
-  A dimmable light has a brightness control. The color picker, white temperature range and
-  presets depend on the light. An on/off-only light has no color or brightness controls.
-  In Glow, the fill and the reading show the same level.
-- **Climate.** Choose a thermostat mode or adjust a supported target. On a range tile, tap the
-  center value to switch between the heating and cooling targets. Use minus or plus to
-  change just that target. Open the detail card if the row is too narrow for both keys.
-  Fans, humidifiers and water heaters get their own controls
-  when the integration reports them.
+### Lights, climate and appliances
+
+- **Lights.** The automatic tap calls `light.toggle`. If an automation just changed the
+  light, Home Assistant toggles its current state. Choose a fixed Turn off action to
+  avoid switching it on. Hold the tile for the card unless you set a custom hold.
+  Drag a slider and lift to send the change. Use the brightness slider to dim, the
+  Kelvin scale for white and the color strip for hue. Saturation needs a reported hue.
+  Changing color or white leaves brightness alone. An on/off-only light has no dimmer
+  or color controls. In Glow, the fill follows the reported brightness. A missing level
+  leaves it empty.
+- **Climate.** Choose a mode or adjust a supported target. On a range tile, tap the center
+  value to switch between heating and cooling. Use minus or plus to change the selected
+  target. Wait for a fresh reading before adjusting the other one. Humidifiers and water
+  heaters have their own controls. For fans, Screen Manager 0.4.135 can supply speed
+  without direction, oscillation, presets or a step size. The card uses what it receives.
 - **Covers and locks.** Position, slat tilt and motion are separate. The screen asks for
   confirmation on direct unlock and when opening an access cover identified by Home Assistant
   as `garage`, `garage_door`, `gate` or `door`. Verify the reported device class first. A title
@@ -686,111 +733,151 @@ for an independent action. You can still run a scene or press a button for the f
   automatic submission, choosing a mode can send a complete code already typed into the keypad.
   Changing the selected action or keypad settings clears unfinished input. A change in the
   keyed Home Assistant connection also clears the draft when the keypad next checks it.
-- **Music.** Choose **Name and status** for a full page. Cover art for the current
-  player comes through Home Assistant's proxy and requires the device's Home Assistant connection.
-  Until a picture arrives the player uses a music symbol. A full-page **Album cover**
-  layout supplied by a compatible sender uses the same player. With an ordinary tap and no
-  control choice from the manager, the player shows playback and volume controls where
-  supported. The device honors explicit choices, including `controls: none`. Screen Manager 0.4.135
-  omits that field for both the full-page default and the editor's **None** choice. For a
-  read-only tile, set the tap to **View only** (`tap: none`).
-  A separate mute key appears when the current player supports mute and
-  reports its state. Muting keeps the volume reading. An input list, shuffle and repeat appear
-  on supported players. Changing the source can move playback on some integrations. The
-  optional [Music Assistant](setup.md) library and speaker groups are separate from the
-  Home Assistant folders described below. The player labels these destinations when there is
-  room. In a library, check the source under the heading. On a small screen the range of
-  visible items takes priority. Use the arrows to page through speakers without adjusting
-  their volume.
 - **Remote.** The activity and keypad controls follow the commands supplied for this remote.
   Only supported direction and volume keys repeat when held. Release or leave the card to stop.
-- **Vacuum.** Tap the tile to see the available controls. Where cleaning by area is supported,
-  link the robot's segments to Home Assistant areas first. Select rooms in order and confirm the
-  selection. Available options depend on the robot and its current state. A map requires picture
-  data from a compatible manager.
-- **Readings and helpers.** Sensors can show values, meters and supplied graphs. Number helpers
-  use the reported range and step. Decimal and percent conventions affect numeric display only.
-  A select sends the chosen option's actual value. In a supported plain-text field, hold a letter
-  for accented characters, slide to one and lift. Moving away cancels the choice. Password
-  fields are unavailable for editing. Held Backspace repeats in the active editor.
-  The screen discards an unsaved draft if it detects that its source disconnected.
-- **Energy.** A large tile can show the routes reported by Home Assistant, with dots or
-  directional lines. The dots advance on normal dashboard refreshes. Smaller tiles and
-  readings without flow data use a summary. The diagram never guesses where power went.
-- **Timers.** The idle tile can show a preset. The paused tile shows the time left.
-  Large tiles keep the countdown above the controls. After a change, the screen waits
-  for the timer's new reading before showing its remaining time.
-- **Time and planning.** Weather, Sun and agenda cards use the values supplied by the manager.
-  A missing forecast or calendar range can limit the available choices. Calendar events are
-  read-only. Check the last update before relying on a room or availability display.
-  The clock's information page includes local calendar progress and the age of the last
+- **Vacuum.** Tap the tile for the controls available in the current state. **Rooms** and
+  **Options** open choices. For area cleaning, link the robot's segments to Home Assistant
+  areas first. Pick rooms in order, check the numbers and use the clean button for that
+  selection. Linked routines, cleaning mode and water settings need both permissions.
+  Mop-only and automatic modes hide suction. Vacuum-only and automatic modes hide water.
+
+A room list can work without a map. A still map needs a linked manager, an eligible Home
+Assistant image or camera and the device's [Home Assistant connection](#drawn-the-home-assistant-token).
+Screen Manager can deliver the map layout without a picture. The robot tile can't load
+an uploaded floor plan or track the robot's position.
+
+### Readings, time and planning
+
+- **Sensors and helpers.** Sensors can show values, meters and graphs. Number helpers use
+  their reported range and step. Decimal and percent conventions affect display only.
+  A selector opens on the current choice where known and sends the actual option value.
+- **Text.** On a supported plain-text helper, open the card and tap the pencil. Use **123**
+  and **#+=** for symbols. Hold a letter, slide to an accent and lift. Move away to cancel.
+  Held Backspace repeats. Losing the connection can discard an unsaved draft. Password
+  helpers and those with missing or unknown modes stay masked and can't be edited.
+  A template tile shows the result sent by Screen Manager. Long results can have more
+  pages in the card.
+- **Energy.** The diagram follows the reported routes. Dots advance on dashboard updates.
+  The tile can show a summary when space or data is limited. Screen Manager can report
+  zero for a missing power reading. Check the source sensor if a value looks wrong.
+- **Timers.** Open the card to start an idle timer, pause or cancel a running one, or
+  resume or cancel a paused one. The screen waits for a new reading after a change.
+- **Weather and Sun.** Open the weather card and use the calendar and clock buttons to
+  switch between daily and hourly forecasts when both are available. Screen Manager can
+  send up to seven days and 48 hours. Use the arrows for more. Check the first weekday
+  and the day shown after midnight. The forecast can start tomorrow. Rain amounts and
+  percentages are separate. The Sun path shows progress from sunrise to sunset.
+- **Calendar.** Use the view menu for upcoming events, Day, Week or Month. With several
+  calendars you can hide individual sources. A crowded day can switch to a list. Private
+  events show as busy without their title, place or notes. Check the last update before
+  relying on availability. The calendar is read-only, including room displays. You can't
+  book a room here.
+- **Clock.** The information page includes local calendar progress and the age of the last
   valid time sample from Home Assistant. The device can still use another time source.
+  Clock tile styles are independent of TECHO5's idle clock.
 
 ### Optional manager actions
 
-**Tessera manager actions** on the main device starts off. Enable it only if you trust the manager
-and the actions behind your tiles. It allows manager-defined behavior, including actions whose
-effects cannot be inferred from a button's label. Review the tile's tap and hold actions
-before enabling it. Home Assistant can forward ESPHome events to the manager even when
-direct service calls are disabled. To disable these callbacks, turn off **Tessera manager
-actions**. Disabling direct service calls alone is insufficient.
-
-The device needs a single keyed Home Assistant peer address and a fresh session. After a
-connection change or a change to this setting, wait for the manager to deliver a current
-layout. A previously saved layout alone does not authorize these requests.
-
-With a compatible manager and a current connection, the additional functions include the
-following.
+These features need [**Tessera manager actions**](#tessera-action-permissions) and a
+single Home Assistant address connected with an ESPHome encryption key. After a connection
+or permission change, wait for Screen Manager to send a fresh layout. A saved copy alone
+can't authorize these requests.
 
 - Linked buttons and favorites can invoke the action configured in the manager.
 - Tap a linked header reading to see its details without running the tile's normal tap action.
-- Supported light and blind groups can offer individual member controls. Direct member
-  actions also need Home Assistant's permission for device actions. A light's settings
-  can include effects, selectors and number controls reported for the parent tile. Select a
-  named choice and confirm it. Group members do not inherit the parent's extra controls.
-- A supported sensor detail can request recorder history. Energy tiles can request usage,
-  generation, storage or device reports for different periods. A device-specific energy sensor
-  stays scoped to that device.
+- A supported history card can request readings from Home Assistant's recorder. A switch
+  or input boolean can keep its existing power control beside the graph. Energy tiles
+  can request usage, generation, storage and device reports for different periods.
+  A device-specific energy sensor shows that device's report.
 - Selecting a compact calendar entry can request the full title, place and notes. No detail
   request is made for a private, hidden or ambiguous entry.
-- A to-do list can offer Add, check, uncheck and rename. A suggestion fills the draft. Press
-  Add to submit it and keep typing to add another item. A check can remain in place briefly
-  while the list updates. Saving a renamed item replaces its whole title, including any
-  characters the selected font could not show. Deleting tasks and clearing a list are unavailable.
-- On an eligible player the folder button browses Home Assistant media. Tap a playable item to
-  play it. Hold an expandable album or use its arrow to open the tracks. Back retraces the folders.
-  A large folder can arrive in several parts. A label such as *2/3 · 1–10* means the first
-  ten items of the second part. This browser uses icons when the manager supplies an artwork
-  reference without a usable image.
-  The separate Music Assistant browser can show library covers.
-- The speaker button on the player or in Home Assistant folders opens the manager's
-  speaker list. **Play** picks a destination and can move playback there, pausing the
-  original player. **+** adds a speaker and can start music on the first speaker chosen
-  for a library. **−** removes a speaker from the group. A slider changes only the volume
-  of the speaker on that row. Give speakers distinct, short names so you can identify them.
-- If the manager follows another speaker, the player shows that speaker's track. The manager
-  can play a Home Assistant library selection there. Direct playback, volume and input keys
-  for the original player stay hidden while following. When available on the original player,
-  **Source** changes its input separately from the manager's speaker list.
+- Operating a group member, a console dial or a light's extra settings also needs direct
+  actions and Home Assistant 2025.12 or later. Open a group member by its name. On a
+  dimmable member the list slider runs from 1 to 100%. Use the separate power key for
+  Off. A blind can offer position or movement on its row. Open its card for tilt.
+- Light settings can include effects, selectors and numbers. Select a named choice and
+  confirm it. Group members don't inherit the parent's extra controls. A preset can also
+  change a linked setting. Check the name if several presets share the same brightness.
 
-The layout is saved locally. A warning by the page title means that displayed readings may
-be old. This can happen while the device still has a working Home Assistant connection.
-Wait for the manager to update the screen before relying on the readings. Event details,
-group members, task data and resolved section readings need a fresh update after a restart.
-Keep sensitive text out of page names, labels and header readings. A header can arrive as plain text without
-any source or privacy information. The device cannot tell whether such a string is private.
+A warning by the page title means readings may be old even while Home Assistant is
+connected. Wait for an update before relying on them. Event details, group members,
+task data and section readings need fresh data after a restart.
+
+### To-do lists
+
+Task changes need [manager actions](#optional-manager-actions) and permission for each
+operation on the list. A small tile may show only a count or a few items. Open the list
+for the full controls the manager offers.
+
+- Tap a check box to complete or reopen an item. Allow time for the list to
+  update. **Add** opens the keyboard. A suggested name fills the draft. Tap **Add** to
+  submit it, then keep typing to add another.
+- Hold an item for **Rename** or **Remove**. Saving a rename replaces the whole title,
+  including characters the screen didn't receive or couldn't display.
+- To delete one item, choose **Remove**, check the title and tap **Delete**. A clipped
+  title or two identical visible titles can prevent removal.
+- To clear completed items, use the trash icon beside **Done**. Check the list and the
+  count before tapping **Delete**. The count is the last reported total. **Home Assistant
+  removes every item marked complete when it processes the request.** That includes items
+  off screen and items completed since the count arrived.
+
+Both kinds of removal require a current list and a separate confirmation. A swipe alone
+can't delete anything. If the list refreshes, you may need to open the prompt again.
+
+### Music on a Tessera page
+
+For a full-page player choose **Name and status**. A supplied **Album cover** layout
+uses the same full-page player. Current artwork comes through Home Assistant's media
+proxy and needs the device's [Home Assistant connection](#drawn-the-home-assistant-token).
+The track can still appear without the picture. A Watch player shows the playback state
+unless you chose another second line.
+
+With an ordinary tap and no controls specified, the full player offers playback and
+volume where supported. TECHO5 honors an explicit `controls: none`, but Screen Manager
+0.4.135 omits that field for both the default and **None**. For a read-only player, choose
+[**View only**](#what-a-tap-does) and clear custom actions.
+
+Power, mute, volume steps, seeking, shuffle, repeat and input selection depend on the
+current player and need both [permissions](#tessera-action-permissions) and Home Assistant
+2025.12 or later. Mute needs a reported mute state and keeps the volume reading. An off
+or standby player can offer power and inputs without playback controls. **Source** changes
+the player's input. Some integrations move playback when the source changes.
+
+**Choosing music**
+
+- **Home Assistant** is the folder button. It needs [manager actions](#optional-manager-actions).
+  Tap a playable item to play it. For an album that also opens, use its arrow or hold
+  the album to see tracks. Back retraces the folders. A label such as *2/3 · 1–10*
+  means the first ten items of the second part. The browser uses icons when Screen
+  Manager supplies an artwork reference without a usable image.
+- **Music Assistant** is the playlist button. It opens the separate [music library](#music-library),
+  which can show covers. Set it up under **Sound → Music Assistant** on the setup page.
+  A player can also have its own favorites and speaker groups.
+
+**Choosing speakers**
+
+With manager actions on, the speaker button in the player heading or Home Assistant
+folders opens Screen Manager's speaker list. Use short, distinct speaker names.
+Use the arrows to page through the list. A slider changes only the speaker on its row.
+
+- **Play** selects a destination and can move playback there, pausing the original player.
+- **+** adds a speaker and can start music on the first speaker chosen for a library.
+- **−** removes a speaker from the group.
+
+When the manager follows another speaker, the player shows that speaker's track. The
+manager can play a Home Assistant library selection there. The original player's direct
+playback, volume, input and power controls stay hidden while following.
 
 ### Limits of the preview
 
-This is a native TECHO5 renderer. It uses the device's text font, icon library and controls.
-The factory theme gives these pages a neutral background. Choosing another theme or skin can
-change type and color. A tile may use a different arrangement from the editor to keep its
-controls legible and reachable.
+TECHO5 uses its own fonts, icons and controls. The factory theme gives these pages a
+neutral background. A theme or skin can change the type and colors. The screen can
+arrange controls differently from the editor to keep them legible and reachable.
 
-The device's own alarm, notification, camera and idle interfaces remain in use. Some features
-require a recognized board or a picture transport in the manager. The stock manager can refuse
-a camera, image, map or call even if a corresponding view exists locally. A substituted robot
-control view does not establish that its map is available.
+With the usual TECHO5 board identity, Screen Manager 0.4.135 can refuse camera, image
+and geographic map tiles, including live pictures. The top bar doesn't report Wi-Fi,
+link status or battery through Tessera. Tessera calls and screensavers are unavailable.
+TECHO5 keeps its own alarm, notification, camera and idle screens.
 
 The built-in plugin renderers are **World clock** and **Custom card**. Install the corresponding
 plugin in Tessera to offer it in the editor. The device does not load third-party firmware

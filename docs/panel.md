@@ -109,7 +109,9 @@ stands decides.
   for that width, with fewer columns. Its handle, the volume bar, the "microphone off" pill, the
   drawer and the texts for a dashboard that is connecting or lost show over it. After a turn dashcast
   loads the dashboard anew for the new shape, so a heavy one takes a while to appear the first time.
-  Dashboards drawn on the device and Tessera ones stay in the band.
+  A [Tessera dashboard](dashboards.md#tessera-screens-preview) also fills the tall screen.
+  Its **Settings** tile opens the device's settings in the band. A *Drawn* dashboard stays
+  in the band too.
 - **Every other screen is in a band.** The clock, a voice turn, a ringing alarm, a call, music and the
   settings are drawn as they are in landscape, on a band across the middle that is as wide as the
   screen, with the skin's background color above and below. A screen that is dark on purpose keeps
