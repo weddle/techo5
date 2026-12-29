@@ -36,7 +36,7 @@ func TestTesseraPanelSizes(t *testing.T) {
 	}{
 		{remote, []string{"power", "command:UP", "command:MUTE", "command:ENTER", "activity:TV", "panel-next"}},
 		{choices, []string{"choice:HDMI1", "choice:HDMI2", "panel-next"}},
-		{humidity, []string{"mode:eco", "power", "up", "down", "slider:humidity", "panel-next"}},
+		{humidity, []string{"mode:eco", "comfort:off", "up", "down", "slider:humidity", "panel-next"}},
 		{blinds, []string{"open", "close", "stop", "slider:position", "slider:tilt", "tilt-open", "tilt-stop", "tilt-close"}},
 	}
 	for _, size := range []image.Point{{800, 480}, {1024, 600}, {960, 480}, {1280, 800}, {1920, 1080}, {800, 1280}, {768, 1280}} {

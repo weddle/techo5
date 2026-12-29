@@ -151,15 +151,24 @@ func hvacMode(mode string) bool {
 
 func (s *Screen) comfortControl(i int, raw, t Tile, rev string, p Placed, key string, now time.Time, call func(string, map[string]string, string)) {
 	c := p.Comfort
+	d := domain(p.Entity)
 	switch {
 	case key == c.Power:
 		switch key {
 		case "comfort:off":
-			call("climate.turn_off", nil, "off")
+			call(d+".turn_off", nil, "off")
 		case "comfort:on":
-			call("climate.turn_on", nil, "")
+			next := ""
+			if d == "humidifier" {
+				next = "on"
+			}
+			call(d+".turn_on", nil, next)
 		case "comfort:mode-off":
-			call("climate.set_hvac_mode", map[string]string{"hvac_mode": "off"}, "off")
+			if d == "water_heater" {
+				call("water_heater.set_operation_mode", map[string]string{"operation_mode": "off"}, "off")
+			} else {
+				call("climate.set_hvac_mode", map[string]string{"hvac_mode": "off"}, "off")
+			}
 		}
 	case key == "up" || key == "down":
 		if l := p.Level; l != nil {
@@ -206,7 +215,16 @@ func (s *Screen) comfortControl(i int, raw, t Tile, rev string, p Placed, key st
 				}
 				switch kind {
 				case "mode":
-					call("climate.set_hvac_mode", map[string]string{"hvac_mode": value}, value)
+					switch d {
+					case "climate":
+						call("climate.set_hvac_mode", map[string]string{"hvac_mode": value}, value)
+					case "humidifier":
+						call("humidifier.set_mode", map[string]string{"mode": value}, "")
+					case "water_heater":
+						call("water_heater.set_operation_mode", map[string]string{"operation_mode": value}, value)
+					}
+				case "away":
+					Call(p.Entity, "water_heater.set_away_mode", map[string]any{"away_mode": value == "on"})
 				case "fan":
 					CallSecret(p.Entity, "climate.set_fan_mode", map[string]any{"fan_mode": value})
 				case "swing":

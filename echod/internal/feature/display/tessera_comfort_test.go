@@ -84,3 +84,45 @@ func checkComfortSizes(t *testing.T, want []string) {
 		}
 	}
 }
+
+func TestTesseraComfortWater(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	if comfortModeWord("heat_pump") != "Heat pump" || comfortModeWord("Custom_Mode") != "Custom_Mode" || comfortModeWord("Über_Nacht") != "Über_Nacht" {
+		t.Fatal("lost a custom label or an unformatted standard mode")
+	}
+	const h = "humidifier.office"
+	const w = "water_heater.tank"
+	l := tessOneControl(h, "on", `{"current_humidity":46,"supported_features":1,"humidity":50,"min_humidity":30,"max_humidity":80,"target_humidity_step":5,"available_modes":["normal","eco","Quiet Night"],"mode":"normal","action":"humidifying"}`, `{"tap":"detail","inline":"none"}`, "")
+	tessera.Preview(l, 4, 3)
+	if !tessera.OpenPanel(0, h, l.Rev) {
+		t.Fatal("missing humidifier")
+	}
+	checkComfortSizes(t, []string{"panel-close", "comfort:off", "down", "up", "slider", "mode:Quiet Night", "mode:eco"})
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	got := tessCalls(t)
+	v, _ := tessera.Current()
+	r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+	zones, _ := r.dash()
+	for _, z := range zones {
+		if z.ctl == "slider" {
+			pt := z.r.Min.Add(z.r.Max).Div(2)
+			d.tessHold(pt.X, pt.Y)
+			d.tessMove(z.r.Max.X, pt.Y)
+			if d.dashAdjust.value != 80 || len(got()) != 0 {
+				t.Fatal("humidity preview")
+			}
+			d.tessRelease(z.r.Max.X, pt.Y)
+		}
+	}
+	if c := got(); len(c) != 1 || c[0].Service != "humidifier.set_humidity" || c[0].Templates["humidity"] != "{{ 80 }}" {
+		t.Fatal("humidity dial did not set its own bound on release")
+	}
+	l = tessOneControl(w, "eco", `{"current_temperature":49.4,"temperature":53.5,"min_temp":40,"max_temp":70,"target_temp_step":0.5,"temperature_unit":"°C","supported_features":15,"operation_list":["off","eco","electric","gas","heat_pump","high_demand","Performance"],"away_mode":"off"}`, `{"tap":"detail"}`, "")
+	tessera.Preview(l, 4, 3)
+	if !tessera.OpenPanel(0, w, l.Rev) {
+		t.Fatal("missing water heater")
+	}
+	checkComfortSizes(t, []string{"panel-close", "comfort:off", "down", "up", "away:on", "away:off", "mode:Performance", "mode:eco"})
+}

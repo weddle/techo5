@@ -96,3 +96,76 @@ func TestComfortClimateFeatures(t *testing.T) {
 		t.Fatalf("controls %v", c)
 	}
 }
+
+func TestComfortWaterControls(t *testing.T) {
+	got := calls(t)
+	const h = "humidifier.office"
+	const w = "water_heater.tank"
+	const ha = `{"current_humidity":46,"supported_features":1,"humidity":50,"min_humidity":30,"max_humidity":80,"target_humidity_step":5,"available_modes":["normal","eco","Quiet Night","{{ bad }}","twice","twice"],"mode":"normal","action":"humidifying"}`
+	const wa = `{"current_temperature":49.4,"temperature":53.5,"min_temp":40,"max_temp":70,"target_temp_step":0.5,"temperature_unit":"°C","supported_features":15,"operation_list":["off","eco","electric","gas","heat_pump","high_demand","Performance"],"away_mode":"off"}`
+	s := screenOf(t, [5]string{h, "on", ha, `{"tap":"detail","inline":"none"}`, ""}, [5]string{w, "eco", wa, `{"tap":"detail","inline":"none"}`, ""})
+	old := current.Swap(s)
+	t.Cleanup(func() { current.Store(old) })
+	now := time.Now()
+	s.Control(1, w, "away:on", now)
+	if !OpenPanel(0, h, rev1) {
+		t.Fatal("missing humidifier")
+	}
+	p := s.View(now).Panel.Tile
+	if p.Comfort.Humidity == nil || *p.Comfort.Humidity != 46 || p.Level.Value != 50 || len(p.Choices) != 3 {
+		t.Fatal("invalid humidity, target or choices")
+	}
+	for _, key := range []string{"mode:normal", "mode:twice", "mode:quiet night", "mode:{{ bad }}", "away:on", "comfort:on", "up", "mode:Quiet Night"} {
+		s.Control(0, h, key, now)
+	}
+	s.adjust(0, h, "humidity", 98, now)
+	s.Control(0, h, "comfort:off", now)
+	if c := got(); len(c) != 4 || c[0].Service != "humidifier.set_humidity" || c[0].Templates["humidity"] != "{{ 55 }}" || c[1].Service != "humidifier.set_mode" ||
+		c[1].Data["mode"] != "Quiet Night" || c[2].Templates["humidity"] != "{{ 80 }}" || c[3].Service != "humidifier.turn_off" {
+		t.Fatalf("humidity actions %v", c)
+	}
+	if !OpenPanel(1, w, rev1) {
+		t.Fatal("missing water heater")
+	}
+	for _, key := range []string{"mode:off", "mode:eco", "mode:performance", "away:off", "away:offence", "down", "away:on", "mode:Performance", "comfort:off"} {
+		s.Control(1, w, key, now)
+	}
+	if c := got(); len(c) != 8 || c[4].Service != "water_heater.set_temperature" || c[4].Templates["temperature"] != "{{ 53 }}" ||
+		c[5].Service != "water_heater.set_away_mode" || c[5].Templates["away_mode"] != "{{ true }}" ||
+		c[6].Service != "water_heater.set_operation_mode" || c[6].Data["operation_mode"] != "Performance" || c[7].Service != "water_heater.turn_off" {
+		t.Fatalf("heater actions %v", c)
+	}
+	s.recv.with(func(l *Layout) {
+		l.Tiles[1].A = json.RawMessage(`{"supported_features":0,"away_mode":"off","temperature":48,"min_temp":40,"max_temp":60,"operation_list":["off","eco","gas"]}`)
+	})
+	for _, key := range []string{"up", "away:on", "mode:gas", "comfort:off", "comfort:mode-off"} {
+		s.Control(1, w, key, now)
+	}
+	if len(got()) != 8 {
+		t.Error("stale capabilities were used")
+	}
+	s.recv.with(func(l *Layout) {
+		l.Tiles[1].A = json.RawMessage(`{"supported_features":2,"operation_list":["off","eco","gas"]}`)
+	})
+	s.Control(1, w, "comfort:mode-off", now)
+	if c := got(); len(c) != 9 || c[8].Service != "water_heater.set_operation_mode" || c[8].Data["operation_mode"] != "off" {
+		t.Error("missing heater fallback")
+	}
+}
+
+func TestComfortWaterBounds(t *testing.T) {
+	for _, raw := range []string{`{"humidity":36.5}`, `{"humidity":45,"target_humidity_step":0.5}`, `{"humidity":80,"max_humidity":68}`, `{"humidity":40,"min_humidity":"low"}`, `{"humidity":50,"max_humidity":101}`} {
+		p := describe(Tile{Entity: "humidifier.office", State: "on", A: json.RawMessage(raw)}, options{Tap: "detail"}, "en")
+		if p.Level != nil {
+			t.Errorf("bad humidity target %s", raw)
+		}
+	}
+	for _, d := range []string{"humidifier", "water_heater"} {
+		for _, state := range []string{"unknown", "unavailable"} {
+			p := describe(Tile{Entity: d + ".test", State: state, A: json.RawMessage(`{"humidity":45,"supported_features":15,"temperature":25}`)}, options{Tap: "detail"}, "en")
+			if len(panelRows(p)) != 0 || p.Level != nil {
+				t.Errorf("%s %s was actionable", d, state)
+			}
+		}
+	}
+}

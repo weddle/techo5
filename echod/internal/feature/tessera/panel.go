@@ -41,8 +41,11 @@ func panelRows(p Placed) []string {
 		}
 	case "weather":
 		return []string{"weather"}
-	case "climate":
+	case "climate", "water_heater", "humidifier":
 		if p.Comfort != nil {
+			if domain(p.Entity) == "humidifier" {
+				return []string{"comfort-card", "slider"}
+			}
 			return []string{"comfort-card"}
 		}
 	case "fan":
@@ -83,10 +86,6 @@ func panelRows(p Placed) []string {
 			return nil
 		}
 		return []string{"buttons", "position", "tilt", "tilt-buttons"}
-	case "humidifier":
-		return []string{"toggle", "setpoint", "slider", "mode"}
-	case "water_heater":
-		return []string{"setpoint", "mode"}
 	}
 	return nil
 }

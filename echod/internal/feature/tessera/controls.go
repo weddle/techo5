@@ -164,16 +164,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 			}
 		}
 	case "humidifier":
-		p.Selected = str(a, "mode")
-		if feature(a, humidifierModes, false) {
-			p.Choices = choices(a["available_modes"], nil)
-		}
-		p.Unit = "%"
+		p.humidityData(a)
 	case "water_heater":
-		if feature(a, heaterMode, false) {
-			p.Choices = choices(a["operation_list"], nil)
-		}
-		p.Unit = "°"
+		p.heaterData(a)
 	case "remote":
 		p.Selected = str(a, "current_activity")
 		if feature(a, remoteActivity, false) {
