@@ -209,10 +209,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	return true
 }
 
-func (s *Screen) panelView(v *View, now time.Time, feed readingFeed) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.showRanges(v, feed)
+func (s *Screen) panelViewLocked(v *View, now time.Time, feed readingFeed) {
 	if len(s.tasks) > 0 {
 		s.taskView(v, now)
 	}

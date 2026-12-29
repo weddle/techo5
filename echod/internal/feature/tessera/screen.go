@@ -3,6 +3,7 @@ package tessera
 import (
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -138,11 +139,17 @@ func newScreen(recv *Receiver, g grid) *Screen {
 // Current is the layout to draw, and false when the Tessera screen is off. On, with no layout yet, it
 // is a View with no pages.
 func Current() (View, bool) {
+	return CurrentPage(-1)
+}
+
+// CurrentPage prepares one page for drawing, with navigation for every page.
+// An invalid index, open panel or outstanding task feedback needs a full view.
+func CurrentPage(page int) (View, bool) {
 	s := current.Load()
 	if s == nil {
 		return View{}, false
 	}
-	v := s.View(time.Now())
+	v := s.view(time.Now(), page)
 	v.Navigation = config.Get().Tessera.Navigation
 	return v, true
 }
@@ -160,9 +167,7 @@ func Pages() (v View, on bool) {
 			return
 		}
 		v.Rev, v.Home = l.Rev, l.Begin.Home
-		for _, p := range l.Pages {
-			v.Pages = append(v.Pages, p.navigation())
-		}
+		v.Pages = l.navigation()
 	})
 	return v, true
 }
@@ -200,38 +205,66 @@ func SetLevel(i int, entity string, v float64) {
 
 // View is the layout in force, placed on the grid, with what fingers asked shown.
 func (s *Screen) View(now time.Time) View {
+	return s.view(now, -1)
+}
+
+// Keep the two lock scopes separate. A panel editor can itself take the
+// receiver lock before the screen lock. Neither tile placement nor a wait
+// for panel feedback should tie up both.
+func (s *Screen) view(now time.Time, page int) View {
 	s.mu.Lock()
 	s.checkConfirmationScopeLocked()
-	held := make(map[int]pending, len(s.held))
-	for i, p := range s.held {
-		held[i] = p
+	peer, session := s.confirmPeer, s.confirmSession
+	if s.panel != nil || len(s.tasks) > 0 {
+		page = -1
+	}
+	var held map[int]pending
+	if len(s.held) > 0 {
+		held = maps.Clone(s.held)
 	}
 	s.mu.Unlock()
+
 	var v View
 	var feed readingFeed
 	s.recv.with(func(l *Layout) {
-		v = liveView(l, s.grid, now, held, s.recv.managerGrant(now))
+		// A hello may have arrived between the two locks. Never carry
+		// a confirmation over, or give an old range a new touch session.
+		if active := s.recv.touchSession.Load(); active != session || peer != peerChanges.Load() {
+			session = active
+			maps.DeleteFunc(held, func(_ int, p pending) bool { return p.confirm })
+		}
+		v = livePage(l, s.grid, now, held, s.recv.managerGrant(now), page)
 		v.FeedStale = !s.preview && s.recv.feedStale(now)
 		feed = s.recv.feed
-		if v.FeedStale {
-			// Only change this view. Positions and the explicit header
-			// setting must survive for the next bar_value update.
-			for i := range v.Pages {
-				v.Pages[i].Bar = slices.DeleteFunc(v.Pages[i].Bar, func(item BarItem) bool {
-					return item.Kind == "text" || item.Kind == "ago"
-				})
-				for _, t := range v.Pages[i].Tiles {
-					if t.Media != nil {
-						t.Media.UntimedSince = time.Time{}
-					}
-					if t.Face != nil && t.Face.Agenda != nil {
-						t.Face.Agenda.Offline = true
-					}
+	})
+	if v.FeedStale {
+		// Only change this view. Positions and the explicit header
+		// setting must survive for the next bar_value update.
+		for i := range v.Pages {
+			v.Pages[i].Bar = slices.DeleteFunc(v.Pages[i].Bar, func(item BarItem) bool {
+				return item.Kind == "text" || item.Kind == "ago"
+			})
+			for _, t := range v.Pages[i].Tiles {
+				if t.Media != nil {
+					t.Media.UntimedSince = time.Time{}
+				}
+				if t.Face != nil && t.Face.Agenda != nil {
+					t.Face.Agenda.Offline = true
 				}
 			}
 		}
-	})
-	s.panelView(&v, now, feed)
+	}
+
+	// A panel can open between reading the pending actions and placing
+	// the tiles. Never let an incomplete view retire its hidden source.
+	s.mu.Lock()
+	if page >= 0 && (s.panel != nil || len(s.tasks) > 0) {
+		s.mu.Unlock()
+		return s.View(now)
+	}
+	defer s.mu.Unlock()
+	s.showRanges(&v, feed, session)
+	s.panelViewLocked(&v, now, feed)
 	return v
 }
 

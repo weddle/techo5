@@ -156,3 +156,53 @@ func TestClimateInlineRangeLimits(t *testing.T) {
 		t.Fatal("low passed high")
 	}
 }
+
+// Hold the local panel lock after the receiver has supplied the pair.
+// A new hello must be able to retire that session before the frame finishes.
+func TestClimatePageSessionDuringPanelWait(t *testing.T) {
+	const id = "climate.demo"
+	s := inputFixture(t, false, `"entity":"climate.demo","state":"heat_cool","a":`+rangeAttrs+`,"o":{"controls":"setpoint"}`)
+	got := recordActions(s)
+	r := s.recv
+	r.connected = func() bool { return true }
+	r.noteReading("commit", time.Now())
+	session := r.touchSession.Load()
+	waiting := make(chan struct{})
+	r.connected = func() bool {
+		select {
+		case <-waiting:
+		default:
+			s.mu.Lock()
+			close(waiting)
+		}
+		return true
+	}
+	view := make(chan View, 1)
+	go func() { view <- s.view(time.Now(), 0) }()
+	select {
+	case <-waiting:
+	case <-view:
+		t.Fatal("view missed the feed check")
+	}
+	reconnected := make(chan struct{})
+	go func() {
+		hello(t, r)
+		close(reconnected)
+	}()
+	select {
+	case <-reconnected:
+	case <-time.After(3 * time.Second):
+		t.Error("a panel wait blocked the receiver")
+	}
+	s.mu.Unlock()
+	v := <-view
+	<-reconnected
+	step := v.Pages[0].Tiles[0].Comfort.Stepper
+	if r.touchSession.Load() == session || step == nil || step.session != session {
+		t.Fatal("old pair acquired the new session")
+	}
+	step.Press(0, id, rev1, "range-up")
+	if len(got()) != 0 {
+		t.Fatal("stale pair dispatched a command")
+	}
+}

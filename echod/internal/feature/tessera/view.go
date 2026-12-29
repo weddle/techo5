@@ -62,6 +62,17 @@ func (p Page) navigation() PageView {
 	return v
 }
 
+func (l *Layout) navigation() []PageView {
+	if len(l.Pages) == 0 {
+		return nil
+	}
+	pages := make([]PageView, len(l.Pages))
+	for i, p := range l.Pages {
+		pages[i] = p.navigation()
+	}
+	return pages
+}
+
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
 type Placed struct {
 	Numbers              NumberFormat `json:"-"`
@@ -297,6 +308,19 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 }
 
 func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint64) View {
+	return livePage(l, g, now, held, grant, -1)
+}
+
+func (t *Tile) gridPage(cells int) int {
+	if cells < 1 || t.Slot == nil || t.In != nil || t.Bar != 0 || *t.Slot < 0 {
+		return -1
+	}
+	return *t.Slot / cells
+}
+
+// Only the selected page needs descriptions. Retain every page's navigation
+// fields and use the original layout indices for bars, bedside keys and taps.
+func livePage(l *Layout, g grid, now time.Time, held map[int]pending, grant uint64, selected int) View {
 	if l == nil {
 		return View{Columns: g.columns, Rows: g.rows}
 	}
@@ -304,30 +328,45 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 	if len(l.Begin.Grid) == 2 && l.Begin.Grid[0] > 0 && l.Begin.Grid[1] > 0 && l.Begin.Grid[0] <= 9 && l.Begin.Grid[1] <= 9 {
 		cols, rows = l.Begin.Grid[0], l.Begin.Grid[1]
 	}
-	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home, Clock24h: l.Begin.Clock24h}
+	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home, Clock24h: l.Begin.Clock24h, Pages: l.navigation()}
 	cells := cols * rows
-	for _, p := range l.Pages {
-		icon, _ := iconName(p.Icon)
-		items := barItems(p.Items, now)
-		for i := range items {
-			items[i].Clock24h = v.Clock24h
-			items[i].bind(l, len(v.Pages), cells, grant)
+	if selected >= len(v.Pages) {
+		selected = -1
+	}
+	// Placed contains the whole control set, so avoid growing and copying
+	// a slice of them several times. Large tiles can occupy many cells.
+	count := make([]int, len(v.Pages))
+	for i := range l.Tiles {
+		if page := l.Tiles[i].gridPage(cells); page >= 0 && page < len(count) {
+			count[page]++
 		}
-		page := p.navigation()
+	}
+	for i, p := range l.Pages {
+		if selected >= 0 && selected != i {
+			continue
+		}
+		page := &v.Pages[i]
+		page.Icon, _ = iconName(p.Icon)
+		page.Bar = barItems(p.Items, now)
+		for j := range page.Bar {
+			page.Bar[j].Clock24h = v.Clock24h
+			page.Bar[j].bind(l, i, cells, grant)
+		}
+		page.BarSet = len(p.Items) != 0 && string(p.Items) != "null"
 		page.Sections = slices.Clone(p.Sections)
-		page.Icon, page.Bar, page.BarSet = icon, items, len(p.Items) != 0 && string(p.Items) != "null"
-		v.Pages = append(v.Pages, page)
+		if count[i] > 0 {
+			page.Tiles = make([]Placed, 0, count[i])
+		}
 	}
 	lang := screenLang()
 	numbers := l.Begin.numberFormat()
-	for i, t := range l.Tiles {
-		if t.Slot == nil || t.In != nil || t.Bar != 0 || *t.Slot < 0 {
+	for i := range l.Tiles {
+		page := l.Tiles[i].gridPage(cells)
+		if page < 0 || page >= len(v.Pages) || selected >= 0 && page != selected {
 			continue
 		}
-		page, local := *t.Slot/cells, *t.Slot%cells
-		if page >= len(v.Pages) {
-			continue
-		}
+		t := l.Tiles[i]
+		local := *t.Slot % cells
 		t.grant, t.numbers = grant, numbers
 		o := tileOptions(t)
 		w, h := span(o.Size, cols, rows)

@@ -65,7 +65,7 @@ func (s *Screen) highSelected(i int, entity, rev string) bool {
 
 // The layout is still readable after a lost feed. Its old pair can no
 // longer be used to change a setpoint on the grid.
-func (s *Screen) showRanges(v *View, feed readingFeed) {
+func (s *Screen) showRanges(v *View, feed readingFeed, session uint64) {
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
@@ -78,7 +78,7 @@ func (s *Screen) showRanges(v *View, feed readingFeed) {
 			}
 			q := p.Comfort.Stepper
 			q.source = feed.lifetime
-			q.session = s.recv.touchSession.Load()
+			q.session = session
 			q.Cooling = s.highSelected(p.I, p.Entity, v.Rev)
 		}
 	}
