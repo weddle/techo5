@@ -1,8 +1,11 @@
 package tessera
 
 import (
+	"bytes"
 	"encoding/json"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -195,6 +198,30 @@ func tileAction(t Tile, o options) component.Call {
 	d := domain(t.Entity)
 	if !strings.HasPrefix(act.S, d+".") {
 		return component.Call{}
+	}
+	switch act.S {
+	case "input_number.increment", "input_number.decrement",
+		"input_select.select_next", "input_select.select_previous", "input_select.select_first", "input_select.select_last",
+		"select.select_next", "select.select_previous", "select.select_first", "select.select_last":
+		// These actions need only the tile's target. Let HA use its current
+		// step, limits and full option order, even when the list on the
+		// wire is truncated. The screen waits for the resulting state.
+		if o.Ask || o.isPress(t) || t.State == "" || t.State == "unknown" {
+			return component.Call{}
+		}
+		if d == "input_number" {
+			if value, err := strconv.ParseFloat(t.State, 64); err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+				return component.Call{}
+			}
+		}
+		// The sender emits just {"s":...}. Match the complete shape so
+		// duplicate, null or extra fields cannot be silently discarded.
+		// In particular, omitting a requested cycle=false would wrap.
+		var compact bytes.Buffer
+		if json.Compact(&compact, o.Act) != nil || compact.String() != `{"s":"`+act.S+`"}` {
+			return component.Call{}
+		}
+		return component.Call{Service: act.S, Secret: true}
 	}
 	fields, ok := tileActions[act.S]
 	if !ok && !(act.S == d+".toggle" && canToggle(d)) {
