@@ -35,6 +35,34 @@ func (t *dashTile) tessCanHold() bool {
 // hit box. Keep the command the user saw and verify its current identity.
 func (t *dashTile) sameTessZone(other *dashTile) bool {
 	return t != nil && other != nil && t.tessRev == other.tessRev && t.entity == other.entity &&
+		t.tessVertical == other.tessVertical && t.tessReverse == other.tessReverse && t.tessTrack == other.tessTrack &&
 		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel &&
 		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)
+}
+
+// tessSlide maps the original hit zone, never a control redrawn under a
+// moving finger. A relative slider starts after the tap tolerance, while a
+// track drawn with a handle follows that handle's full travel.
+func (t *dashTile) tessSlide(at image.Point, x, y int) float64 {
+	a := t.adjust
+	track := t.tessTrack
+	if !track.Empty() {
+		delta, length := x-track.Min.X, track.Dx()-1
+		if t.tessVertical {
+			delta, length = track.Max.Y-1-y, track.Dy()-1
+		}
+		v := clamp01(float64(delta) / float64(max(1, length)))
+		if t.tessReverse {
+			v = 1 - v
+		}
+		return a.Snap(a.Min + v*(a.Max-a.Min))
+	}
+	delta, length := x-at.X, t.r.Dx()
+	if t.tessVertical {
+		delta, length = at.Y-y, t.r.Dy()
+	}
+	if t.tessReverse {
+		delta = -delta
+	}
+	return a.Snap(a.Value + float64(delta)/float64(max(1, length))*(a.Max-a.Min))
 }

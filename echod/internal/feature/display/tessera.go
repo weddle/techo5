@@ -1152,11 +1152,14 @@ func (d *Display) tessMove(x, y int) {
 	if abs(dx) > holdStill || abs(dy) > holdStill {
 		dr.moved = true
 	}
-	if !dr.sliding && !dr.scrolling && abs(dx) > d.r.s(slideStart) && abs(dx) > abs(dy) {
-		if dr.tile != nil && dr.tile.adjust != nil {
-			dr.sliding, dr.value = true, dr.tile.adjust.Value
-			dr.at.X = x // measured from here, so the level does not jump by the slack
-			dx = 0
+	threshold := d.r.s(slideStart)
+	horizontal := abs(dx) > threshold && abs(dx) > abs(dy)
+	vertical := dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessVertical
+	alongY := vertical && abs(dy) > threshold && abs(dy) > abs(dx)
+	if !dr.sliding && !dr.scrolling && (horizontal || alongY) {
+		if dr.tile != nil && dr.tile.adjust != nil && (alongY || !vertical) {
+			dr.sliding = true
+			dr.at = image.Pt(x, y) // ignore the initial slack on relative sliders
 		} else {
 			dr.scrolling = true // a swipe across the page
 		}
@@ -1166,7 +1169,7 @@ func (d *Display) tessMove(x, y int) {
 	}
 	if dr.sliding {
 		a := dr.tile.adjust
-		dr.value = a.Snap(a.Value + float64(dx)/float64(dr.tile.r.Dx())*(a.Max-a.Min))
+		dr.value = dr.tile.tessSlide(dr.at, x, y)
 		d.dashAdjust = dashAdjusting{entity: a.Entity, kind: a.Kind, value: dr.value}
 	}
 }
@@ -1191,6 +1194,9 @@ func (d *Display) tessRelease(x, y int) {
 	switch {
 	case dr.held:
 	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
+		if !dr.tile.tessTrack.Empty() {
+			dr.value = dr.tile.tessSlide(dr.at, x, y)
+		}
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)
 	case dr.scrolling && !tessera.PanelOpen() && abs(x-dr.at.X) > d.r.s(tessSwipe):

@@ -32,6 +32,11 @@ type dashTile struct {
 	tessGrant  uint64 // manager grant associated with this hit zone
 	tessPanel  bool   // a control on the focused Tessera tile
 	ctl        string
+	// A Tessera level normally follows a horizontal drag. A standing
+	// control grows up; reverse flips either direction. A nonempty
+	// track follows the absolute finger position within its hit box.
+	tessVertical, tessReverse bool
+	tessTrack                 image.Rectangle
 }
 
 // drawnDrag is a finger moving on the drawn dashboard: undecided until it has moved far enough to
