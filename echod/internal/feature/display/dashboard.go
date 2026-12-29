@@ -286,6 +286,9 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		d.tessDockResetLocked()
 	} else {
 		s.tessDock = d.tessDock.group
+		if m := d.dashDrag.dock; m != nil && d.dashDrag.down && !s.dashSheetUp() {
+			s.tessDock, s.tessDockOffset = m.position(s.tessera, s.tessPage, d.r.w, d.r.h, s.tessDock)
+		}
 	}
 	// Either way the page wants every finger as it moves: streamed, to scroll the page under it;
 	// drawn, to scroll and to slide a tile's level. The rest of the screen wants swipes.
@@ -442,6 +445,9 @@ func (d *Display) dashGesture(g touch.Gesture) {
 		d.mu.Lock()
 		d.dashEdge, d.dashEdgeAt = from, image.Pt(g.X, g.Y)
 		d.dashDrag = drawnDrag{startScroll: d.dashScroll, down: from == edgeTessNav}
+		if from == edgeTessNav && !sheetUp {
+			d.dashDrag.dock = &tessDockMotion{last: time.Now()}
+		}
 		d.mu.Unlock()
 		if from == edgeNone {
 			switch {
@@ -462,6 +468,9 @@ func (d *Display) dashGesture(g touch.Gesture) {
 	case touch.Drag:
 		d.mu.Lock()
 		from := d.dashEdge
+		if m := d.dashDrag.dock; from == edgeTessNav && m != nil && m.move(image.Pt(g.X, g.Y).Sub(d.dashEdgeAt), time.Now()) {
+			d.wake()
+		}
 		d.mu.Unlock()
 		if from != edgeNone {
 			return
@@ -647,7 +656,7 @@ func (r *renderer) dashboardPage(s scene) {
 		if !s.dashSheetUp() {
 			foot := r.h
 			if s.tessDock > 0 {
-				r.tessDockDraw(s.tessera, s.tessPage, s.tessDock-1)
+				r.tessDockDraw(s.tessera, s.tessPage, s.tessDock-1, s.tessDockOffset)
 				foot = r.footAt // keep a running timer clear of the page targets
 			}
 			timers := r.planDashTimers(s, foot)

@@ -159,9 +159,66 @@ func (d *Display) tessNavStart(x, y int, sheet bool) bool {
 	return t.page > 0 && t.tess == 0 && t.adjust == nil && !t.tessPanel && !strings.HasPrefix(t.ctl, "dock-")
 }
 
+// A pull follows the last vertical displacement. Estimate flick speed
+// over touch samples, not frames, so a slow render cannot change the
+// outcome. Hold and the first drag can arrive at the same instant.
+type tessDockMotion struct {
+	dy, sample, speed int
+	last              time.Time
+}
+
+func (m *tessDockMotion) move(delta image.Point, at time.Time) bool {
+	y := delta.Y
+	if abs(y) <= abs(delta.X) {
+		y = 0
+		m.speed = 0
+	}
+	change := m.dy != y
+	m.dy = y
+	if dt := at.Sub(m.last); dt >= 8*time.Millisecond {
+		m.speed = 0
+		if dt < 150*time.Millisecond && y != 0 {
+			m.speed = (y - m.sample) * 1000 / int(dt.Milliseconds())
+		}
+		m.sample, m.last = y, at
+	}
+	return change
+}
+
+// Keep the page visible underneath. The preview is visual only. The
+// actual page group is chosen at release by tessDockCommand.
+func (m *tessDockMotion) position(v tessera.View, page, w, h, group int) (int, int) {
+	if group != 0 {
+		return group, max(0, m.dy)
+	}
+	if m.dy >= 0 {
+		return 0, 0
+	}
+	pages := tessPageChoices(v, true)
+	if len(pages) == 0 {
+		return 0, 0
+	}
+	l := dockLayout(w, h, len(pages))
+	return 1 + max(0, slices.Index(pages, page))/l.capacity(), max(0, h-l.box.Min.Y+m.dy)
+}
+
+func (m *tessDockMotion) settle(dy, travel int, up bool, at time.Time) bool {
+	if abs(dy) < max(12, travel/24) {
+		return up
+	}
+	if age := at.Sub(m.last); age >= 0 && age < 100*time.Millisecond && abs(m.speed) > max(320, 2*travel) {
+		return m.speed < 0
+	}
+	visible := -dy
+	if up {
+		visible += travel
+	}
+	return visible > travel/4
+}
+
 func (d *Display) tessNavRelease(start, end image.Point) {
 	d.mu.Lock()
-	valid, up := d.dashDrag.down, d.tessDock.group > 0
+	valid, up, m := d.dashDrag.down, d.tessDock.group > 0, d.dashDrag.dock
 	d.dashDrag = drawnDrag{}
 	d.mu.Unlock()
 	if !valid {
@@ -169,6 +226,27 @@ func (d *Display) tessNavRelease(start, end image.Point) {
 	}
 	dx, dy := end.X-start.X, end.Y-start.Y
 	far := max(28, min(d.r.s(tessSwipe), d.r.h/6))
+	if m != nil && m.dy != 0 {
+		d.wake() // the partial chooser must go even when the pull is abandoned
+	}
+	if m != nil && abs(dy) > abs(dx) && (!up && dy < 0 || up && dy > 0) {
+		v, on := tessera.Pages()
+		if n := len(tessPageChoices(v, true)); on && n > 0 {
+			now := time.Now()
+			if m.dy != dy {
+				m.move(end.Sub(start), now)
+			}
+			travel := d.r.h - dockLayout(d.r.w, d.r.h, n).box.Min.Y
+			if m.settle(dy, travel, up, now) != up {
+				if up {
+					d.tessDockCommand("dock-close", nil, now)
+				} else {
+					d.tessDockCommand("page-up", nil, now)
+				}
+			}
+			return
+		}
+	}
 	switch {
 	case abs(dy) > abs(dx) && dy <= -far && start.Y >= d.r.h-max(24, d.r.s(tessDotsH)):
 		d.tessDockCommand("page-up", nil, time.Now())

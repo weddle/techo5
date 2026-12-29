@@ -121,11 +121,12 @@ type scene struct {
 	dashVacuum  *vacuumView  // the vacuum sheet over the Tessera page, while it is up
 	dashLibrary *libraryView // the music library over the page, while it is up
 	// The Tessera layout, when that is the dashboard: whether Tessera screen is on, and the page shown.
-	tessera    tessera.View
-	tessOn     bool
-	tessPage   int
-	tessDock   int    // visible group of the page chooser, zero when closed
-	contextSeq uint64 // matching request for the first successfully presented frame
+	tessera        tessera.View
+	tessOn         bool
+	tessPage       int
+	tessDock       int    // visible group of the page chooser, zero when closed
+	tessDockOffset int    // downward offset during a pull, in screen pixels
+	contextSeq     uint64 // matching request for the first successfully presented frame
 
 	// bt is the Bluetooth audio state: the pairing page replaces everything while it is on, and a
 	// connected device is named in the footer.

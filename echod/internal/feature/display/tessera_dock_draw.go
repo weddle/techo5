@@ -164,20 +164,27 @@ func (r *paint) tessThumbnail(v tessera.View, page tessera.PageView, b image.Rec
 	}
 }
 
-func (r *paint) tessDockDraw(v tessera.View, page, group int) {
+func (r *paint) tessDockDraw(v tessera.View, page, group, offset int) {
 	pages := tessPageChoices(v, true)
 	if len(pages) == 0 {
 		return
 	}
 	l := dockLayout(r.w, r.h, len(pages))
 	pal := r.tessPalette()
-	washOver(r.dst, r.dst.Rect, color.RGBA{A: 136})
+	travel := r.h - l.box.Min.Y
+	offset = min(travel, max(0, offset))
+	l.box = l.box.Add(image.Pt(0, offset))
+	washOver(r.dst, r.dst.Rect, color.RGBA{A: uint8(136 * (travel - offset) / travel)})
 	r.roundFill(l.box, float64(l.gap*2), pal.card, pal.card)
 	grab := image.Rect((r.w-4*l.gap)/2, l.box.Min.Y+l.gap, (r.w+4*l.gap)/2, l.box.Min.Y+l.gap+max(3, l.gap/4))
 	r.roundFill(grab, float64(grab.Dy())/2, pal.sub, pal.sub)
 	var zones []dashTile
 	key := func(b image.Rectangle, ctl string, target int) {
-		zones = append(zones, dashTile{r: b, ctl: ctl, page: target + 1, tessRev: v.Rev})
+		// No partially visible item can be selected. Consume a tap
+		// until the final frame has replaced these hit targets.
+		if offset == 0 || ctl == "dock-close" {
+			zones = append(zones, dashTile{r: b, ctl: ctl, page: target + 1, tessRev: v.Rev})
+		}
 	}
 	group = max(0, min(group, (len(pages)-1)/l.capacity()))
 	first := group * l.capacity()
@@ -185,6 +192,9 @@ func (r *paint) tessDockDraw(v tessera.View, page, group int) {
 	for k, n := range pages[first:last] {
 		p := v.Pages[n]
 		box := l.card(k, last-first)
+		if box.Min.Y >= r.h {
+			continue
+		}
 		base, ink := pal.bg, pal.text
 		if n == page {
 			base = lerp(base, pal.accent, 0.12)

@@ -44,6 +44,7 @@ type dashTile struct {
 // drawnDrag is a finger moving on the drawn dashboard: undecided until it has moved far enough to
 // say, then a scroll (up or down) or a slide (along a tile with a level).
 type drawnDrag struct {
+	dock        *tessDockMotion // bottom-edge contact only
 	player      *sheetOrigin
 	folder      string
 	at          image.Point
