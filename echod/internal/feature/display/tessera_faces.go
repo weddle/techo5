@@ -90,6 +90,11 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	case "agenda":
 		r.tessAgenda(b, t, p, now)
 	case "sun":
+		// Standard and narrow Sun tiles keep their normal icon and subtitle.
+		rise, set := f.SunTimes(t.Clock24h)
+		if f.Style != "sunpath" || t.Cols < 2 || rise == "" || set == "" || t.State == "unknown" {
+			return nil, false
+		}
 		r.tessSun(b, t, p, now)
 	case "timer":
 		// Use the standard body when the user chose inline controls.

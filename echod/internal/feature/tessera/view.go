@@ -309,6 +309,11 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		}
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
+			if domain(t.Entity) == "sun" && (o.Sub == "" || o.Sub == "auto") && (t.State == "above_horizon" || t.State == "below_horizon") {
+				if rise, set := pl.Face.SunTimes(pl.Clock24h); rise != "" && set != "" {
+					pl.Value = rise + " – " + set
+				}
+			}
 			if t.Entity == "screen.nightstand" {
 				bedsideKeys(l, i, pl.Face, lang, held, now)
 			}
@@ -993,7 +998,7 @@ func controlRows(domain, key string) []string {
 // a light's colors, a thermostat's controls, a player's music, a vacuum's keys.
 func hasSheet(domain string) bool {
 	switch domain {
-	case "scene", "script", "button", "input_button", "automation":
+	case "scene", "script", "button", "input_button", "automation", "sun":
 		return true
 	case "light", "fan", "climate", "media_player", "alarm_control_panel", "vacuum", "cover", "humidifier", "timer", "remote", "number", "input_number", "select", "input_select", "water_heater":
 		return true
@@ -1183,6 +1188,12 @@ func defaultIcon(domain, state string, a map[string]any) string {
 	case "camera":
 		return "video"
 	case "sun":
+		if state == "above_horizon" {
+			return "weather-sunset-down"
+		}
+		if state == "below_horizon" {
+			return "weather-sunset-up"
+		}
 		return "white-balance-sunny"
 	case "vacuum":
 		return "robot-vacuum"

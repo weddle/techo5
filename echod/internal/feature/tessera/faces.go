@@ -213,8 +213,12 @@ func faceOf(t Tile, o options) *Face {
 		}
 	case "sun":
 		var x struct{ Rise, Set string }
-		if json.Unmarshal(t.X, &x) == nil && x.Rise != "" && x.Set != "" {
-			return &Face{Kind: "sun", Style: o.Display, Rise: x.Rise, Set: x.Set}
+		if json.Unmarshal(t.X, &x) == nil {
+			kind := "sun"
+			if o.Display == "watch" {
+				kind = "watch"
+			}
+			return &Face{Kind: kind, Style: o.Display, Rise: x.Rise, Set: x.Set}
 		}
 	}
 	if o.Display == "watch" {
@@ -258,4 +262,23 @@ func bedsideKeys(l *Layout, parent int, face *Face, lang string, held map[int]pe
 		}
 		face.Keys[key] = &k
 	}
+}
+
+// SunTimes uses the manager's local HH:MM values. Converting them as UTC
+// would shift them twice. A polar day can legitimately lack one event.
+func (f *Face) SunTimes(clock24h bool) (string, string) {
+	if f == nil {
+		return "", ""
+	}
+	format := func(raw string) string {
+		at, err := time.Parse("15:04", raw)
+		if err != nil || len(raw) != 5 {
+			return ""
+		}
+		if clock24h {
+			return raw
+		}
+		return at.Format("3:04 PM")
+	}
+	return format(f.Rise), format(f.Set)
 }

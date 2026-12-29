@@ -26,6 +26,8 @@ func plan(t Tile, o options) tapPlan {
 	switch {
 	case t.State == "unavailable", o.Tap == "none":
 		return tapPlan{}
+	case d == "sun" && t.State != "above_horizon" && t.State != "below_horizon":
+		return tapPlan{}
 	case (d == "automation" || d == "script") && t.State != "on" && t.State != "off":
 		return tapPlan{}
 	case (d == "scene" || d == "button" || d == "input_button") && t.State == "":
@@ -62,7 +64,7 @@ func plan(t Tile, o options) tapPlan {
 	switch {
 	case d == "camera" || t.Entity == "screen.settings":
 		return tapPlan{local: true}
-	case d == "weather" || d == "calendar" || readable(t.Entity):
+	case d == "weather" || d == "calendar" || d == "sun" || readable(t.Entity):
 		return tapPlan{detail: true}
 	case (d == "sensor" || d == "binary_sensor") && historyAllowed(t, o):
 		return tapPlan{detail: true}

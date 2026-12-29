@@ -44,6 +44,8 @@ func panelRows(p Placed) []string {
 		if p.Face != nil && p.Face.Agenda != nil {
 			return []string{"calendar"}
 		}
+	case "sun":
+		return []string{"sun"}
 	case "weather":
 		return []string{"weather"}
 	case "climate", "water_heater", "humidifier":
