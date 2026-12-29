@@ -122,11 +122,11 @@ func (r *renderer) vacuumDialog(v *vacuumView, pal dashPal) {
 	if c.battery != "" {
 		state += " · " + c.battery
 	}
-	// Prefer a separate mode line. Fold it into the status on a crowded
-	// sheet before shrinking a single action below its minimum size.
-	if modeH > 0 && d.body.Dy()-head-modeH-d.gap < rows*(tessMinKey+d.gap) {
-		state += " · " + c.mode
-		modeH = 0
+	// With all six action rows on a 240px sheet, 48px remain for the
+	// heading. Keep the mode separate from the state and battery.
+	if room := d.body.Dy() - rows*(tessMinKey+d.gap) - d.gap; modeH > 0 && head+modeH > room {
+		head = max(32, room-modeH)
+		modeH = room - head
 	}
 	left := d.body.Min.X
 	if c.charging || d.body.Dx() > 420 {

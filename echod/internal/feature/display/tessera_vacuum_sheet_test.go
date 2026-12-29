@@ -44,7 +44,7 @@ func TestTesseraVacuumDialog(t *testing.T) {
 // Every page has an explicit way to continue. The room and speed carried
 // by each cell stay attached to their own index, including the last page.
 func TestTesseraVacuumPages(t *testing.T) {
-	c := vacuumNow{State: "idle", fromTile: true, Features: vacuumCleanArea | vacuumFanSpeed | vacuumStart | vacuumCleanSpot | vacuumLocate, run: "vacuum.start", options: true, Rooms: vacuumRooms(7, false), Floors: []string{"North", "South", "Central", "Workshop", "Garage"}, Speeds: []string{"Quiet", "Standard", "Turbo", "Silent", "Maximum"}}
+	c := vacuumNow{State: "idle", fromTile: true, Features: vacuumCleanArea | vacuumFanSpeed | vacuumStart | vacuumCleanSpot | vacuumLocate, run: "vacuum.start", options: true, mode: "Vac & mop", battery: "84%", charging: true, Rooms: vacuumRooms(7, false), Floors: []string{"North", "South", "Central", "Workshop", "Garage"}, Speeds: []string{"Quiet", "Standard", "Turbo", "Silent", "Maximum"}}
 	rooms, speeds := map[string]bool{}, map[string]bool{}
 	for page := range len(c.Rooms) {
 		v := &vacuumView{now: c, page: page, speedPage: page}
