@@ -147,6 +147,41 @@ func tessCountdown(f *tessera.Face, now time.Time) (int, string) {
 	return left, fmt.Sprintf("%d:%02d", left/60, left%60)
 }
 
+// Place the two numbers under their ticks. Inset the scale symmetrically
+// so its midpoint stays in the middle, even for limits of different widths.
+// Omit both numbers if they cannot fit without truncation.
+func (r *paint) tessTapeScale(b, plain image.Rectangle, t tessera.Placed, ink color.RGBA) image.Rectangle {
+	m := t.Face.Meter
+	low := t.Numbers.Label(strconv.FormatFloat(m.Min, 'f', -1, 64), "")
+	high := t.Numbers.Label(strconv.FormatFloat(m.Max, 'f', -1, 64), "")
+	labels := tessBand(b, 84, 100)
+	limit := min(labels.Dy(), max(12, r.s(17)))
+	for _, px := range [...]int{40, 36, 32, 28, 24, 22, 20, 18, 16, 14, 12} {
+		if px > limit {
+			continue
+		}
+		face := r.textFacePx(false, px)
+		if face == nil {
+			continue
+		}
+		fm := face.Metrics()
+		height := fm.Ascent.Ceil() + fm.Descent.Ceil()
+		left, right := r.width(face, low), r.width(face, high)
+		if height > labels.Dy() || max(left, right) > labels.Dx()/3 {
+			continue
+		}
+		track := tessBand(b, 68, 83)
+		margin := (max(left, right) + 1) / 2
+		track.Min.X += margin
+		track.Max.X -= margin
+		y := labels.Min.Y + (labels.Dy()-height)/2 + fm.Ascent.Ceil()
+		r.text(face, low, track.Min.X-left/2, y, ink)
+		r.text(face, high, track.Max.X-right/2, y, ink)
+		return track
+	}
+	return plain
+}
+
 func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
 	m := t.Face.Meter
 	frac := tessFrac(m.Value, m.Min, m.Max)
@@ -192,14 +227,8 @@ func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card c
 				r.roundFill(cell, 1, col, col)
 			}
 		} else {
-			labels := a.Dy() >= 30
-			if labels {
-				left, right := tessBand(b, 84, 100), tessBand(b, 84, 100)
-				left.Max.X = left.Min.X + left.Dx()/3
-				right.Min.X = right.Max.X - right.Dx()/3
-				r.tessLine(left, t.Numbers.Label(strconv.FormatFloat(m.Min, 'f', -1, 64), ""), r.s(17), false, p.sub)
-				r.tessLine(right, t.Numbers.Label(strconv.FormatFloat(m.Max, 'f', -1, 64), ""), r.s(17), false, p.sub)
-				a = tessBand(b, 68, 83)
+			if a.Dy() >= 30 {
+				a = r.tessTapeScale(b, a, t, p.sub)
 			}
 			n := 5 * max(2, min(10, a.Dx()/45))
 			for i := 0; i <= n; i++ {
