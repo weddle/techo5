@@ -206,7 +206,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	return true
 }
 
-func (s *Screen) panelView(v *View, now time.Time) {
+func (s *Screen) panelView(v *View, now time.Time, feed readingFeed) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.tasks) > 0 {
@@ -226,6 +226,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 		for _, page := range v.Pages {
 			for _, p := range page.Tiles {
 				if p.I == ref.index && p.Entity == ref.entity && ref.grant == p.linkGrant {
+					p.input = p.input.onFeed(feed)
 					p.Controls = panelRows(p)
 					if len(p.Controls) > 0 {
 						if p.linkGrant != 0 && domain(p.Entity) == "todo" && p.Face != nil {

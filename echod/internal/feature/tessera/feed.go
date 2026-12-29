@@ -18,6 +18,7 @@ type readingFeed struct {
 	source     netip.Addr
 	generation uint64
 	lost       bool
+	lifetime   *byte // one uninterrupted source, independent of keepalive and revision
 }
 
 // All reads and writes of the feed run under Receiver.mu. For a clear API
@@ -68,6 +69,7 @@ func (r *Receiver) noteReading(op string, now time.Time) {
 				// A new source is ambiguous. Wait for a fresh transfer.
 				return
 			}
+			r.feed.lifetime = new(byte)
 		}
 	default:
 		if !readingUpdate(op) || !r.sourcePresent() {

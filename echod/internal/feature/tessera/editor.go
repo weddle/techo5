@@ -31,6 +31,20 @@ type editSource struct {
 type textRules struct {
 	min, max   int
 	todo, tick bool
+	source     *byte // plain helper only. Tasks already match a manager grant.
+}
+
+// A fresh transfer can replace a lost source between two frames without
+// changing the entity, revision, session or original text. Include the
+// uninterrupted source in the rules checked on both redraw and keypress.
+func (q textRules) onFeed(f readingFeed) textRules {
+	if f.lost {
+		return textRules{}
+	}
+	if q.max > 0 {
+		q.source = f.lifetime
+	}
+	return q
 }
 
 type draft struct {
@@ -228,18 +242,19 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 			return
 		}
 		r := s.recv
-		if l == nil || l.Rev != rev || i < 0 || i >= len(l.Tiles) || r.pending != nil || r.status != StatusSynced || r.session == "" || l.refresh {
-			p.draft = nil
+		if l == nil || l.Rev != rev || i < 0 || i >= len(l.Tiles) || r.pending != nil || r.status != StatusSynced || r.session == "" || l.refresh ||
+			!r.feed.until.IsZero() && !r.sourcePresent() {
+			p.draft, p.task = nil, nil
 			return
 		}
 		t := l.Tiles[i]
 		t.grant = r.managerGrant(time.Now())
 		o := tileOptions(t)
 		if t.I != i || t.Entity != entity || !canInput(t, o) {
-			p.draft = nil
+			p.draft, p.task = nil, nil
 			return
 		}
-		rules := editableText(t, o)
+		rules := editableText(t, o).onFeed(r.feed)
 		value := t.State
 		var suggestions []string
 		todo := func(action string) map[string]string {
@@ -251,7 +266,7 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 		}
 		if domain(entity) == "todo" {
 			if t.grant == 0 || t.grant != p.grant {
-				p.draft = nil
+				p.draft, p.task = nil, nil
 				return
 			}
 			doc := todoDocument(t.X)

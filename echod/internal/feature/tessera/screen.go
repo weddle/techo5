@@ -203,9 +203,11 @@ func (s *Screen) View(now time.Time) View {
 	}
 	s.mu.Unlock()
 	var v View
+	var feed readingFeed
 	s.recv.with(func(l *Layout) {
 		v = liveView(l, s.grid, now, held, s.recv.managerGrant(now))
 		v.FeedStale = !s.preview && s.recv.feedStale(now)
+		feed = s.recv.feed
 		if v.FeedStale {
 			// Only change this view. Positions and the explicit header
 			// setting must survive for the next bar_value update.
@@ -224,7 +226,7 @@ func (s *Screen) View(now time.Time) View {
 			}
 		}
 	})
-	s.panelView(&v, now)
+	s.panelView(&v, now, feed)
 	return v
 }
 
