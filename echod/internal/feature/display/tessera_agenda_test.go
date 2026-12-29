@@ -66,6 +66,12 @@ func TestTesseraAvailability(t *testing.T) {
 	if f := calendarFocus(a, 0, 560); f.status() != tr("tessera_calendar_busy") {
 		t.Fatal("lost known current appointment")
 	}
+	a.Offline, a.Incomplete = true, false
+	for _, at := range []int{560, 780} {
+		if f := calendarFocus(a, 0, at); f.status() != tr("tessera_unavailable") {
+			t.Fatal("lost feed changed availability")
+		}
+	}
 }
 
 func TestTesseraAgendaTiles(t *testing.T) {

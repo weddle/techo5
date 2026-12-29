@@ -202,6 +202,11 @@ func (s *Screen) View(now time.Time) View {
 				v.Pages[i].Bar = slices.DeleteFunc(v.Pages[i].Bar, func(item BarItem) bool {
 					return item.Kind == "text" || item.Kind == "ago"
 				})
+				for _, t := range v.Pages[i].Tiles {
+					if t.Face != nil && t.Face.Agenda != nil {
+						t.Face.Agenda.Offline = true
+					}
+				}
 			}
 		}
 	})

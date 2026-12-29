@@ -24,6 +24,10 @@ type tessCalendar struct {
 
 func (c *tessInfo) calendarCard(now time.Time) {
 	a := c.p.Tile.Face.Agenda
+	if a.Offline {
+		c.tessLine(c.header(c.p.Tile.Name), tr("tessera_unavailable"), 32, true, c.pal.sub)
+		return
+	}
 	base := time.Date(a.Year, time.Month(a.Month), a.Day, 0, 0, 0, 0, time.UTC)
 	g := tessCalendar{tessInfo: c, a: a, base: base, today: daysBetween(base, now), minute: now.Hour()*60 + now.Minute()}
 	pos := c.p.Calendar

@@ -26,7 +26,7 @@ type agendaFocus struct {
 
 func calendarFocus(a *tessera.Agenda, today, minute int) agendaFocus {
 	f := agendaFocus{minute: today*1440 + minute}
-	if today < a.First || today > a.Last {
+	if a.Offline || today < a.First || today > a.Last {
 		return f
 	}
 	f.known = !a.Incomplete
@@ -143,6 +143,11 @@ func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now t
 		return
 	}
 	a := t.Face.Agenda
+	if a.Offline {
+		t.On, t.Value = false, tr("tessera_unavailable")
+		r.tessEntityRow(b, t, p, p.card)
+		return
+	}
 	base := time.Date(a.Year, time.Month(a.Month), a.Day, 0, 0, 0, 0, time.UTC)
 	// Reuse the calendar sheet's grids but keep the tile's one body target.
 	c := tessInfo{paint: r, p: &tessera.Panel{Tile: t}, pal: p, gap: min(14, max(4, min(b.Dx(), b.Dy())/32))}

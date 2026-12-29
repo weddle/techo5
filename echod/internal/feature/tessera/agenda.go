@@ -17,6 +17,7 @@ type Agenda struct {
 	More             int
 	Compact          bool
 	Incomplete       bool // never report a free room from omitted or invalid rows
+	Offline          bool // this view lost its live feed, including while the panel is open
 	First, Last      int
 	Sources          []CalendarSource
 	GridOffset       int

@@ -24,6 +24,26 @@ func openEvent(t *testing.T, s *Screen) string {
 	return s.View(time.Now()).Panel.Tile.Face.Agenda.EventKey(0)
 }
 
+func TestTesseraCalendarRetiresWithFeed(t *testing.T) {
+	managerPeer(t)
+	s := inputFixture(t, false, eventTile)
+	openEvent(t, s)
+	now := time.Now()
+	before := s.View(now)
+	end := s.recv.feed.until
+	offline := s.View(end)
+	if end.Before(now) || before.Pages[0].Tiles[0].Face.Agenda.Offline || before.Panel.Tile.Face.Agenda.Offline {
+		t.Fatal("expiry changed an earlier frame")
+	}
+	if offline.Panel == nil || !offline.Pages[0].Tiles[0].Face.Agenda.Offline || !offline.Panel.Tile.Face.Agenda.Offline {
+		t.Fatal("cached schedule still advertised live")
+	}
+	s.recv.noteReading("ping", end)
+	if s.View(end).Panel.Tile.Face.Agenda.Offline {
+		t.Fatal("fresh feed did not restore the calendar")
+	}
+}
+
 func TestTesseraCalendarDetailUsesOneVisibleEvent(t *testing.T) {
 	direct := calls(t)
 	var events []component.Event
