@@ -1,0 +1,187 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"fmt"
+	"image"
+	"math"
+	"strconv"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+func (d *Display) tessDetail(t *dashTile) {
+	if !d.tessSheet(t.entity) && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
+		d.wake()
+	}
+}
+
+// A number helper has a unit of its own and may have fractional steps.
+func tessLevelLabel(t tessera.Placed, a dashboard.Adjust, v float64) string {
+	if a.Kind != "value" {
+		return a.Label(v)
+	}
+	s := strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
+	if t.Unit != "" {
+		s += " " + t.Unit
+	}
+	return s
+}
+
+func tessChoiceStep(t tessera.Placed) (prev, next, label string) {
+	n := len(t.Choices)
+	at := -1
+	label = t.Value
+	for i, c := range t.Choices {
+		if c.Value == t.Selected {
+			at, label = i, c.Label
+			break
+		}
+	}
+	// Unknown current option: start at the beginning or end of the list.
+	before := n - 1
+	if at > 0 {
+		before = at - 1
+	}
+	return "choice:" + t.Choices[before].Value, "choice:" + t.Choices[(at+1)%n].Value, label
+}
+
+// tessPanel is a focused view on top of the dashboard, using the same key and
+// slider rendering as the tile. Its hit list replaces the page's for the full
+// frame. Only an explicit back key dismisses it.
+func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal) {
+	t := p.Tile
+	domain := tesseraDomain(t.Entity)
+	pad, gap := r.s(20), r.s(10)
+	w := min(r.w-2*pad, r.s(740))
+	left := (r.w - w) / 2
+	right := left + w
+	header := r.s(64)
+	card := pal.card
+	if t.Confirm {
+		card = lerp(pal.card, swatches["red"], 0.3)
+	}
+	var zones []dashTile
+	key := func(at image.Rectangle, id, icon, label string, lit bool) {
+		bg, ink := card, pal.text
+		if lit {
+			bg, ink = pal.accent, pal.bg
+		}
+		bg = r.pressTinted(r.press.on && r.press.at.In(at), bg, ink)
+		r.roundFill(at, float64(min(at.Dy()/2, r.s(16))), bg, bg)
+		if icon != "" {
+			r.mdiIconIn(icon, at, 26, ink)
+		} else if f := r.textFace(false, 22); f != nil {
+			s := r.fit(f, label, max(0, at.Dx()-2*gap))
+			r.text(f, s, at.Min.X+(at.Dx()-r.width(f, s))/2, at.Min.Y+at.Dy()/2+r.s(8), ink)
+		}
+		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id})
+	}
+
+	key(image.Rect(left, pad, left+header, pad+header), "panel-close", "chevron-left", "", false)
+	start := left + header + 2*gap
+	titleEnd := right
+	if list := t.Keys["toggle"]; len(list) > 0 {
+		btn := list[0]
+		key(image.Rect(right-header, pad, right, pad+header), btn.ID, btn.Icon, "", btn.Lit)
+		titleEnd -= header + 2*gap
+	}
+	title, subtitle := t.Name, t.Value
+	if t.Confirm {
+		subtitle = confirmLabel(t.Entity)
+	}
+	fc := r.faces()
+	r.text(fc.label, r.fit(fc.label, title, titleEnd-start), start, pad+r.s(26), pal.text)
+	if f := r.textFace(false, 21); f != nil {
+		r.text(f, r.fit(f, subtitle, titleEnd-start), start, pad+r.s(55), pal.sub)
+	}
+
+	// Six options per page preserve a useful hit area even at 800 x 480.
+	// Remote activities share the view with a directional pad and media keys.
+	per, tag := 6, "choice:"
+	switch domain {
+	case "humidifier", "water_heater":
+		tag = "mode:"
+	case "remote":
+		per, tag = 4, "activity:"
+	}
+	pages := max(1, (len(t.Choices)+per-1)/per)
+	page := min(max(0, p.Page), pages-1)
+	list := t.Choices[page*per : min(len(t.Choices), (page+1)*per)]
+	rows := tessControlRows(t)
+	var controls []string
+	for _, row := range rows {
+		switch row {
+		case "activities", "mode", "toggle", "remote":
+		case "stepper":
+			if len(list) == 0 {
+				controls = append(controls, row)
+			}
+		default:
+			controls = append(controls, row)
+		}
+	}
+	n := len(controls) + (len(list)+1)/2
+	if len(t.Commands) > 0 {
+		n += 3
+	}
+	if pages > 1 {
+		n++
+	}
+	y := pad + header + 2*gap
+	avail := r.h - pad - y
+	h := min(r.s(68), (avail+gap)/max(1, n)-gap)
+	if h < 1 || w < 1 {
+		r.setDash(zones, r.h)
+		return
+	}
+	y += max(0, (avail-n*(h+gap)+gap)/2)
+	for _, row := range controls {
+		at := image.Rect(left, y, right, y+h)
+		zones = append(zones, r.tessControl(row, at, t, pal, card, adj, 1)...)
+		y += h + gap
+	}
+	for i, c := range list {
+		cw := (w - gap) / 2
+		x := left + i%2*(cw+gap)
+		if i%2 == 0 && i == len(list)-1 {
+			cw = w
+		}
+		top := y + i/2*(h+gap)
+		key(image.Rect(x, top, x+cw, top+h), tag+c.Value, "", c.Label, c.Value == t.Selected)
+	}
+	y += (len(list) + 1) / 2 * (h + gap)
+	if pages > 1 {
+		if page > 0 {
+			key(image.Rect(left, y, left+2*h, y+h), "panel-prev", "chevron-left", "", false)
+		}
+		if page+1 < pages {
+			key(image.Rect(right-2*h, y, right, y+h), "panel-next", "chevron-right", "", false)
+		}
+		label := fmt.Sprintf("%d / %d", page+1, pages)
+		r.text(fc.label, label, (r.w-r.width(fc.label, label))/2, y+h/2+r.s(9), pal.sub)
+		y += h + gap
+	}
+	if len(t.Commands) > 0 {
+		// Rows of a five-column keypad. Directional controls surround OK,
+		// volume controls are on the right and missing keys leave gaps.
+		positions := [...]int{1, 11, 5, 7, 6, 0, 2, 12, 4, 14, 9}
+		cw := min((w-4*gap)/5, h*2)
+		x := (r.w - 5*cw - 4*gap) / 2
+		for _, k := range t.Commands {
+			if k.Position < 0 || k.Position >= len(positions) {
+				continue
+			}
+			pos := positions[k.Position]
+			start, top := x+pos%5*(cw+gap), y+pos/5*(h+gap)
+			key(image.Rect(start, top, start+cw, top+h), k.ID, k.Icon, "", false)
+		}
+	}
+	for i := range zones {
+		zones[i].tessRev = rev
+		zones[i].tessPanel = true
+	}
+	r.setDash(zones, r.h)
+}

@@ -29,6 +29,7 @@ type dashTile struct {
 	// Tessera page a tap goes to, one past it; ctl is one of a Tessera tile's controls (tessera.go).
 	tess, page int
 	tessRev    string // revision that supplied this control
+	tessPanel  bool   // a control on the focused Tessera tile
 	ctl        string
 }
 
@@ -116,8 +117,8 @@ func (d *Display) wanderedTap(dr drawnDrag, x, y int) bool {
 
 // dashAdjusting is the level a finger is sliding, for the tile to draw it.
 type dashAdjusting struct {
-	entity string
-	value  float64
+	entity, kind string
+	value        float64
 }
 
 var (

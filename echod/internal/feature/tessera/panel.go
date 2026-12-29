@@ -1,0 +1,147 @@
+package tessera
+
+import "time"
+
+// Panel is a focused view of one tile. It is local, never serialized, and
+// rebuilt from current values on every redraw.
+type Panel struct {
+	Tile Placed
+	Page int
+}
+
+type panelRef struct {
+	index       int
+	entity, rev string
+	page        int
+}
+
+func panelRows(p Placed) []string {
+	if p.Passive {
+		return nil
+	}
+	switch domain(p.Entity) {
+	case "select", "input_select":
+		if len(p.Choices) > 0 {
+			return []string{"stepper"}
+		}
+	case "number", "input_number":
+		if p.Level != nil {
+			return []string{"stepper", "slider"}
+		}
+	case "light":
+		if p.Level != nil {
+			return []string{"brightness", "toggle"}
+		}
+	case "timer":
+		if len(p.Keys["buttons"]) > 0 {
+			return []string{"buttons"}
+		}
+	case "remote":
+		return []string{"toggle", "activities", "remote"}
+	case "cover":
+		return []string{"buttons", "position", "tilt"}
+	case "humidifier":
+		return []string{"toggle", "setpoint", "slider", "mode"}
+	case "water_heater":
+		return []string{"setpoint", "mode"}
+	}
+	return nil
+}
+
+func PanelOpen() bool {
+	s := current.Load()
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.panel != nil
+}
+
+// OpenPanel is called only for a detail or a long press that didn't already
+// open one of the dashboard's own color, fan, climate, media or alarm sheets.
+func OpenPanel(i int, entity, rev string) bool {
+	s := current.Load()
+	if s == nil {
+		return false
+	}
+	_, t, active, ok := s.tile(i, entity, time.Now())
+	if !ok || active != rev {
+		return false
+	}
+	p := describe(t, tileOptions(t), screenLang())
+	if len(panelRows(p)) == 0 {
+		return false
+	}
+	s.mu.Lock()
+	if s.held[i].confirm {
+		delete(s.held, i)
+	}
+	s.panel = &panelRef{index: i, entity: entity, rev: rev}
+	s.mu.Unlock()
+	Changed.Emit(struct{}{})
+	return true
+}
+
+func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
+	s.mu.Lock()
+	ref := s.panel
+	s.mu.Unlock()
+	if ref == nil {
+		return false
+	}
+	if ref.index != i || ref.entity != p.Entity || ref.rev != rev {
+		p.Controls = nil
+		p.Level = nil
+		return false
+	}
+	p.Controls = panelRows(*p)
+	return true
+}
+
+func (s *Screen) panelView(v *View) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ref := s.panel
+	if ref == nil {
+		return
+	}
+	if ref.rev == v.Rev {
+		for _, page := range v.Pages {
+			for _, p := range page.Tiles {
+				if p.I == ref.index && p.Entity == ref.entity {
+					p.Controls = panelRows(p)
+					if len(p.Controls) > 0 {
+						v.Panel = &Panel{Tile: p, Page: ref.page}
+						return
+					}
+				}
+			}
+		}
+	}
+	s.panel = nil
+}
+
+// PanelNav changes only screen-local state. It never dispatches to HA.
+func PanelNav(i int, entity, rev, what string) {
+	s := current.Load()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	if p := s.panel; p != nil && p.index == i && p.entity == entity && p.rev == rev {
+		switch what {
+		case "panel-close":
+			if s.held[i].confirm {
+				delete(s.held, i)
+			}
+			s.panel = nil
+		case "panel-prev":
+			p.page = max(p.page-1, 0)
+		case "panel-next":
+			p.page++
+		}
+	}
+	s.mu.Unlock()
+	Changed.Emit(struct{}{})
+}

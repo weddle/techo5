@@ -30,6 +30,7 @@ type View struct {
 	Columns, Rows int
 	Home          int
 	Pages         []PageView
+	Panel         *Panel
 }
 
 // PageView is one page: its title, whether it is a detail page left out of the swipes and the dots, its
@@ -83,6 +84,7 @@ type Placed struct {
 	// for a thermostat, volume and playback for a player, buttons and position for a cover, brightness
 	// for a light, speed for a fan. Only those drawn here are kept.
 	Controls []string
+	ControlData
 	// Modes are a thermostat's modes, for its mode row; Volume is a player's, from 0 to 1, or -1.
 	Modes  []string
 	Volume float64
@@ -362,8 +364,10 @@ func chosenSub(choice string, x map[string]any) (string, bool) {
 
 // attrs is a tile's attributes, decoded.
 func attrs(raw json.RawMessage) map[string]any {
-	m := map[string]any{}
-	_ = json.Unmarshal(raw, &m)
+	var m map[string]any
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return map[string]any{}
+	}
 	return m
 }
 
@@ -466,7 +470,7 @@ func describe(t Tile, o options, lang string) Placed {
 	p.Taps, p.Detail = press.active(), press.detail
 	p.Passive = p.Gone || !p.Taps && !press.automatic
 	p.Toggle = strings.HasSuffix(press.call.Service, ".toggle")
-	if !p.Passive && o.Display != "watch" && o.Inline != "none" {
+	if !p.Passive {
 		p.Level = level(d, state, a)
 	}
 	if d == "weather" {
@@ -497,6 +501,8 @@ func describe(t Tile, o options, lang string) Placed {
 			}
 		}
 	}
+
+	p.controlData(t, o, a)
 
 	// The icon: the one the state message worked out, else the tile's own, else its domain's.
 	name, ok := iconName(t.Icon)
@@ -710,10 +716,31 @@ func level(domain, state string, a map[string]any) *Level {
 		if accessCover(a) {
 			return nil
 		}
-		if p, ok := num(a, "current_position"); ok {
+		if p, ok := num(a, "current_position"); ok && feature(a, coverPosition, true) {
 			return &Level{Kind: "position", Value: p, Min: 0, Max: 100, Step: 1}
 		}
-	case "climate":
+	case "humidifier":
+		n, ok := num(a, "humidity")
+		if !ok {
+			return nil
+		}
+		low, _ := num(a, "min_humidity")
+		high, ok := num(a, "max_humidity")
+		if !ok {
+			high = 100
+		}
+		step, _ := num(a, "target_humidity_step")
+		if step <= 0 {
+			step = 1
+		}
+		if high <= low {
+			return nil
+		}
+		return &Level{Kind: "humidity", Value: n, Min: low, Max: high, Step: step}
+	case "water_heater", "climate":
+		if domain == "water_heater" && !feature(a, heaterTemperature, true) {
+			return nil
+		}
 		t, ok := num(a, "temperature")
 		if !ok || state == "off" {
 			return nil
@@ -733,6 +760,9 @@ func level(domain, state string, a map[string]any) *Level {
 		}
 		return &Level{Kind: "temperature", Value: t, Min: lo, Max: hi, Step: step}
 	case "fan":
+		if !feature(a, fanSetSpeed, true) {
+			return nil
+		}
 		p, ok := num(a, "percentage")
 		if !ok {
 			return nil
@@ -746,7 +776,7 @@ func level(domain, state string, a map[string]any) *Level {
 		v, err := strconv.ParseFloat(state, 64)
 		lo, okLo := num(a, "min")
 		hi, okHi := num(a, "max")
-		if err != nil || !okLo || !okHi || hi <= lo {
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || !okLo || !okHi || hi <= lo {
 			return nil
 		}
 		step, _ := num(a, "step")
@@ -763,7 +793,9 @@ func withLevel(raw json.RawMessage, entity string, v float64) json.RawMessage {
 		a["brightness"] = v / 100 * 255
 	case "cover":
 		a["current_position"] = v
-	case "climate":
+	case "humidifier":
+		a["humidity"] = v
+	case "water_heater", "climate":
 		a["temperature"] = v
 	case "fan":
 		a["percentage"] = v
@@ -778,7 +810,7 @@ func withLevel(raw json.RawMessage, entity string, v float64) json.RawMessage {
 }
 
 // controlRows are the rows a card's controls (its option, as the add-on resolved it for the card's
-// size) come to, of those drawn here: a pair is its two rows, and a blind's slats are left out.
+// size) come to, of those drawn here. A pair is its two rows.
 func controlRows(domain, key string) []string {
 	var rows []string
 	switch key {
@@ -787,18 +819,25 @@ func controlRows(domain, key string) []string {
 	case "volume_playback":
 		rows = []string{"volume", "playback"}
 	case "buttons_tilt":
-		rows = []string{"buttons"}
+		rows = []string{"buttons", "tilt"}
 	case "position_tilt":
-		rows = []string{"position"}
+		rows = []string{"position", "tilt"}
 	default:
 		rows = []string{key}
 	}
 	drawn := map[string][]string{
 		"climate":      {"setpoint", "mode"},
 		"media_player": {"volume", "playback"},
-		"cover":        {"buttons", "position"},
-		"light":        {"brightness"},
-		"fan":          {"speed"},
+		"cover":        {"buttons", "position", "tilt"},
+		"timer":        {"buttons"}, "vacuum": {"buttons"},
+		"number": {"stepper", "slider"}, "input_number": {"stepper", "slider"},
+		"select": {"stepper"}, "input_select": {"stepper"},
+		"water_heater": {"setpoint", "mode"},
+		"humidifier":   {"setpoint", "mode", "slider", "toggle"},
+		"automation":   {"run", "toggle"}, "switch": {"toggle"}, "remote": {"toggle"}, "input_boolean": {"toggle"},
+		"scene": {"run"}, "script": {"run"}, "button": {"run"}, "input_button": {"run"},
+		"light": {"brightness", "toggle"},
+		"fan":   {"speed", "toggle"},
 	}[domain]
 	var out []string
 	for _, r := range rows {
@@ -814,8 +853,11 @@ func controlRows(domain, key string) []string {
 // hasSheet is whether the screen has a card for an entity of this domain, the sheet a long press opens:
 // a light's colors, a thermostat's controls, a player's music, a vacuum's keys.
 func hasSheet(domain string) bool {
-	return domain == "light" || domain == "fan" || domain == "climate" || domain == "media_player" || domain == "alarm_control_panel" ||
-		domain == "vacuum"
+	switch domain {
+	case "light", "fan", "climate", "media_player", "alarm_control_panel", "vacuum", "cover", "humidifier", "timer", "remote", "number", "input_number", "select", "input_select", "water_heater":
+		return true
+	}
+	return false
 }
 
 // coverMark is what names a player's cover as it is now: the mark in the extras, which the add-on makes

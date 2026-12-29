@@ -43,6 +43,7 @@ type pending struct {
 	state                           string
 	level                           *float64
 	confirm                         bool
+	tilt                            bool
 }
 
 // life is how long p stands.
@@ -65,7 +66,9 @@ func (p pending) over(t Tile) Tile {
 		return t
 	}
 	t.State = p.state
-	if p.level != nil {
+	if p.tilt && p.level != nil {
+		t.A = withTilt(t.A, *p.level)
+	} else if p.level != nil {
 		t.A = withLevel(t.A, t.Entity, *p.level)
 	}
 	return t
@@ -76,8 +79,9 @@ type Screen struct {
 	recv *Receiver
 	grid grid
 
-	mu   sync.Mutex
-	held map[int]pending
+	mu    sync.Mutex
+	held  map[int]pending
+	panel *panelRef
 }
 
 // current is the screen, while the Tessera screen switch is on.
@@ -142,6 +146,7 @@ func (s *Screen) View(now time.Time) View {
 	s.mu.Unlock()
 	var v View
 	s.recv.with(func(l *Layout) { v = view(l, s.grid, now, held) })
+	s.panelView(&v)
 	return v
 }
 
@@ -254,28 +259,14 @@ func CancelPending() {
 	if s := current.Load(); s != nil {
 		s.mu.Lock()
 		clear(s.held)
+		s.panel = nil
 		s.mu.Unlock()
 	}
 }
 
 // SetLevel calls the action that sets tile i's level to v, and shows it until Home Assistant says.
 func (s *Screen) SetLevel(i int, entity string, v float64, now time.Time) {
-	raw, t, rev, ok := s.tile(i, entity, now)
-	if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
-		return
-	}
-	p := describe(t, tileOptions(t), screenLang())
-	if p.Passive {
-		return
-	}
-	if p.Level != nil {
-		v = snap(v, *p.Level)
-	} else if domain(t.Entity) == "media_player" && slices.Contains(p.Controls, "volume") && p.Volume >= 0 {
-		v = min(100, max(0, v))
-	} else {
-		return
-	}
-	s.setLevel(i, raw, t, rev, v, now)
+	s.adjust(i, entity, "", v, now)
 }
 
 // setLevel is SetLevel on tile i as Home Assistant last said (raw) and as it is shown (t).
@@ -348,6 +339,13 @@ func tapService(entity, state string) (string, bool) {
 		return d + ".turn_on", true
 	case "button", "input_button":
 		return d + ".press", true
+	case "timer":
+		if state == "active" {
+			return "timer.pause", true
+		}
+		if state == "idle" || state == "paused" {
+			return "timer.start", true
+		}
 	case "media_player":
 		if state == "off" || state == "standby" {
 			return "media_player.turn_on", true
@@ -378,6 +376,11 @@ func tapOutcome(entity, state string) (string, bool) {
 			return "unlocking", true
 		}
 		return "locking", true
+	case "timer":
+		if state == "active" {
+			return "paused", true
+		}
+		return "active", true
 	case "media_player":
 		switch state {
 		case "playing":
@@ -413,6 +416,10 @@ func levelCall(entity, state string, v float64) (component.Call, string, bool) {
 			next = "closed"
 		}
 		return call("cover.set_cover_position", "position", next)
+	case "humidifier":
+		return call("humidifier.set_humidity", "humidity", state)
+	case "water_heater":
+		return call("water_heater.set_temperature", "temperature", state)
 	case "climate":
 		return call("climate.set_temperature", "temperature", state)
 	case "fan":
@@ -601,6 +608,7 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 	if p.Passive {
 		return
 	}
+	s.panelControls(&p, i, rev)
 	call := func(service string, data map[string]string, next string) {
 		c := component.Call{Service: service, Data: map[string]string{"entity_id": t.Entity}}
 		for k, v := range data {
@@ -614,28 +622,21 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 			s.drop(i)
 		}
 	}
+	if s.otherControl(i, raw, t, rev, p, what, now, call) {
+		return
+	}
 	switch d := domain(t.Entity); {
-	case d == "climate" && slices.Contains(p.Controls, "setpoint") && (what == "down" || what == "up"):
-		l := level(d, t.State, attrs(t.A))
-		if l == nil {
-			return
-		}
-		step := l.Step
-		if what == "down" {
-			step = -step
-		}
-		s.setLevel(i, raw, t, rev, snap(l.Value+step, *l), now)
 	case d == "climate" && slices.Contains(p.Controls, "mode") && strings.HasPrefix(what, "mode:") && slices.Contains(p.Modes, strings.TrimPrefix(what, "mode:")):
 		mode := strings.TrimPrefix(what, "mode:")
 		call("climate.set_hvac_mode", map[string]string{"hvac_mode": mode}, mode)
-	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "open":
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "open" && feature(attrs(t.A), coverOpen, true):
 		if guarded(t, "cover.open_cover") && !s.sure(i, raw, rev, "cover.open_cover", now) {
 			return
 		}
 		call("cover.open_cover", nil, "opening")
-	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "close":
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "close" && feature(attrs(t.A), coverClose, true):
 		call("cover.close_cover", nil, "closing")
-	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "stop":
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "stop" && feature(attrs(t.A), coverStop, true):
 		call("cover.stop_cover", nil, "")
 	}
 }
@@ -646,7 +647,7 @@ func snap(v float64, l Level) float64 {
 	if l.Step > 0 {
 		v = l.Min + math.Round((v-l.Min)/l.Step)*l.Step
 	}
-	return math.Round(v*100) / 100
+	return min(max(math.Round(v*1e6)/1e6, l.Min), l.Max)
 }
 
 // vacuumExtras puts what the add-on sends a vacuum's tile beyond its attributes into a, for its sheet:

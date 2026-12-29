@@ -439,9 +439,9 @@ func TestControls(t *testing.T) {
 	for _, c := range []struct{ domain, key, want string }{
 		{"climate", "setpoint_mode", "setpoint mode"},
 		{"media_player", "volume_playback", "volume playback"},
-		{"cover", "position_tilt", "position"},
-		{"cover", "tilt", ""},
-		{"light", "toggle", ""},
+		{"cover", "position_tilt", "position tilt"},
+		{"cover", "tilt", "tilt"},
+		{"light", "toggle", "toggle"},
 		{"light", "brightness", "brightness"},
 		{"fan", "speed", "speed"},
 		{"sensor", "playback", ""},

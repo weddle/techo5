@@ -15,6 +15,7 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/notify"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/remind"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/video"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
 )
@@ -495,8 +496,8 @@ func (d *Display) tileHeld() {
 	}
 	d.pressClear() // what it was pressing has answered
 	if t.tess > 0 {
-		if t.tessCanHold() {
-			d.tessSheet(t.entity)
+		if !t.tessPanel && !tessera.PanelOpen() && t.tessCanHold() {
+			d.tessDetail(t)
 		}
 	} else {
 		d.longPress(t)
@@ -544,7 +545,7 @@ func (r *renderer) dashHandle(s scene) {
 // dashSheetUp is whether one of the dashboard's sheets, or the music library, is over its page: the
 // page is not going anywhere under one, and the handle is not drawn.
 func (s *scene) dashSheetUp() bool {
-	return s.dashColor != nil || s.dashMedia != nil || s.dashClimate != nil || s.dashFan != nil || s.dashLibrary != nil || s.dashAlarm != nil || s.dashVacuum != nil
+	return s.dashColor != nil || s.dashMedia != nil || s.dashClimate != nil || s.dashFan != nil || s.dashLibrary != nil || s.dashAlarm != nil || s.dashVacuum != nil || s.tessera.Panel != nil
 }
 
 // dashHandleAt is whether x, y is on the handle: the edge strip beside it, taller than the bar.

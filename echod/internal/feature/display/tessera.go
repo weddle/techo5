@@ -250,6 +250,10 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		r.setDash(nil, r.h)
 		return
 	}
+	if v.Panel != nil {
+		r.tessPanel(v.Panel, v.Rev, adj, pal)
+		return
+	}
 	page = min(max(page, 0), len(v.Pages)-1)
 	p := v.Pages[page]
 	var zones []dashTile
@@ -539,9 +543,9 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	// A level: a bar along the foot shows where it is, and is the sign a finger can slide it. While one
 	// does, the whole tile fills to the level instead.
 	value := t.Value
-	sliding := t.Level != nil && adj.entity == t.Entity
+	sliding := t.Level != nil && adj.entity == t.Entity && adj.kind == t.Level.Kind
 	controls := tessControlRows(t)
-	if l := t.Level; l != nil && l.Max > l.Min {
+	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min {
 		v := l.Value
 		if sliding {
 			v = adj.value
@@ -554,7 +558,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 				c := lerp(card, pal.active, 0.35)
 				r.roundFill(fill, pal.rad, c, c)
 			}
-			value = a.Label(v)
+			value = tessLevelLabel(t, a, v)
 		}
 		if !sliding && len(controls) == 0 && frac > 0 && (t.On || l.Kind == "temperature") {
 			inset := r.s(16)
@@ -769,6 +773,10 @@ func tessControlRows(t tessera.Placed) []string {
 		switch {
 		case row == "mode" && len(t.Modes) == 0:
 		case row == "volume" && t.Volume < 0:
+		case row == "stepper" && len(t.Choices) == 0 && t.Level == nil:
+		case row == "tilt" && t.Tilt == nil && len(t.Keys[row]) == 0:
+		case (row == "toggle" || row == "run" || row == "buttons") && len(t.Keys[row]) == 0:
+		case row == "slider" && t.Level == nil:
 		case (row == "setpoint" || row == "brightness" || row == "position" || row == "speed") && t.Level == nil:
 		default:
 			out = append(out, row)
@@ -807,6 +815,16 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		}
 		return zones
 	}
+	if a.Dx() < 1 || a.Dy() < 1 {
+		return nil
+	}
+	if list := t.Keys[row]; len(list) > 0 {
+		icons, ctls, lit := make([]string, len(list)), make([]string, len(list)), make([]bool, len(list))
+		for i, key := range list {
+			icons[i], ctls[i], lit[i] = key.Icon, key.ID, key.Lit
+		}
+		return keys(icons, ctls, lit)
+	}
 	switch row {
 	case "playback":
 		play := "play"
@@ -814,27 +832,45 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 			play = "pause"
 		}
 		return keys([]string{"skip-previous", play, "skip-next"}, []string{"prev", "play", "next"}, []bool{false, t.On, false})
-	case "buttons":
-		return keys([]string{"arrow-up", "stop", "arrow-down"}, []string{"open", "stop", "close"}, []bool{false, false, false})
-	case "setpoint":
+	case "setpoint", "stepper":
 		// Kept together: the steps either side of the number, not at the far ends of a page.
 		if extra := a.Dx() - a.Dy()*7; extra > 0 {
 			a.Min.X, a.Max.X = a.Min.X+extra/2, a.Max.X-extra/2
 		}
 		w := min(a.Dy()*3/2, a.Dx()/3)
 		down, up := image.Rect(a.Min.X, a.Min.Y, a.Min.X+w, a.Max.Y), image.Rect(a.Max.X-w, a.Min.Y, a.Max.X, a.Max.Y)
-		button(down, "minus", false)
-		button(up, "plus", false)
-		v := t.Level.Value
-		if adj.entity == t.Entity {
-			v = adj.value
+		prev, next := "down", "up"
+		var label string
+		if len(t.Choices) > 0 && row == "stepper" {
+			button(down, "chevron-left", false)
+			button(up, "chevron-right", false)
+			prev, next, label = tessChoiceStep(t)
+		} else if l := t.Level; l != nil {
+			button(down, "minus", false)
+			button(up, "plus", false)
+			v := l.Value
+			if adj.entity == t.Entity && adj.kind == l.Kind {
+				v = adj.value
+			}
+			label = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, v)
+		} else {
+			return nil
 		}
 		size := int(float64(sc(30))*float64(a.Dy())/float64(max(r.s(sc(48)), 1)) + 0.5)
-		face, s := r.setpointText(v, size, up.Min.X-down.Max.X-r.s(sc(8)))
-		if face != nil {
-			r.text(face, s, a.Min.X+(a.Dx()-r.width(face, s))/2, a.Min.Y+a.Dy()/2+a.Dy()*11/48, pal.text)
+		room := up.Min.X - down.Max.X - r.s(sc(8))
+		face := r.textFace(true, size)
+		if l := t.Level; l != nil && l.Kind == "temperature" {
+			v := l.Value
+			if adj.entity == t.Entity && adj.kind == l.Kind {
+				v = adj.value
+			}
+			face, label = r.setpointText(v, size, room)
 		}
-		return []dashTile{zone(down, "down"), zone(up, "up")}
+		if face != nil && room > 0 {
+			label = r.fit(face, label, room)
+			r.text(face, label, a.Min.X+(a.Dx()-r.width(face, label))/2, a.Min.Y+a.Dy()/2+a.Dy()*11/48, pal.text)
+		}
+		return []dashTile{zone(down, prev), zone(up, next)}
 	case "mode":
 		face := r.textFace(false, sc(18))
 		if face == nil {
@@ -847,11 +883,15 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		for j, m := range t.Modes[:n] {
 			at := image.Rect(a.Min.X+j*(w+gap), a.Min.Y, a.Min.X+j*(w+gap)+w, a.Max.Y)
 			c, tc := key, pal.text
-			if m == t.State || t.State == "" && m == "off" {
+			if m == t.Selected || t.Selected == "" && m == "off" {
 				c, tc = pal.accent, pal.bg
 			}
 			r.roundFill(at, float64(at.Dy())/2, c, c)
-			s := r.fit(face, climateWord(m), w-r.s(sc(12)))
+			label := m
+			if tesseraDomain(t.Entity) == "climate" {
+				label = climateWord(m)
+			}
+			s := r.fit(face, label, w-r.s(sc(12)))
 			r.text(face, s, at.Min.X+(w-r.width(face, s))/2, at.Min.Y+at.Dy()/2+r.s(sc(7)), tc)
 			zones = append(zones, zone(at, "mode:"+m))
 		}
@@ -863,15 +903,30 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	switch row {
 	case "volume":
 		l.Kind, l.Value, l.Max, l.Step, icon = "volume", math.Round(t.Volume*100), 100, 1, "volume-high"
+	case "tilt":
+		if t.Tilt == nil {
+			return nil
+		}
+		l.Kind, l.Value, l.Min, l.Max, l.Step, icon = t.Tilt.Kind, t.Tilt.Value, t.Tilt.Min, t.Tilt.Max, t.Tilt.Step, "blinds"
 	default:
+		if t.Level == nil {
+			return nil
+		}
 		l.Kind, l.Value, l.Min, l.Max, l.Step = t.Level.Kind, t.Level.Value, t.Level.Min, t.Level.Max, t.Level.Step
 		icon = map[string]string{"position": "window-shutter-open", "speed": "fan"}[row]
-		if icon == "" {
-			icon = "brightness-6"
+		switch l.Kind {
+		case "value":
+			icon = "tune"
+		case "humidity":
+			icon = "water-percent"
+		default:
+			if icon == "" {
+				icon = "brightness-6"
+			}
 		}
 	}
 	v := l.Value
-	if adj.entity == t.Entity {
+	if adj.entity == t.Entity && adj.kind == l.Kind {
 		v = adj.value
 	}
 	if l.Max <= l.Min {
@@ -885,10 +940,10 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	}
 	r.mdiIconIn(icon, image.Rect(a.Min.X+r.s(sc(6)), a.Min.Y, a.Min.X+r.s(sc(6))+a.Dy(), a.Max.Y), sc(24), pal.text)
 	if face := r.textFace(true, sc(18)); face != nil {
-		s := l.Label(v)
+		s := r.fit(face, tessLevelLabel(t, l, v), max(0, a.Dx()-a.Dy()-r.s(sc(28))))
 		r.text(face, s, a.Max.X-r.s(sc(16))-r.width(face, s), a.Min.Y+a.Dy()/2+r.s(sc(7)), pal.text)
 	}
-	z := zone(a, "")
+	z := zone(a, "slider")
 	z.adjust = &l
 	return []dashTile{z}
 }
@@ -946,7 +1001,21 @@ func (d *Display) tessTap(x, y int) {
 	if d.colorTap(x, y) {
 		return // a sheet is up, and takes it
 	}
-	t := d.tileAt(x, y)
+	d.tessTapZone(d.tileAt(x, y))
+}
+
+func (d *Display) tessTapZone(t *dashTile) {
+	if tessera.PanelOpen() {
+		if t != nil && t.tessPanel && t.tessCurrent() {
+			if strings.HasPrefix(t.ctl, "panel-") {
+				tessera.PanelNav(t.tess-1, t.entity, t.tessRev, t.ctl)
+			} else {
+				d.tessControl(t.tess-1, t.entity, t.ctl)
+			}
+			d.wake()
+		}
+		return
+	}
 	switch {
 	case t == nil:
 		if config.Get().Screen.ClockTap == "" {
@@ -973,7 +1042,7 @@ func (d *Display) tessTap(x, y int) {
 		go home.Get().ShowCamera(t.entity, cameraScreenTime())
 	case t.tess > 0:
 		if tessera.Tap(t.tess-1, t.entity) {
-			d.tessSheet(t.entity)
+			d.tessDetail(t)
 		}
 	}
 }
@@ -1057,7 +1126,7 @@ func (d *Display) tessMove(x, y int) {
 	if dr.sliding {
 		a := dr.tile.adjust
 		dr.value = a.Snap(a.Value + float64(dx)/float64(dr.tile.r.Dx())*(a.Max-a.Min))
-		d.dashAdjust = dashAdjusting{entity: a.Entity, value: dr.value}
+		d.dashAdjust = dashAdjusting{entity: a.Entity, kind: a.Kind, value: dr.value}
 	}
 }
 
@@ -1079,8 +1148,8 @@ func (d *Display) tessRelease(x, y int) {
 	case dr.held:
 	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
-		tessera.SetLevel(dr.tile.tess-1, dr.tile.entity, dr.value)
-	case dr.scrolling && abs(x-dr.at.X) > d.r.s(tessSwipe):
+		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)
+	case dr.scrolling && !tessera.PanelOpen() && abs(x-dr.at.X) > d.r.s(tessSwipe):
 		v, _ := tessera.Current()
 		step := 1
 		if x > dr.at.X {
@@ -1089,8 +1158,8 @@ func (d *Display) tessRelease(x, y int) {
 		if next, ok := turnPage(v, page, step); ok {
 			d.tessGo(next)
 		}
-	case d.wanderedTap(dr, x, y):
-		d.tessTap(dr.at.X, dr.at.Y)
+	case d.wanderedTap(dr, x, y) && dr.tile.sameTessZone(d.tileAt(dr.at.X, dr.at.Y)):
+		d.tessTapZone(dr.tile)
 	}
 	d.wake()
 }

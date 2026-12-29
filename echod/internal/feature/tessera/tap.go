@@ -57,6 +57,10 @@ func plan(t Tile, o options) tapPlan {
 		// Tessera keeps the media ID and speaker on the server. Play/pause
 		// here would act on whatever happens to be playing instead.
 		return tapPlan{}
+	case d == "select" || d == "input_select" || d == "input_number" || d == "number" || d == "humidifier" || d == "water_heater":
+		return tapPlan{detail: true}
+	case d == "remote" && (feature(attrs(t.A), remoteActivity, false) || len(attrs(t.X)) > 0 && attrs(t.X)["keys"] != nil):
+		return tapPlan{detail: true}
 	case d == "climate" || d == "alarm_control_panel" || d == "vacuum":
 		return tapPlan{detail: true}
 	case d == "lock" && t.State == "locked" && o.Guard == lockOnly:
