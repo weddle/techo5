@@ -16,11 +16,14 @@ type Playback struct {
 	Updated                     int64
 	Tint                        [2]color.RGBA
 	Controls                    *PlayerControls `json:"-"`
+	Following                   bool            `json:"-"`
+	Outputs                     *SpeakerMenu    `json:"-"`
 	UntimedSince                time.Time       `json:"-"`
 }
 
 func (t *Tile) clearPlayer() {
 	t.playerFrame = 0
+	t.outputs = nil
 	t.untimedAt = time.Time{}
 }
 
@@ -102,11 +105,15 @@ func playback(t Tile, o options, a, x map[string]any, lang string) *Playback {
 		Position: -1,
 	}
 	p.Controls = t.playerControls(o, a, x)
+	p.Following, p.Outputs = t.following, t.speakerMenu(o)
 	if t.State == "playing" {
 		p.Play = feature(a, 1, true) // pause
 		if t.playerFrame != 0 && t.linked {
 			p.UntimedSince = t.untimedAt
 		}
+	}
+	if p.Following {
+		p.Previous, p.Play, p.Next = false, false, false
 	}
 	if t.State != "playing" && t.State != "paused" && t.State != "buffering" && t.State != "idle" {
 		return p

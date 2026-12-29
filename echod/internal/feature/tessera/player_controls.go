@@ -3,6 +3,7 @@ package tessera
 import (
 	"encoding/hex"
 	"image/color"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -56,48 +57,50 @@ func playerTint(s string) [2]color.RGBA {
 func playerSources(x map[string]any) (string, []string) {
 	current, _ := x["so"].(string)
 	list, _ := x["sl"].([]any)
-	if current == "" || len(list) < 2 || len(list) > 16 {
-		return "", nil
-	}
-	names := make([]string, 0, len(list))
-	seen := make([]string, 0, len(list))
-	found := false
-	for _, item := range list {
-		name, ok := item.(string)
-		if !ok || name == "" || len(name) > 44 || strings.Join(strings.Fields(name), " ") != name || !literalText(name) || strings.Contains(name, "://") {
-			return "", nil
-		}
-		for _, r := range name {
-			if !unicode.IsPrint(r) || r == utf8.RuneError {
-				return "", nil
-			}
-		}
-		canonical := norm.NFKC.String(name)
-		for _, prior := range seen {
-			if strings.EqualFold(canonical, prior) {
-				return "", nil
-			}
-		}
-		seen = append(seen, canonical)
-		names = append(names, name)
-		found = found || name == current
-	}
-	if !found {
+	names := playerNames(list)
+	if len(names) < 2 || !slices.Contains(names, current) {
 		return "", nil
 	}
 	return current, names
 }
 
-func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
-	if t.playerFrame == 0 || !t.linked || t.grant == 0 || t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 ||
-		domain(t.Entity) != "media_player" || strings.HasSuffix(t.Entity, ".all") || !plan(t, o).detail ||
-		o.isPress(t) || o.Ask || o.Guard != "" || len(o.Act) != 0 || o.Display == "watch" || o.Display == "favorite" {
+func playerNames(list []any) []string {
+	if len(list) == 0 || len(list) > 16 {
 		return nil
 	}
-	for _, key := range []string{"ct", "sf", "sv", "in", "ic"} {
-		if _, present := x[key]; present {
+	names := make([]string, 0, len(list))
+	seen := make([]string, 0, len(list))
+	for _, item := range list {
+		name, ok := item.(string)
+		if !ok || name == "" || len(name) > 44 || strings.Join(strings.Fields(name), " ") != name || !literalText(name) || strings.Contains(name, "://") {
 			return nil
 		}
+		for _, r := range name {
+			if !unicode.IsPrint(r) || r == utf8.RuneError {
+				return nil
+			}
+		}
+		canonical := norm.NFKC.String(name)
+		for _, prior := range seen {
+			if strings.EqualFold(canonical, prior) {
+				return nil
+			}
+		}
+		seen = append(seen, canonical)
+		names = append(names, name)
+	}
+	return names
+}
+
+func (t Tile) playerEligible(o options) bool {
+	return t.playerFrame != 0 && t.linked && t.grant != 0 && t.Slot != nil && validTileData(t) &&
+		domain(t.Entity) == "media_player" && t.Entity != "media_player.all" && plan(t, o).detail &&
+		!o.isPress(t) && !o.Ask && o.Guard == "" && len(o.Act) == 0 && o.Display != "watch" && o.Display != "favorite"
+}
+
+func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
+	if t.following || !t.playerEligible(o) {
+		return nil
 	}
 	// mf may contain historical features. Only current HA capabilities can
 	// justify a command, and an omitted shuffle or repeat value is unknown.
@@ -137,9 +140,13 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 		return nil
 	}
 	if flags&selectSource != 0 {
-		c.Source, c.Sources = playerSources(x)
+		if m := t.outputs; m != nil {
+			c.Source, c.Sources = m.input, slices.Clone(m.inputs)
+		} else {
+			c.Source, c.Sources = playerSources(x)
+		}
 	}
-	if !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && c.Source == "" {
+	if !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && len(c.Sources) == 0 {
 		return nil
 	}
 	return c

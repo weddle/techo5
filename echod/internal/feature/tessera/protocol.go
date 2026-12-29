@@ -173,6 +173,8 @@ type Tile struct {
 	instrument  *instrumentLink // one current, fully described console tile
 	lampScope   uint64          // one full state of a parent lamp, never serialized
 	lampRows    []LampSetting   // immutable, private to this frame
+	outputs     *playerOutputs  // private manager labels for this complete player report
+	following   bool            // reported state belongs to another player, whose identity is never retained
 	playerFrame uint64          // changes with the player or its media, even within the same layout revision
 	untimedAt   time.Time       // first complete untimed playing report for the current title
 
@@ -265,6 +267,8 @@ func (l *Layout) clone() *Layout {
 	out.refresh = l.refresh
 	for i := range out.Tiles {
 		out.Tiles[i].forgetLightSettings()
+		out.Tiles[i].following = l.Tiles[i].following
+		out.Tiles[i].takeOutputs(false)
 	}
 	return &out
 }
@@ -802,6 +806,7 @@ func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
 		t.markEnergy(r)
 		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
 		t.playerFrame = t.mediaFrame()
+		t.takeOutputs(r.managerLink() != 0)
 		t.untimedAt = untimedStart(t, nil)
 		t.protect()
 		t.takeMembers(r.groupLink(domain(t.Entity)))
@@ -885,6 +890,9 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		// same revision. A previous gesture cannot cross that boundary.
 		r.clearLampPicker()
 		for i := range a.Tiles {
+			if a.Tiles[i].playerFrame != 0 {
+				a.Tiles[i].playerFrame = a.Tiles[i].mediaFrame()
+			}
 			if a.Tiles[i].lampScope != 0 {
 				a.Tiles[i].lampScope = lightFrames.Add(1)
 			}
@@ -975,6 +983,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	}
 	old.bindLightSettings(domain(t.Entity) == "light" && t.A != nil && r.managerLink() != 0)
 	old.playerFrame = t.mediaFrame()
+	old.takeOutputs(r.managerLink() != 0)
 	old.protect()
 	if old.privateText() {
 		r.active.protectBars()

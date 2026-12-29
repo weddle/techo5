@@ -65,6 +65,8 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{local: t.grant != 0 && (o.Tap == "" || o.Tap == "auto")}
 	case t.liveEnergy(o) != "":
 		return tapPlan{detail: true}
+	case t.following && (o.Tap == "action" || o.Tap == "toggle"):
+		return tapPlan{}
 	case o.Tap == "action":
 		return tapPlan{call: tileAction(t, o)}
 	case o.Tap == "run":

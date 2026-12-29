@@ -163,6 +163,9 @@ func (o options) press(t Tile, hold bool) (press, bool) {
 	case "settings", "standby":
 		p.local = words
 	case "card", "toggle", "none":
+		if words == "toggle" && t.following {
+			return press{}, false
+		}
 		d := domain(t.Entity)
 		if p.event || d == "screen" || !validTileEntity(t.Entity) || words == "toggle" && !canToggle(d) {
 			return press{}, false

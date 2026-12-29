@@ -775,6 +775,11 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 
 	p.controlData(t, o, a)
+	if t.following {
+		// None of the report's flags, volume or artwork belong to the
+		// tile entity. Keep its readout and the linked manager menu.
+		p.Cover, p.Volume, p.Controls, p.Level, p.NoInline = "", -1, nil, nil, true
+	}
 	if o.isPress(t) {
 		p.PressGrant = t.grant
 		if len(o.ButtonTap) != 0 || o.Display == "favorite" {

@@ -18,6 +18,10 @@ func (r *Receiver) dropMembers() {
 	}
 	for i := range r.active.Tiles {
 		t := &r.active.Tiles[i]
+		if t.outputs != nil {
+			t.clearPlayer()
+			r.active.relink = true
+		}
 		if t.lamps != nil || t.covers != nil || t.lampScope != 0 {
 			t.lampScope, t.lampRows = 0, nil
 			t.lamps, t.covers = nil, nil
