@@ -339,7 +339,7 @@ func (c Capabilities) clone() Capabilities {
 // device is.
 func (r *Receiver) takes(caps Capabilities) {
 	r.mu.Lock()
-	changed := r.caps.columns != caps.columns || r.caps.rows != caps.rows
+	changed := r.caps.columns != caps.columns || r.caps.rows != caps.rows || r.caps.places() != caps.places()
 	r.caps = caps.clone()
 	if changed {
 		// A transaction begun against the old grid cannot cross a rotation.
@@ -649,7 +649,7 @@ func (r *Receiver) readPage(raw []byte, l *Layout, bar bool) (Page, string) {
 		bar && wire.Items == nil || !r.validBar(wire.Items) {
 		return Page{}, errInvalid
 	}
-	if len(wire.Sections) > 0 && (bar || !wire.Sections.fits(r.layoutGrid(l))) {
+	if len(wire.Sections) > 0 && (bar || !wire.Sections.fits(r.layoutGrid(l)) || wire.Sections.hasPlaces() && !r.caps.places()) {
 		return Page{}, errSections
 	}
 	wire.P = *wire.Index

@@ -3,6 +3,7 @@ package tessera
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -14,6 +15,8 @@ type Section struct {
 	Col, Row, Cols, Rows  int
 	Icon, Title, Summary  string
 	Contrast, InvertTiles bool
+	Place                 string // console or widgets, never inferred from a title
+	Light                 bool
 }
 
 type sections []Section
@@ -46,10 +49,21 @@ func (s *sections) UnmarshalJSON(raw []byte) error {
 				return badSections
 			}
 		}
-		if flags != 0 && flags != 1 && flags != 3 || !p.valid(9, 9) {
+		switch flags {
+		case 0, 1, 3:
+			p.Contrast, p.InvertTiles = flags&1 != 0, flags&2 != 0
+		case 4, 20:
+			p.Place, p.Light = "console", flags == 20
+		case 8:
+			p.Place = "widgets"
+		default:
 			return badSections
 		}
-		p.Contrast, p.InvertTiles = flags&1 != 0, flags&2 != 0
+		// A special place has no title, icon or summary. A plain section
+		// still needs a real title, even on a receiver supporting places.
+		if p.Place != "" && string(fields[4]) != `""` || !p.valid(9, 9) {
+			return badSections
+		}
 	}
 	*s = out
 	return nil
@@ -63,23 +77,62 @@ func (p Section) MarshalJSON() ([]byte, error) {
 	if p.InvertTiles {
 		flags |= 2
 	}
+	switch p.Place {
+	case "console":
+		flags = 4
+		if p.Light {
+			flags |= 16
+		}
+	case "widgets":
+		flags = 8
+	}
 	return json.Marshal([8]any{p.Col, p.Row, p.Cols, p.Rows, p.Icon, p.Title, p.Summary, flags})
 }
 
 func (p Section) valid(cols, rows int) bool {
-	return p.Col >= 0 && p.Row >= 0 && p.Cols >= 1 && p.Rows >= 1 &&
-		p.Cols <= cols-p.Col && p.Rows <= rows-p.Row &&
-		strings.TrimSpace(p.Title) != "" && len(p.Title) <= 48 && len(p.Summary) <= 48 &&
-		(!p.InvertTiles || p.Contrast)
+	if p.Col < 0 || p.Row < 0 || p.Cols < 1 || p.Rows < 1 || p.Cols > cols-p.Col || p.Rows > rows-p.Row {
+		return false
+	}
+	if p.Place != "" {
+		return (p.Place == "console" || p.Place == "widgets" && !p.Light) && p.Icon == "" && p.Title == "" && p.Summary == "" && !p.Contrast && !p.InvertTiles
+	}
+	return !p.Light && strings.TrimSpace(p.Title) != "" && len(p.Title) <= 48 && len(p.Summary) <= 48 && (!p.InvertTiles || p.Contrast)
+}
+
+// Places remain opt-in on an experimental receiver. They require both
+// names. Never enable them merely because ordinary sections are supported.
+func (c Capabilities) places() bool {
+	return slices.Contains(c.Features, "sections") && slices.Contains(c.Features, "places")
+}
+func (s sections) hasPlaces() bool {
+	for _, p := range s {
+		if p.Place != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s sections) fits(cols, rows int) bool {
 	if len(s) > 16 {
 		return false
 	}
+	sidebar, console := 0, -1
 	for i, p := range s {
 		if !p.valid(cols, rows) {
 			return false
+		}
+		switch p.Place {
+		case "widgets":
+			if sidebar != 0 || p.Row != 0 || p.Col != 0 || p.Rows != rows || p.Cols >= cols {
+				return false
+			}
+			sidebar = p.Cols
+		case "console":
+			if console != -1 || p.Row != 0 || p.Col+p.Cols != cols || p.Rows >= rows {
+				return false
+			}
+			console = p.Col
 		}
 		for _, q := range s[:i] {
 			if q.overlaps(p.Col, p.Row, p.Cols, p.Rows) {
@@ -87,7 +140,7 @@ func (s sections) fits(cols, rows int) bool {
 			}
 		}
 	}
-	return true
+	return console == -1 || console == sidebar
 }
 
 func (p Section) overlaps(x, y, w, h int) bool {
@@ -118,8 +171,8 @@ func (r *Receiver) sectionSums(raw []byte) string {
 	if len(list) == 0 || len(msg.T) != len(list) {
 		return r.refuse(errSections)
 	}
-	for _, v := range msg.T {
-		if v == nil || len(*v) > 48 {
+	for i, v := range msg.T {
+		if v == nil || len(*v) > 48 || list[i].Place != "" && *v != "" {
 			return r.refuse(errSections)
 		}
 	}

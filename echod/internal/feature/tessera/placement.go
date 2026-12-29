@@ -37,13 +37,14 @@ func (r *Receiver) validCells(l *Layout) bool {
 		return false
 	}
 	for _, p := range l.Pages {
-		if !p.Sections.fits(cols, rows) {
+		if !p.Sections.fits(cols, rows) || p.Sections.hasPlaces() && !r.caps.places() {
 			return false
 		}
 	}
 	cells := cols * rows
 	used := make(map[int]bool, len(l.Tiles))
 	keys := map[[2]int]bool{}
+	seats := map[int]int{}
 	for i, t := range l.Tiles {
 		if t.I != i || t.Entity == "" || !validTileData(t) {
 			return false
@@ -83,6 +84,14 @@ func (r *Receiver) validCells(l *Layout) bool {
 		s := l.Pages[slot/cells].Sections
 		if len(s) > 0 && (w == cols && h == rows || !s.allows(slot%cols, slot%cells/cols, w, h)) {
 			return false
+		}
+		for _, section := range s {
+			if section.Place == "console" && section.overlaps(slot%cols, slot%cells/cols, w, h) {
+				seats[slot/cells]++
+				if seats[slot/cells] > 4 {
+					return false
+				}
+			}
 		}
 		for y := range h {
 			for x := range w {
