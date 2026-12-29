@@ -48,6 +48,9 @@ func TestTesseraPlayerInlineLayouts(t *testing.T) {
 				if k.ctl == "slider" && (k.tessVertical != tc.vertical || k.adjust == nil || k.adjust.Kind != "volume" || k.tessTrack.Empty()) {
 					t.Fatalf("%+v volume direction or track", tc)
 				}
+				if k.ctl == "slider" && tc.size == "full" && tc.w == 234 && k.r.Dx() < 4*tessMinKey {
+					t.Fatalf("%+v volume rail lost room to outer margins", tc)
+				}
 				if k.ctl == "tile:mute" || k.ctl == "tile:unmute" || k.ctl == "tile:turn_off" {
 					if k.tessGrant != c.Scope || k.tess != 1 || k.entity != tile.Entity {
 						t.Fatal("unscoped direct player key", k.ctl)

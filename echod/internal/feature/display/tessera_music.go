@@ -58,7 +58,7 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 			}
 			r.tessFaderLabel(at, h, glyph, t.Numbers.Percent(int(v)), trackFill, fill)
 		}
-	} else if t.Media != nil && (!t.Media.Full || at.Dx() < 132) {
+	} else if t.Media != nil && (!t.Media.Full || at.Dx() < 6*tessMinKey) {
 		glyph := "volume-high"
 		if t.Media.Muted {
 			glyph = "volume-off"
@@ -183,9 +183,16 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 	}
 	title, artist := m.Title, m.Artist
 	if title == "" {
-		title, artist = m.State, ""
+		switch {
+		case artist != "":
+			title, artist = artist, ""
+		case m.Album != "":
+			title = m.Album
+		default:
+			title = m.State
+		}
 	}
-	if center && m.Album != "" && m.Album != title && m.Album != artist {
+	if m.Album != "" && m.Album != title && m.Album != artist {
 		if artist != "" {
 			artist += " · "
 		}
@@ -195,7 +202,21 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 	if center && b.Dy() <= 116 {
 		px = min(px, 40)
 	}
+	// Wrap long names at grapheme boundaries before scaling the entire
+	// title down. A short title and byline should stay together.
+	if b.Dy() >= 60 {
+		name := r.textFacePx(true, min(32, px))
+		sub := r.textFacePx(false, min(22, max(12, px*2/3)))
+		if name != nil && sub != nil && (r.width(name, title) > b.Dx() || r.width(sub, artist) > b.Dx()) {
+			t.Name, t.Value = title, artist
+			r.tessEntityWords(b, t, min(36, px), center, p.text, p.sub)
+			return
+		}
+	}
 	if artist != "" && b.Dy() >= 40 {
+		height := min(b.Dy(), max(42, px*9/4))
+		b.Min.Y += (b.Dy() - height) / 2
+		b.Max.Y = b.Min.Y + height
 		r.tessLabel(tessBand(b, 55, 100), artist, min(32, px*2/3), false, p.sub, center)
 		b = tessBand(b, 0, 55)
 	}
@@ -282,6 +303,13 @@ func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card 
 func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) []dashTile {
 	var zones []dashTile
 	h := b.Dy()
+	beside := t.Media.Full && b.Dx() >= 420 && b.Dx() >= 2*h
+	if beside {
+		art := b
+		art.Max.X = art.Min.X + min(h, b.Dx()/3)
+		r.tessSleeve(art, t, p, card)
+		b.Min.X = art.Max.X + max(8, h/9)
+	}
 	if playerVolume(t) && slices.Contains(t.Controls, "volume") {
 		height := min(68, max(28, h*11/100), h/4)
 		at := b
@@ -312,12 +340,12 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 		}
 	}
 	text := b
-	if b.Dy() >= 115 {
+	if !beside && b.Dy() >= 115 {
 		text.Min.Y = text.Max.Y - min(108, b.Dy()*34/100)
 		art := b
 		art.Max.Y = text.Min.Y - max(4, h/36)
 		r.tessSleeve(art, t, p, card)
-	} else if b.Dx() >= 152 && b.Dy() >= 38 {
+	} else if !beside && b.Dx() >= 152 && b.Dy() >= 38 {
 		art := b
 		art.Max.X = art.Min.X + min(b.Dy(), b.Dx()/4)
 		r.tessSleeve(art, t, p, card)
@@ -345,11 +373,20 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 		return r.playerDormant(b, head, p, card), true
 	}
 	if m.Full && b.Dy() >= 136 && b.Dx() >= 140 {
+		// Bound extreme Panels as one composition, keeping the title,
+		// sleeve and controls within reach of each other.
+		x := max(0, (b.Dx()-max(660, 2*b.Dy()))/2)
+		y := max(0, (b.Dy()-max(500, 2*b.Dx()))/2)
+		b = image.Rect(b.Min.X+x, b.Min.Y+y, b.Max.X-x, b.Max.Y-y)
+		if m.Auto && m.Title == "" && m.Artist == "" && m.Album == "" {
+			head.Value = ""
+		}
 		label := b
 		label.Max.Y = label.Min.Y + min(72, max(28, b.Dy()/6))
 		zones := r.playerTileHeader(label, head, p, card)
 		b.Min.Y = label.Max.Y + pad/2
-		size := min(b.Dx(), max(b.Dx()*3/4, b.Dy()))
+		// Keep compact players at full width for the sleeve and byline.
+		size := min(b.Dx(), max(320, b.Dx()*3/4, b.Dy()))
 		b.Min.X += (b.Dx() - size) / 2
 		b.Max.X = b.Min.X + size
 		return append(zones, r.tessPlayerBody(b, t, p, card, adj, now)...), true
@@ -447,7 +484,7 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 	height = min(140, b.Dy())
 	b.Min.Y += (b.Dy() - height) / 2
 	b.Max.Y = b.Min.Y + height
-	if m.Title != "" {
+	if m.Title != "" || m.Artist != "" || m.Album != "" {
 		r.tessTrackWords(b, t, p, center)
 	}
 	return zones, true
