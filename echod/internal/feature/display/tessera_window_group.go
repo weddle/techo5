@@ -10,9 +10,9 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
-// Each row leads to one cover. This list is a selector, never a toggle
-// surface. Motion keys and position tracks live on the member card.
-func (c *tessInfo) coverList(g *tessera.CoverPage) {
+// Leave a separate header target on each operable row for its full
+// member card, including tilt or any additional motor keys.
+func (c *tessInfo) coverList(g *tessera.CoverPage, adj dashAdjusting) {
 	b := c.header(c.p.Tile.Name)
 	n := len(g.Rows)
 	cols := max(1, min(n, 4, b.Dx()/344))
@@ -22,7 +22,11 @@ func (c *tessInfo) coverList(g *tessera.CoverPage) {
 	if b.Dx() >= 900 && b.Dx() < 1400 && b.Dy() >= b.Dx()/2 {
 		cols = min(cols, 2)
 	}
-	per := min(8, max(1, b.Dy()/min(132, max(70, min(c.h, c.w)/6))))
+	height := min(145, max(92, min(c.h, c.w)/5))
+	per := min(8, max(1, b.Dy()/height))
+	if n > cols*per {
+		per = min(per, max(1, (b.Dy()-max(28, min(64, c.h/14))-c.gap)/height))
+	}
 	b, start, end := c.pager(b, n, cols*per)
 	count := end - start
 	if count <= 0 {
@@ -44,14 +48,11 @@ func (c *tessInfo) coverList(g *tessera.CoverPage) {
 		}
 		pt := image.Pt(x0+(j%cols)*dx, b.Min.Y+(j/cols)*dy)
 		box := image.Rectangle{Min: pt, Max: pt.Add(image.Pt(dx-c.gap, dy-c.gap))}
-		c.coverRow(box, row)
-		if row.Enabled && !row.Gone {
-			c.hit(box, "cover-row:"+strconv.Itoa(i))
-		}
+		c.coverRow(box, row, i, adj)
 	}
 }
 
-func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow) {
+func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow, i int, adj dashAdjusting) {
 	p := c.pal
 	ink, bg := p.text, p.card
 	mark, right := tessLegible(swatches["purple"], bg, p), "chevron-right"
@@ -63,6 +64,26 @@ func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow) {
 		bg = c.pressTinted(c.press.on && c.press.at.In(box), bg, ink)
 	}
 	c.card(box, min(p.rad, float64(box.Dy())/5), bg)
+	position := row.PositionKey != "" && row.Position >= 0
+	if row.Enabled && !row.Gone {
+		if position || len(row.Motors) != 0 {
+			controls := box.Inset(min(c.gap, box.Dy()/12))
+			controls.Min.Y = controls.Max.Y - min(58, controls.Dy()*2/5)
+			box.Max.Y = controls.Min.Y - 2
+			if position {
+				v := float64(row.Position)
+				if adj.entity == c.p.Tile.Entity && adj.kind == row.PositionKey {
+					v = adj.value
+				}
+				track := c.tessWindowRail(controls, c.p.Tile, "position", v, p, bg)
+				level := tessera.Level{Kind: row.PositionKey, Max: 100, Step: 1, Value: float64(row.Position)}
+				c.windowTrack(controls, track, &level, false, false)
+			} else {
+				c.windowKeys(controls, row.Motors)
+			}
+		}
+		c.hit(box, "cover-row:"+strconv.Itoa(i))
+	}
 	b := box.Inset(min(c.gap, max(4, box.Dy()/10)))
 	size := min(100, b.Dy(), b.Dx()/4)
 	badge := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()-size)/2+size)
@@ -79,10 +100,10 @@ func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow) {
 	if row.Gone {
 		state = tr("tessera_unavailable")
 	} else {
-		if row.Position >= 0 {
+		if row.Position >= 0 && !position {
 			state += " · " + c.p.Tile.Numbers.Percent(row.Position)
 		}
-		if row.Tilt >= 0 && (row.Position < 0 || b.Dx() >= 220) {
+		if row.Tilt >= 0 && (position || row.Position < 0 || b.Dx() >= 220) {
 			_, tilt := windowNames()
 			state += " · " + tilt + " " + c.p.Tile.Numbers.Percent(row.Tilt)
 		}

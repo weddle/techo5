@@ -31,7 +31,7 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 	t := p.Tile
 	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(18, min(r.w, r.h)/58))}
 	if p.Covers != nil && p.Covers.Rows != nil {
-		c.coverList(p.Covers)
+		c.coverList(p.Covers, adj)
 		r.setDash(c.zones, r.h)
 		return
 	}
@@ -236,27 +236,29 @@ func (c *tessInfo) windowMotors(b image.Rectangle) image.Rectangle {
 	row.Min.Y = row.Max.Y - height
 	b.Max.Y = row.Min.Y - gap
 	// Group each motor's keys under its own slider on landscape displays.
-	place := func(at image.Rectangle, keys []tessera.ControlKey) {
-		if len(keys) == 0 {
-			return
-		}
-		width := min((at.Dx()+gap)/len(keys)-gap, height*4)
-		x := (at.Min.X + at.Max.X - len(keys)*(width+gap) + gap) / 2
-		for _, key := range keys {
-			c.motorKey(image.Rect(x, at.Min.Y, x+width, at.Max.Y), key)
-			x += width + gap
-		}
-	}
 	if len(main) > 0 && len(slats) > 0 {
 		secondary := row
 		secondary.Min.X = row.Max.X - max(row.Dx()/4, len(slats)*(32+gap)-gap)
 		row.Max.X = secondary.Min.X - 2*gap
-		place(secondary, slats)
+		c.windowKeys(secondary, slats)
 	} else if len(main) == 0 {
 		main = slats
 	}
-	place(row, main)
+	c.windowKeys(row, main)
 	return b
+}
+
+func (c *tessInfo) windowKeys(at image.Rectangle, keys []tessera.ControlKey) {
+	if len(keys) == 0 {
+		return
+	}
+	gap := c.gap
+	width := min((at.Dx()+gap)/len(keys)-gap, at.Dy()*4)
+	x := (at.Min.X + at.Max.X - len(keys)*(width+gap) + gap) / 2
+	for _, key := range keys {
+		c.motorKey(image.Rect(x, at.Min.Y, x+width, at.Max.Y), key)
+		x += width + gap
+	}
 }
 
 func (c *tessInfo) motorKey(b image.Rectangle, key tessera.ControlKey) {
