@@ -39,7 +39,7 @@ func groupLampView(n int) *lampView {
 
 func TestTesseraLampListSizes(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "config"))
-	for _, size := range []image.Point{{240, 240}, {240, 320}, {320, 240}, {240, 640}, {640, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}, {1024, 1024}, {2560, 720}} {
+	for _, size := range []image.Point{{240, 240}, {240, 320}, {320, 240}, {240, 640}, {240, 1920}, {1920, 240}, {640, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}, {1024, 1024}, {2560, 720}} {
 		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
 		v := groupLampView(24)
 		r.tessLampSheet(v)
@@ -53,7 +53,11 @@ func TestTesseraLampListSizes(t *testing.T) {
 			t.Fatal(size, "no group key")
 		}
 		v.listing = true
-		seen := make([][2]int, len(v.members))
+		v.members[4].Tile.On = false
+		v.members[4].Tile.Lamp.Brightness = -1
+		v.members[6].Tile.Lamp.Brightness = -1
+		v.members[8].Tile.Passive = true
+		seen := make([][3]int, len(v.members))
 		for v.page = 0; v.page < len(v.members); v.page++ {
 			r.tessLampSheet(v)
 			prev, next, back := false, false, false
@@ -61,11 +65,11 @@ func TestTesseraLampListSizes(t *testing.T) {
 				t.Fatal(size, "clipped list")
 			}
 			for j, z := range r.colorZones {
-				if z.lamp != v.owner || !z.r.In(r.colorCard) || min(z.r.Dx(), z.r.Dy()) < 32 {
+				if z.lamp != v.owner || !z.r.Union(z.hit).In(r.colorCard) || min(z.r.Dx(), z.r.Dy()) < 32 {
 					t.Fatal(size, z, "unsafe target")
 				}
 				for _, other := range r.colorZones[:j] {
-					if z.r.Overlaps(other.r) {
+					if z.r.Union(z.hit).Overlaps(other.r.Union(other.hit)) {
 						t.Fatal(size, "overlapping buttons", z, other)
 					}
 				}
@@ -93,6 +97,11 @@ func TestTesseraLampListSizes(t *testing.T) {
 					if z.key != "on" && z.key != "off" || (z.key == "off") != v.members[i].Tile.On {
 						t.Fatal("power not scoped to state")
 					}
+				case lampPartMemberBrightness:
+					seen[i][2]++
+					if !z.r.In(z.hit) || z.r.Dx() < 100 || z.lo != 1 || z.hi != 100 {
+						t.Fatal(size, "dimmer range or endpoints", z)
+					}
 				default:
 					t.Fatal("group page exposed a parent control")
 				}
@@ -105,9 +114,12 @@ func TestTesseraLampListSizes(t *testing.T) {
 			}
 		}
 		for i, count := range seen {
-			want := [2]int{1, 1}
-			if v.members[i].Tile.Gone {
-				want = [2]int{}
+			tile := v.members[i].Tile
+			want := [3]int{1, 1, 0}
+			if tile.Gone || tile.Passive {
+				want = [3]int{}
+			} else if tile.Lamp.Dim {
+				want[2] = 1
 			}
 			if count != want {
 				t.Fatal(size, "unreachable, unavailable or duplicate row", i, count)
@@ -141,4 +153,59 @@ func TestTesseraLampListTouchBinding(t *testing.T) {
 		return
 	}
 	t.Fatal("no power key")
+}
+
+func TestTesseraLampListLevelScope(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	v := groupLampView(5)
+	v.listing = true
+	// Distinct markers for the layout calculation only. None are live
+	// member grants or can issue a command.
+	for i := range v.members {
+		v.members[i].Ref.Index = i + 1
+	}
+	v.first = v.members[0].Ref
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	r.tessLampList(v)
+	var rail colorZone
+	for _, z := range r.colorZones {
+		if z.kind == lampPartMemberBrightness && z.value == 4 {
+			rail = z
+		}
+	}
+	if rail.r.Empty() {
+		t.Fatal("missing member brightness")
+	}
+	for _, tc := range []struct{ x, want int }{
+		{rail.hit.Min.X, 1}, {rail.r.Min.X, 1}, {rail.r.Max.X - 1, 100}, {rail.hit.Max.X - 1, 100},
+	} {
+		ref, n, ok := v.memberLevel(v.members, rail, tc.x)
+		if !ok || ref != v.members[4].Ref || n != tc.want {
+			t.Fatal("endpoint resolved to wrong lamp or value", tc)
+		}
+	}
+	reject := func(z colorZone, x int) {
+		t.Helper()
+		if _, _, ok := v.memberLevel(v.members, z, x); ok {
+			t.Fatal("accepted stale or unsupported lamp rail")
+		}
+	}
+	x := rail.r.Min.X
+	reject(rail, rail.hit.Max.X)
+	for _, i := range []int{-1, 1, 2, len(v.members)} {
+		z := rail
+		z.value = float64(i)
+		reject(z, x)
+	}
+	z := rail
+	z.lamp = &dashboard.LightColor{}
+	reject(z, x)
+	v.listing = false
+	reject(rail, x)
+	v.listing = true
+	v.members[4].Tile.Passive = true
+	reject(rail, x)
+	v.members[4].Tile.Passive = false
+	v.first = tessera.LampRef{}
+	reject(rail, x)
 }

@@ -107,12 +107,13 @@ func (d *Display) lampNumberDrag(x, y int, final bool) bool {
 	d.mu.Lock()
 	dr := &d.dashDrag
 	z := dr.lampDown
-	if z.kind != lampPartNumber {
+	if z.kind != lampPartNumber && z.kind != lampPartMemberBrightness {
 		d.mu.Unlock()
 		return false
 	}
 	s := d.tessLamp
-	dr.down = dr.down && z.lamp == d.dashColor && z.lamp == s.owner && image.Pt(x, y).In(z.r)
+	pt := image.Pt(x, y)
+	dr.down = dr.down && z.lamp == d.dashColor && z.lamp == s.owner && (pt.In(z.r) || pt.In(z.hit))
 	dr.value = float64(x)
 	commit := dr.down && final
 	if final {
@@ -120,8 +121,8 @@ func (d *Display) lampNumberDrag(x, y int, final bool) bool {
 	}
 	d.mu.Unlock()
 	if commit && d.r != nil {
-		if now, _ := d.r.colorAt(x, y); now.lamp == z.lamp && now.kind == z.kind && now.key == z.key && now.r == z.r && now.value == z.value {
-			d.lampSettingTap(s, z, x)
+		if now, in := d.r.colorAt(x, y); in && now == z {
+			d.lampTap(s.owner, z, x, y, true)
 		}
 	}
 	d.wake()

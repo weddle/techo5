@@ -10,9 +10,8 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
-// A page of member cards. Name and state open controls; only the
-// separate power key sends an action. Use the available height before
-// adding pages, keeping both small Panels and long lists touchable.
+// Name and state open the member's detail. Power and dimming each have
+// a separate target, even when a small Panel needs more pages.
 func (r *renderer) tessLampList(v *lampView) {
 	p := r.tessPalette()
 	washOver(r.dst, r.dst.Rect, color.RGBA{0, 0, 0, 200})
@@ -30,6 +29,13 @@ func (r *renderer) tessLampList(v *lampView) {
 	}
 	available := r.h - 4*pad - head - gap
 	h := min(116, max(62, short/7))
+	counts := map[string]int{}
+	for _, m := range v.members {
+		counts[m.Tile.Name]++
+		if lampMemberDims(m.Tile) {
+			h = max(h, 80) // two lines of text above a 32px rail
+		}
+	}
 	rows := min(8, max(1, (available+gap)/(h+gap)), max(1, (n+columns-1)/columns))
 	capacity := rows * columns
 	pages := max(1, (n+capacity-1)/capacity)
@@ -84,10 +90,6 @@ func (r *renderer) tessLampList(v *lampView) {
 	}
 	r.tessLabel(top, v.tile.Name, min(46, head*3/5), true, p.text, false)
 
-	counts := map[string]int{}
-	for _, m := range v.members {
-		counts[m.Tile.Name]++
-	}
 	dx, dy := (body.Dx()+gap)/columns, (body.Dy()+gap)/rows
 	for slot := 0; slot < capacity && page*capacity+slot < n; slot++ {
 		i := page*capacity + slot
@@ -97,16 +99,28 @@ func (r *renderer) tessLampList(v *lampView) {
 		}
 		pt := body.Min.Add(image.Pt((slot%columns)*dx, (slot/columns)*dy))
 		cell := image.Rectangle{Min: pt, Max: pt.Add(image.Pt(dx-gap, dy-gap))}
-		row, key, command := r.lampListRow(cell, tile, p)
+		preview := 0
+		if v.preview == i+1 {
+			preview = int(v.number)
+		}
+		row, key, command, dimmer := r.lampListRow(cell, tile, p, preview)
 		if !tile.Gone && !tile.Passive {
 			add(row, lampPartMember, i, "")
 			add(key, lampPartMemberPower, i, command)
+			if !dimmer.r.Empty() {
+				dimmer.lamp, dimmer.value = v.owner, float64(i)
+				zones = append(zones, dimmer)
+			}
 		}
 	}
 	r.setColor(zones, card)
 }
 
-func (r *renderer) lampListRow(cell image.Rectangle, t tessera.Placed, p dashPal) (image.Rectangle, image.Rectangle, string) {
+func lampMemberDims(t tessera.Placed) bool {
+	return !t.Gone && !t.Passive && t.Lamp != nil && t.Lamp.Dim
+}
+
+func (r *renderer) lampListRow(cell image.Rectangle, t tessera.Placed, p dashPal, preview int) (image.Rectangle, image.Rectangle, string, colorZone) {
 	fill := lerp(p.card, p.text, .07)
 	if t.Gone {
 		fill = lerp(p.card, p.text, .035)
@@ -123,8 +137,21 @@ func (r *renderer) lampListRow(cell image.Rectangle, t tessera.Placed, p dashPal
 	row := cell
 	row.Max.X = key.Min.X - gap
 	name := row.Inset(gap)
+	var dimmer colorZone
+	if lampMemberDims(t) {
+		hit := image.Rect(name.Min.X, row.Max.Y-max(32, row.Dy()/3), name.Max.X, row.Max.Y)
+		level, _ := lampLevel(t, dashAdjusting{})
+		if preview > 0 {
+			level = preview
+		}
+		dimmer = r.lampMemberRail(hit, level, p, fill)
+		row.Max.Y = hit.Min.Y
+		name.Min.Y, name.Max.Y = row.Min.Y+gap/2, row.Max.Y
+	}
 	if row.Dx() >= 168 {
-		badge := image.Rect(name.Min.X, y, name.Min.X+size, y+size)
+		side := min(size, name.Dy())
+		top := name.Min.Y + (name.Dy()-side)/2
+		badge := image.Rect(name.Min.X, top, name.Min.X+side, top+side)
 		r.tessLampBadge(badge, t, p, fill)
 		name.Min.X = badge.Max.X + gap
 	}
@@ -133,7 +160,7 @@ func (r *renderer) lampListRow(cell image.Rectangle, t tessera.Placed, p dashPal
 	if t.Gone {
 		ink = p.sub
 		r.tessKeyIcon("lightbulb-alert-outline", key, size*3/5, p.sub)
-	} else {
+	} else if !t.Passive {
 		if t.On {
 			keyFill, keyInk, command = p.active, p.bg, "off"
 		}
@@ -146,6 +173,30 @@ func (r *renderer) lampListRow(cell image.Rectangle, t tessera.Placed, p dashPal
 		}
 	}
 	r.tessLabel(tessBand(name, 0, 54), t.Name, min(36, cell.Dy()/3), true, ink, false)
-	r.tessLabel(tessBand(name, 55, 100), lampWords(t, dashAdjusting{}, name.Dx()), min(28, cell.Dy()/4), false, p.sub, false)
-	return row, key, command
+	words := lampWords(t, dashAdjusting{}, name.Dx())
+	if preview > 0 {
+		words = t.Numbers.Percent(preview)
+	}
+	r.tessLabel(tessBand(name, 55, 100), words, min(28, cell.Dy()/4), false, p.sub, false)
+	return row, key, command, dimmer
+}
+
+// The thumb travels between the inset endpoints. An off lamp or one
+// with no measured level still offers dimming, without a guessed thumb.
+func (r *paint) lampMemberRail(hit image.Rectangle, level int, p dashPal, fill color.RGBA) colorZone {
+	thumb := hit.Dy() / 3
+	track := hit
+	track.Min.X += thumb + 1
+	track.Max.X -= thumb + 1
+	left, right := float64(track.Min.X), float64(track.Max.X-1)
+	y := float64(hit.Min.Y+hit.Max.Y) / 2
+	width := float64(thumb)
+	r.aaLine(left, y, right, y, width, lerp(fill, p.text, .23))
+	if level > 0 {
+		x := left + (right-left)*tessFrac(float64(level), 1, 100)
+		r.aaLine(left, y, x, y, width, p.active)
+		r.aaDisc(x, y, width, p.text)
+		r.aaDisc(x, y, width*.75, p.active)
+	}
+	return colorZone{r: track, hit: hit, kind: lampPartMemberBrightness, lo: 1, hi: 100}
 }

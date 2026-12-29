@@ -24,6 +24,7 @@ const (
 	lampPartSettingPage
 	lampPartOption
 	lampPartConfirm
+	lampPartMemberBrightness
 )
 
 // Each opening owns a new color sheet. Hit zones only belong to that
@@ -85,6 +86,11 @@ func (d *Display) lampFrame(s *scene) {
 		v.members = session.parent.Members()
 		if session.listing {
 			ok = session.sameList(v.members)
+			if z := drag.lampDown; drag.down && z.kind == lampPartMemberBrightness {
+				if _, level, valid := session.memberLevel(v.members, z, int(drag.value)); valid {
+					v.preview, v.number = int(z.value)+1, float64(level)
+				}
+			}
 		} else {
 			v.menu = session.ref.Settings()
 			if session.settings {
@@ -129,7 +135,7 @@ func (d *Display) keepLampKey(x, y int) {
 			z.lamp = d.dashColor
 		}
 		d.dashDrag.lampDown = z
-		if z.kind == lampPartNumber {
+		if z.kind == lampPartNumber || z.kind == lampPartMemberBrightness {
 			d.dashDrag.value = float64(x)
 		}
 	}
@@ -214,6 +220,13 @@ func (d *Display) lampTap(owner *dashboard.LightColor, z colorZone, x, y int, in
 		d.lampSettingTap(session, z, x)
 		return true
 	}
+	if z.kind == lampPartMemberBrightness {
+		if member, level, ok := session.memberLevel(session.parent.Members(), z, x); ok {
+			member.Adjust("brightness", level)
+			d.wake()
+		}
+		return true
+	}
 	if session.listing || z.kind == lampPartMembers || z.kind == colorPartDone {
 		d.lampNavigate(session, z)
 		return true
@@ -231,6 +244,18 @@ func (d *Display) lampTap(owner *dashboard.LightColor, z colorZone, x, y int, in
 
 func (s lampSession) sameList(rows []tessera.LampMember) bool {
 	return len(rows) > 0 && rows[0].Ref == s.first
+}
+
+// Keep only the row number in the zone. The sheet owns the roster token,
+// and the resolved member checks it and the grant again in Adjust.
+func (s lampSession) memberLevel(rows []tessera.LampMember, z colorZone, x int) (tessera.LampRef, int, bool) {
+	i := int(z.value)
+	if !s.listing || s.settings || s.ref != s.parent || s.owner == nil || z.lamp != s.owner ||
+		!s.sameList(rows) || i < 0 || i >= len(rows) || rows[i].Ref == s.parent || !lampMemberDims(rows[i].Tile) ||
+		z.kind != lampPartMemberBrightness || z.lo != 1 || z.hi != 100 || z.r.Dx() < 2 || x < z.hit.Min.X || x >= z.hit.Max.X {
+		return tessera.LampRef{}, 0, false
+	}
+	return rows[i].Ref, int(math.Round(z.slider().at(x))), true
 }
 
 // A list row opens one member with its own controls. Its separate

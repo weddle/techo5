@@ -260,3 +260,36 @@ func TestGroupLampsRejectInvalid(t *testing.T) {
 		t.Error("sender-sized roster truncated")
 	}
 }
+
+func TestGroupLampsDimmerScope(t *testing.T) {
+	keyedLampPeer(t, 1)
+	r := lampReceiver(t)
+	r.managerEnabled(true)
+	const roster = `[{"e":"light.a","n":"Desk","d":1,"s":1},{"e":"light.b","n":"Desk","d":1},{"e":"light.c","n":"Fixed"},{"e":"light.d","n":"Offline","u":1,"d":1}]`
+	sendLamps(t, r, `{}`, roster)
+	rows := lampParent().Members()
+	if len(rows) != 4 || rows[0].Tile.Lamp.Brightness != -1 || rows[1].Tile.On {
+		t.Fatal("missing and off levels must stay distinct")
+	}
+	got := calls(t)
+	if !rows[1].Ref.Adjust("brightness", 1) || len(got()) != 1 {
+		t.Fatal("off dimmer did not receive brightness")
+	}
+	c := got()[0]
+	if !c.Secret || c.Reply == nil || c.Data["entity_id"] != "light.b" || c.Service != "light.turn_on" || c.Templates["brightness_pct"] != "{{ 1 }}" {
+		t.Fatal("wrong member or service")
+	}
+	if rows[2].Ref.Adjust("brightness", 50) || rows[3].Ref.Adjust("brightness", 50) {
+		t.Fatal("unsupported dimmer")
+	}
+	next := strings.Replace(roster, "light.b", "light.other", 1)
+	a := r.Receive(packet(5, rev1, `"op":"state","i":0,"entity":"light.room","state":"on","a":{},"x":{"lamps":`+next+`}`))
+	now := lampParent().Members()
+	if a.Status != StatusSynced || len(now) != 4 || now[0].Ref == rows[0].Ref || rows[1].Ref.Adjust("brightness", 70) {
+		t.Fatal("replacement inherited a level")
+	}
+	r.managerEnabled(false)
+	if now[1].Ref.Adjust("brightness", 70) || len(got()) != 1 {
+		t.Fatal("revocation did not silence the roster")
+	}
+}
