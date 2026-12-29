@@ -85,14 +85,14 @@ func TestBarFeedDisconnect(t *testing.T) {
 	leave := managerPeer(t)
 	s, send := readingScreen(t, nil)
 	other := overlapPeer(t)
+	send(`"op":"ping"`)
 	checkBar(t, s.View(time.Now()), false)
 	other()
 	checkBar(t, s.View(time.Now()), false)
 	leave()
 	// A reconnect might complete before the next clock frame.
 	leave = managerPeer(t)
-	checkBar(t, s.View(time.Now()), true)
-	send(`"op":"ping"`)
+	requireFeedResend(t, s.recv, `"op":"ping"`)
 	checkBar(t, s.View(time.Now()), true)
 	r := s.recv
 	hello(t, r)
@@ -112,12 +112,12 @@ func TestBarFeedDisconnect(t *testing.T) {
 
 func TestBarFeedWithoutKey(t *testing.T) {
 	up := true
-	s, send := readingScreen(t, func() bool { return up })
+	s, _ := readingScreen(t, func() bool { return up })
 	checkBar(t, s.View(time.Now()), false)
 	up = false
 	checkBar(t, s.View(time.Now()), true)
 	up = true
-	send(`"op":"ping"`)
+	requireFeedResend(t, s.recv, `"op":"ping"`)
 	checkBar(t, s.View(time.Now()), true)
 	if s.recv.managerGrant(time.Now()) != 0 {
 		t.Fatal("unkeyed transport enabled callbacks")
@@ -154,4 +154,69 @@ func TestBarFeedAmbiguousSource(t *testing.T) {
 	checkBar(t, s.View(time.Now()), true)
 	send(`"op":"begin","pages":2,"tiles":3,"home":0,"keepalive":120`)
 	checkBar(t, s.View(time.Now()), false)
+}
+
+func requireFeedResend(t *testing.T, r *Receiver, body string) {
+	t.Helper()
+	if a := r.Receive(packet(int(r.seq)+1, rev1, body)); a.Status != StatusResend || a.Session != "" || r.managerGrant(time.Now()) != 0 {
+		t.Fatalf("lost source retained a session: %s", a.Status)
+	}
+}
+
+func TestPassiveFeedRejectsRetry(t *testing.T) {
+	leave := managerPeer(t)
+	s, send := readingScreen(t, nil)
+	r := s.recv
+	send(`"op":"ping"`)
+	retry := packet(int(r.seq), rev1, `"op":"ping"`)
+	leave()
+	managerPeer(t)
+	if a := r.Receive(retry); a.Status != StatusResend {
+		t.Fatalf("old retry acknowledged: %s", a.Status)
+	}
+}
+
+func TestPassiveFeedReconnect(t *testing.T) {
+	leave := managerPeer(t)
+	s, _ := readingScreen(t, nil)
+	r := s.recv
+	leave()
+	managerPeer(t)
+	requireFeedResend(t, r, `"op":"state","i":1,"state":"30"`)
+	if r.Layout().Tiles[1].State != "12.5" {
+		t.Fatal("old update reached the new connection")
+	}
+	checkBar(t, s.View(time.Now()), true)
+	hello(t, r)
+	msgs := layoutMessages(rev1)
+	if a := r.Receive(msgs[0]); a.Status != StatusLoading || a.Applied {
+		t.Fatalf("lost source reused revision: %s", a.Status)
+	}
+	for _, msg := range msgs[1:] {
+		r.Receive(msg)
+	}
+	a := r.Receive(packet(len(msgs)+1, rev1, `"op":"ping"`))
+	if a.Status != StatusSynced || s.View(time.Now()).FeedStale || r.managerGrant(time.Now()) != 0 {
+		t.Fatalf("passive transfer did not recover cleanly: %s", a.Status)
+	}
+}
+
+func TestPassiveFeedAmbiguousReconnect(t *testing.T) {
+	leave := managerPeer(t)
+	s, _ := readingScreen(t, nil)
+	leave()
+	managerPeer(t)
+	overlapPeer(t)
+	r := s.recv
+	requireFeedResend(t, r, `"op":"ping"`)
+	hello(t, r)
+	for _, msg := range layoutMessages(rev1) {
+		r.Receive(msg)
+	}
+	for i := 1; i <= 3; i++ {
+		a := r.Receive(packet(len(layoutMessages(rev1))+i, rev1, `"op":"ping"`))
+		if a.Status != StatusSynced || !s.View(time.Now()).FeedStale || r.managerGrant(time.Now()) != 0 {
+			t.Fatalf("ambiguous feed should stay retired without further reloads: %s", a.Status)
+		}
+	}
 }

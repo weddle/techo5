@@ -40,6 +40,14 @@ func (r *Receiver) feedStale(now time.Time) bool {
 	return !r.sourcePresent() || !now.Before(r.feed.until)
 }
 
+func readingUpdate(op string) bool {
+	switch op {
+	case "state", "value", "bar", "bar_value", "sums", "appearance", "ping":
+		return true
+	}
+	return false
+}
+
 func (r *Receiver) noteReading(op string, now time.Time) {
 	if r.active == nil {
 		return
@@ -61,12 +69,10 @@ func (r *Receiver) noteReading(op string, now time.Time) {
 				return
 			}
 		}
-	case "state", "value", "bar", "bar_value", "sums", "appearance", "ping":
-		if !r.sourcePresent() {
+	default:
+		if !readingUpdate(op) || !r.sourcePresent() {
 			return
 		}
-	default:
-		return
 	}
 	// Screen Manager pings every 120 s. Allow one missed round and
 	// one minute of slack, with a finite bound on the wire interval.

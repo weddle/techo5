@@ -547,7 +547,13 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	// Do not acknowledge an old peer's retries or accept a begin that
 	// would silently switch profiles in the middle of its session.
 	// Only a fresh hello may associate a new keyed connection.
-	if r.manager.enabled && r.session != "" && r.peerEpoch != peerEpoch() {
+	changedPeer := r.manager.enabled && r.peerEpoch != peerEpoch()
+	// A passive screen can reconnect between pings without the sender
+	// noticing. Its old session cannot refresh readings from a lost
+	// source. Never restart a pending layout or loop on an unbound feed.
+	lostFeed := r.peerEpoch == 0 && env.Session == r.session && r.pending == nil &&
+		readingUpdate(env.Op) && !r.feed.until.IsZero() && !r.sourcePresent()
+	if r.session != "" && (changedPeer || lostFeed) {
 		r.session, r.request, r.seq, r.pending = "", "", 0, nil
 		return r.answer(StatusResend), false
 	}
