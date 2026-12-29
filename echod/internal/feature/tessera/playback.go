@@ -24,6 +24,28 @@ func (t *Tile) clearPlayer() {
 	t.untimedAt = time.Time{}
 }
 
+// Cover and standard use the same full-page player. Only supply its
+// default rows for a normal card tap with no explicit controls on the
+// wire. A custom press or an explicit "none" must stay in charge.
+func (p *Placed) fullPlayerRows(t Tile, o options) []string {
+	switch t.State {
+	case "playing", "paused", "buffering", "idle", "on":
+	default:
+		return nil
+	}
+	if t.Entity == "media_player.all" {
+		return nil
+	}
+	if o.Controls != "" || !p.Detail || o.isPress(t) || o.Ask || o.Guard != "" || len(o.Act) != 0 || o.Inline == "slider" {
+		return p.Controls
+	}
+	switch o.Display {
+	case "", "standard", "cover":
+		return []string{"playback", "volume"}
+	}
+	return nil
+}
+
 // A missing duration does not identify radio. Video and a song still
 // waiting for metadata can arrive in the same shape. Wait on one title
 // from a complete report and leave idle and known video players alone.

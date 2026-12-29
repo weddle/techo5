@@ -44,6 +44,57 @@ func TestTesseraPlaybackMetadata(t *testing.T) {
 	}
 }
 
+func TestTesseraPlaybackFullCover(t *testing.T) {
+	tile := Tile{Entity: "media_player.den", Slot: new(int), grant: 1, State: "playing", A: json.RawMessage(`{"media_title":"One","volume_level":0.5,"supported_features":53}`)}
+	for _, tc := range []struct {
+		extra string
+		want  []string
+	}{
+		{"", []string{"playback", "volume"}},
+		{`,"tap":"detail"`, []string{"playback", "volume"}},
+		{`,"controls":"volume"`, []string{"volume"}},
+		{`,"controls":"playback"`, []string{"playback"}},
+		{`,"controls":"volume_playback"`, []string{"volume", "playback"}},
+		{`,"controls":"none"`, nil},
+		{`,"controls":"other"`, nil},
+		{`,"inline":"slider"`, nil},
+		{`,"tap":"toggle"`, nil},
+		{`,"tap":"none"`, nil},
+		{`,"tap":"none","controls":"volume_playback"`, nil},
+		{`,"tap":"action","act":{"s":"media_player.turn_off"}`, nil},
+		{`,"act":{"s":"media_player.turn_off"}`, nil},
+		{`,"ask":true`, nil},
+		{`,"bt":"e","bk":"0"`, nil},
+		{`,"bh":"e","bk":"0"`, nil},
+	} {
+		tile.O = json.RawMessage(`{"display":"cover","size":"full"` + tc.extra + `}`)
+		p := describe(tile, tileOptions(tile), "")
+		if !slices.Equal(p.Controls, tc.want) {
+			t.Errorf("%s gave %v, want %v", tile.O, p.Controls, tc.want)
+		}
+	}
+	for _, display := range []string{"", "standard", "cover"} {
+		o := options{Size: "full", Display: display}
+		for _, state := range []string{"playing", "off", "standby", "unknown", "unavailable", ""} {
+			tile.State = state
+			p := describe(tile, o, "")
+			if (len(p.Controls) > 0) != (state == "playing") {
+				t.Fatalf("%q player in state %q offered %v", display, state, p.Controls)
+			}
+		}
+	}
+	tile.State = "paused"
+	tile.A = json.RawMessage(`{"volume_level":0.5,"supported_features":16}`)
+	o := options{Size: "full", Display: "cover"}
+	if p := describe(tile, o, ""); p.Volume >= 0 || p.Media.Play || p.Media.Next || !p.Media.Previous {
+		t.Fatal("ignored playback capabilities")
+	}
+	tile.Entity = "media_player.all"
+	if p := describe(tile, o, ""); len(p.Controls) != 0 {
+		t.Fatal("offered a broadcast control")
+	}
+}
+
 func TestTesseraPlaybackUntimed(t *testing.T) {
 	managerPeer(t)
 	r, _ := newTestReceiver(t)

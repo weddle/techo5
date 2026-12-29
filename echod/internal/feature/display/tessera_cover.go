@@ -69,7 +69,10 @@ var fetchTessCover = func(ctx context.Context, entity string) ([]byte, error) {
 // player requests a separate square image. Honor explicit cover style
 // even at one cell, and keep large legacy tiles with implicit artwork.
 func tessCoverBig(t tessera.Placed) bool {
-	return t.Display == "cover" || (t.Cols >= 2 || t.Rows >= 2) && len(t.Controls) == 0 && (t.Media == nil || !t.Media.Full)
+	if t.Media != nil && t.Media.Full {
+		return false
+	}
+	return t.Display == "cover" || (t.Cols >= 2 || t.Rows >= 2) && len(t.Controls) == 0
 }
 
 // frame is entity's cover named mark at size, nil until there is one; the first ask for a cover at

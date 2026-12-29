@@ -314,7 +314,7 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 	if m.Auto {
 		head.Value = m.State
 	}
-	if m.Full && t.Display != "cover" && b.Dy() >= 173 {
+	if m.Full && b.Dy() >= 173 {
 		label := b
 		label.Max.Y = label.Min.Y + min(72, b.Dy()/6)
 		r.tessEntityRow(label, head, p, card)

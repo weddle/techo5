@@ -641,8 +641,13 @@ and fields. Number increments and selector steps use the tile's entity without e
   mode and the panel's reported state before entering anything else.
 - **Music.** Select a supported cover or full-player layout in Tessera. Cover art for the current
   player comes through Home Assistant's proxy and requires the device's Home Assistant connection.
-  Until a picture arrives the player uses a music symbol. Playback, track and volume controls
-  depend on the player. A separate mute key appears when the current player supports mute and
+  Until a picture arrives the player uses a music symbol. At full-page size, **Album cover**
+  and **Name and status** use the same player. With an ordinary tap and no control choice
+  from the manager, the player shows playback and volume controls where supported. The
+  device honors explicit choices, including `controls: none`. Screen Manager 0.4.135 omits
+  that field for both the full-page default and the editor's **None** choice. For a read-only
+  tile, set the tap to **View only** (`tap: none`).
+  A separate mute key appears when the current player supports mute and
   reports its state. Muting keeps the volume reading. An input list, shuffle and repeat appear
   on supported players. Changing the source can move playback on some integrations. The
   optional [Music Assistant](setup.md) library and speaker groups are separate from the

@@ -3,6 +3,7 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"path/filepath"
 	"reflect"
@@ -34,7 +35,7 @@ func TestTesseraPlayerCoverFallback(t *testing.T) {
 		width, height, sliders int
 	}{
 		{`{"display":"cover","size":"square","controls":"volume"}`, 618, 478, 1},
-		{`{"display":"cover","size":"full"}`, 1248, 723, 0},
+		{`{"display":"cover","size":"3x2"}`, 924, 478, 0},
 		{`{"display":"cover","size":"tall"}`, 189, 432, 0},
 	} {
 		l := tessOneControl("media_player.den", "playing", tessTrackFixture, tc.options, `{"artist":"Three"}`)
@@ -56,6 +57,73 @@ func TestTesseraPlayerCoverFallback(t *testing.T) {
 		if note(box) {
 			t.Fatalf("%s placeholder without a track", tc.options)
 		}
+	}
+}
+
+func TestTesseraPlayerFullCover(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	layout := func(options string) *tessera.Layout {
+		return tessOneControl("media_player.den", "playing", tessTrackFixture, options, `{"artist":"Three"}`)
+	}
+	full := layout(`{"size":"full"}`)
+	cover := layout(`{"size":"full","display":"cover"}`)
+	standard := layout(`{"size":"full","display":"standard"}`)
+	for _, size := range []image.Point{{764, 411}, {1248, 723}, {560, 944}} {
+		box := image.Rectangle{Max: size}
+		r := newRenderer(image.NewRGBA(box))
+		draw := func(l *tessera.Layout) []dashTile {
+			tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+			clear(r.dst.Pix)
+			return r.tessTile(box, tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+		}
+		want := draw(full)
+		pixels := bytes.Clone(r.dst.Pix)
+		for _, l := range []*tessera.Layout{cover, standard} {
+			if got := draw(l); len(got) != 4 || !reflect.DeepEqual(got, want) || !bytes.Equal(r.dst.Pix, pixels) {
+				t.Fatalf("%v %s lost the full player or its controls", size, l.Tiles[0].O)
+			}
+		}
+	}
+
+	tessera.Preview(cover, 4, 3)
+	route := tessRoute
+	tessRoute = func(string) string { return "media_player.music" }
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0); tessRoute = route })
+	calls := tessCalls(t)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	v, _ := tessera.Current()
+	r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+	zones, _ := r.dash()
+	var play, volume image.Rectangle
+	for _, z := range zones {
+		if z.ctl == "play" {
+			play = z.r
+		} else if z.ctl == "slider" && !z.tessVertical {
+			volume = z.r
+		}
+	}
+	if play.Empty() || volume.Empty() {
+		t.Fatal("missing transport or horizontal volume")
+	}
+	mid := volume.Min.Add(volume.Max).Div(2)
+	d.tessHold(mid.X, mid.Y)
+	d.tessMove(volume.Min.X, mid.Y)
+	d.tessRelease(volume.Min.X, mid.Y)
+	key := play.Min.Add(play.Max).Div(2)
+	d.tessTap(key.X, key.Y)
+	got := waitCalls(t, calls, 2)
+	if len(got) != 2 || got[0].Service != "media_player.volume_set" || got[0].Data["entity_id"] != "media_player.den" ||
+		got[0].Templates["volume_level"] != "{{ 0 }}" || got[1].Service != "media_player.media_play_pause" || got[1].Data["entity_id"] != "media_player.music" {
+		t.Fatalf("player actions %+v", got)
+	}
+	d.tessHold(mid.X, mid.Y)
+	d.tessMove(volume.Max.X-1, mid.Y)
+	cover.Tiles[0].State = "standby"
+	tessera.Preview(cover, 4, 3)
+	d.tessRelease(volume.Max.X-1, mid.Y)
+	if len(calls()) != 2 || tessera.MediaKeys(0, "media_player.den", "play") {
+		t.Fatal("stale controls survived standby")
 	}
 }
 

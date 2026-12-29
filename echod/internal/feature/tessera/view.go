@@ -681,8 +681,8 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	if d == "media_player" && !p.Gone && o.Display != "favorite" && o.Display != "watch" {
 		p.Media = playback(t, o, a, lang)
-		if p.Media.Full && !p.Passive && o.Controls == "" && o.Display == "" && (o.Tap == "" || o.Tap == "auto" || o.Tap == "detail") && !o.isPress(t) {
-			p.Controls = []string{"playback", "volume"}
+		if p.Media.Full {
+			p.Controls = p.fullPlayerRows(t, o)
 		}
 	}
 	p.Volume = -1

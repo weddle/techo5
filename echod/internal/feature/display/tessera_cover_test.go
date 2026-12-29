@@ -152,6 +152,29 @@ func TestTesseraPlayerTileShowsItsCover(t *testing.T) {
 		t.Fatalf("a cover of %q fetched that no tile shows", e)
 	case <-time.After(50 * time.Millisecond):
 	}
+
+	// A full-page cover uses one square sleeve, never an additional
+	// full-bleed image. The arriving art must replace the placeholder.
+	l := tessOneControl("media_player.kitchen", "playing", tessTrackFixture, `{"display":"cover","size":"full"}`, `{"pic":"cccccccccc"}`)
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	box = r.dst.Bounds()
+	r.tessTile(box, tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+	wait()
+	r.tessTile(box, tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+	tessCovers.mu.Lock()
+	defer tessCovers.mu.Unlock()
+	sleeves := 0
+	for key, cover := range tessCovers.covers {
+		if cover.mark == tile.Cover {
+			if key.size.X != key.size.Y {
+				t.Fatalf("full page requested a background %v", key.size)
+			}
+			sleeves++
+		}
+	}
+	if sleeves != 1 || !isCover() {
+		t.Fatalf("full player drew %d sleeves or obscured its artwork", sleeves)
+	}
 }
 
 // The same media player placed on two differently sized tiles on one page must cache both sizes
