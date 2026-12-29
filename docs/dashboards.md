@@ -578,8 +578,11 @@ You need the Tessera add-on installed in Home Assistant.
    to open it, or turn on **Dashboard when idle** to have it in place of the clock.
 
 For direct controls, enable **Allow the device to perform Home Assistant actions** in the ESPHome
-integration options. Test a non-sensitive switch first. A blocked service call can include its
-arguments in Home Assistant's logs. Avoid entering sensitive text or codes.
+integration options. Test with a disposable helper first. The screen saves layout data and
+Home Assistant can log the arguments of a blocked action. Keep sensitive text, codes and
+credentials out of the dashboard, including custom action arguments. For a fixed operation
+that needs private settings, configure those in a Home Assistant script and review what
+calling the script allows.
 The [optional manager actions](#optional-manager-actions) use a separate event path.
 
 ### Pages, tiles and details
@@ -627,10 +630,15 @@ and fields. Number increments and selector steps use the tile's entity without e
   separate low and high targets. Fans, humidifiers and water heaters get their own controls
   when the integration reports them.
 - **Covers and locks.** Position, slat tilt and motion are separate. Opening an access cover
-  or unlocking a lock requires confirmation. Repeat the same action within four seconds.
+  or unlocking a lock requires confirmation. Wait at least 600 milliseconds, then repeat the
+  same action before four seconds have elapsed from the first tap. A faster repeat is
+  ignored. This delay applies only to controls that ask for a second tap.
   A lock-only tile cannot unlock. An ordinary cover tile does not start moving just because you
   opened its card. Holding a lock for details only shows its state. The detail card cannot
   send an unlock, open a latch or collect a PIN.
+- **Alarm panels.** Try the keypad with a test panel and a disposable code. Changing the
+  requested action or the keypad configuration clears unfinished input. Check the selected
+  mode and the panel's reported state before entering anything else.
 - **Music.** Select a supported cover or full-player layout in Tessera. Cover art for the current
   player comes through Home Assistant's proxy and requires the device's Home Assistant connection.
   Until a picture arrives the player uses a music symbol. Playback, track and volume controls
@@ -639,7 +647,9 @@ and fields. Number increments and selector steps use the tile's entity without e
   on supported players. Changing the source can move playback on some integrations. The
   optional [Music Assistant](setup.md) library and speaker groups are separate from the
   Home Assistant folders described below. The player labels these destinations when there is
-  room. Use the arrows to page through speakers without adjusting their volume.
+  room. In a library, check the source under the heading. On a small screen the range of
+  visible items takes priority. Use the arrows to page through speakers without adjusting
+  their volume.
 - **Remote.** The activity and keypad controls follow the commands supplied for this remote.
   Only supported direction and volume keys repeat when held. Release or leave the card to stop.
 - **Vacuum.** Tap the tile to see the available controls. Where cleaning by area is supported,
@@ -693,7 +703,9 @@ following.
   characters the selected font could not show. Deleting tasks and clearing a list are unavailable.
 - On an eligible player the folder button browses Home Assistant media. Tap a playable item to
   play it. Hold an expandable album or use its arrow to open the tracks. Back retraces the folders.
-  This browser uses icons when the manager supplies an artwork reference without a usable image.
+  A large folder can arrive in several parts. A label such as *2/3 · 1–10* means the first
+  ten items of the second part. This browser uses icons when the manager supplies an artwork
+  reference without a usable image.
   The separate Music Assistant browser can show library covers.
 
 The layout is saved locally. A warning by the page title means that displayed readings may
