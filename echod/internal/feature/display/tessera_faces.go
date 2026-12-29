@@ -7,7 +7,6 @@ import (
 	"image"
 	"image/color"
 	"math"
-	"strconv"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -165,123 +164,6 @@ func tessCountdown(f *tessera.Face, now time.Time) (int, string) {
 		return left, fmt.Sprintf("%d:%02d:%02d", left/3600, left/60%60, left%60)
 	}
 	return left, fmt.Sprintf("%d:%02d", left/60, left%60)
-}
-
-// Place the two numbers under their ticks. Inset the scale symmetrically
-// so its midpoint stays in the middle, even for limits of different widths.
-// Omit both numbers if they cannot fit without truncation.
-func (r *paint) tessTapeScale(b, plain image.Rectangle, t tessera.Placed, ink color.RGBA) image.Rectangle {
-	m := t.Face.Meter
-	low := t.Numbers.Label(strconv.FormatFloat(m.Min, 'f', -1, 64), "")
-	high := t.Numbers.Label(strconv.FormatFloat(m.Max, 'f', -1, 64), "")
-	labels := tessBand(b, 84, 100)
-	limit := min(labels.Dy(), max(12, r.s(17)))
-	for _, px := range [...]int{40, 36, 32, 28, 24, 22, 20, 18, 16, 14, 12} {
-		if px > limit {
-			continue
-		}
-		face := r.textFacePx(false, px)
-		if face == nil {
-			continue
-		}
-		fm := face.Metrics()
-		height := fm.Ascent.Ceil() + fm.Descent.Ceil()
-		left, right := r.width(face, low), r.width(face, high)
-		if height > labels.Dy() || max(left, right) > labels.Dx()/3 {
-			continue
-		}
-		track := tessBand(b, 68, 83)
-		margin := (max(left, right) + 1) / 2
-		track.Min.X += margin
-		track.Max.X -= margin
-		y := labels.Min.Y + (labels.Dy()-height)/2 + fm.Ascent.Ceil()
-		r.text(face, low, track.Min.X-left/2, y, ink)
-		r.text(face, high, track.Max.X-right/2, y, ink)
-		return track
-	}
-	return plain
-}
-
-func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
-	m := t.Face.Meter
-	frac := tessFrac(m.Value, m.Min, m.Max)
-	ink := func(value float64) color.RGBA {
-		index := 0
-		for _, limit := range m.Limits {
-			if value >= limit {
-				index++
-			}
-		}
-		c := p.accent
-		if len(m.Limits) > 0 {
-			switch index {
-			case 0:
-				c = swatches["green"]
-			case len(m.Limits):
-				c = swatches["red"]
-			default:
-				c = swatches["orange"]
-			}
-		}
-		if index < len(m.Colors) {
-			c = m.Colors[index]
-		}
-		return tessLegible(c, card, p)
-	}
-	c := ink(m.Value)
-	track := lerp(card, p.sub, .25)
-	switch t.Face.Style {
-	case "bar", "tape":
-		r.tessLine(tessBand(b, 0, 27), t.Name, r.s(24), false, p.sub)
-		r.tessLine(tessBand(b, 24, 67), t.Value, r.s(60), true, p.text)
-		a := tessBand(b, 71, 94)
-		if t.Face.Style == "bar" {
-			n := max(6, min(60, a.Dx()/max(5, r.s(8))))
-			for i := 0; i < n; i++ {
-				f := (float64(i) + .5) / float64(n)
-				col := ink(m.Min + (m.Max-m.Min)*f)
-				if f > frac {
-					col = lerp(card, col, .2)
-				}
-				cell := image.Rect(a.Min.X+a.Dx()*i/n, a.Min.Y, a.Min.X+a.Dx()*(i+1)/n-1, a.Max.Y)
-				r.roundFill(cell, 1, col, col)
-			}
-		} else {
-			if a.Dy() >= 30 {
-				a = r.tessTapeScale(b, a, t, p.sub)
-			}
-			n := 5 * max(2, min(10, a.Dx()/45))
-			for i := 0; i <= n; i++ {
-				x := float64(a.Min.X + a.Dx()*i/n)
-				y := a.Min.Y + a.Dy()/2
-				if i%5 == 0 {
-					y = a.Min.Y
-				}
-				r.aaLine(x, float64(y), x, float64(a.Max.Y), 1.5, p.sub)
-			}
-			x := float64(a.Min.X) + frac*float64(a.Dx())
-			r.aaLine(x, float64(a.Min.Y), x, float64(a.Max.Y), float64(max(3, r.s(3))), c)
-			r.aaDisc(x, float64(a.Min.Y), float64(min(6, max(2, a.Dy()/4))), c)
-		}
-	default:
-		ring, words := tessBand(b, 0, 62), tessBand(b, 57, 100)
-		if b.Dx() > b.Dy()*3/2 {
-			ring, words = b, b
-			ring.Max.X = b.Min.X + min(b.Dy(), b.Dx()*2/5)
-			words.Min.X = ring.Max.X + r.s(4)
-		}
-		dim := min(ring.Dx(), ring.Dy())
-		cx, cy := float64(ring.Min.X+ring.Dx()/2), float64(ring.Min.Y+ring.Dy()/2)
-		radius, stroke := float64(dim)*.42, float64(dim)*.086
-		const start, sweep = .75 * math.Pi, 1.5 * math.Pi
-		r.aaRing(cx, cy, radius, stroke, start, start+sweep, track)
-		if frac > 0 {
-			r.aaRing(cx, cy, radius, stroke, start, start+sweep*frac, c)
-		}
-		r.mdiIconIn(t.Icon, ring, min(48, max(12, dim/4)), c)
-		r.tessLine(tessBand(words, 0, 58), t.Value, r.s(50), true, p.text)
-		r.tessLine(tessBand(words, 54, 100), t.Name, r.s(23), false, p.sub)
-	}
 }
 
 // The times are local clock readings, without dates. Draw a position
