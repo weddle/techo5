@@ -186,6 +186,10 @@ func (g *tessCalendar) week(b image.Rectangle) {
 			g.tessLine(image.Rect(b.Min.X-axis, at-12, b.Min.X-4, at+12), tessTime(g.when(60*h), g.p.Tile.Clock24h), 20, false, g.pal.sub)
 		}
 	}
+	if marker {
+		// Keep the time guide behind titles, including overlapping events.
+		g.fillRect(image.Rect(b.Min.X, row, b.Max.X, row+1), tessLegible(swatches["red"], g.pal.card, g.pal))
+	}
 	for j := range 7 {
 		day := start + j
 		x0, x1 := b.Min.X+j*b.Dx()/7, b.Min.X+(j+1)*b.Dx()/7
@@ -221,7 +225,6 @@ func (g *tessCalendar) week(b image.Rectangle) {
 	if marker {
 		x := b.Min.X + (g.today-start)*b.Dx()/7
 		now := tessLegible(swatches["red"], g.pal.card, g.pal)
-		g.fillRect(image.Rect(b.Min.X, row, b.Max.X, row+1), now)
 		g.aaDisc(float64(x+4), float64(row), 4, now)
 		label := image.Rect(b.Min.X-axis, row-12, b.Min.X, row+12)
 		g.roundFill(label, 10, now, now)

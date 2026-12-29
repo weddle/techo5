@@ -7,6 +7,7 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -216,8 +217,10 @@ func (g *tessCalendar) entry(i int, b image.Rectangle) {
 		g.tessLabel(tessBand(b, 50, 98), g.times(e), min(24, b.Dy()*2/5), false, tessLegible(ink, bg, g.pal), false)
 		b = tessBand(b, 2, 50)
 	}
-	// Split narrow, tall event blocks at words before clipping the title.
-	if b.Dy() >= 38 && b.Dx() >= 42 {
+	// Keep complete words together. Fall back to one abbreviated line
+	// if an individual word is wider than the appointment.
+	title := g.title(e)
+	if b.Dy() >= 38 && b.Dx() >= 42 && strings.Contains(title, " ") {
 		for _, size := range []int{22, 20, 18, 16, 14} {
 			face := g.textFacePx(true, size)
 			if face == nil {
@@ -228,17 +231,16 @@ func (g *tessCalendar) entry(i int, b image.Rectangle) {
 			if 2*h > b.Dy() {
 				continue
 			}
-			if lines := g.tessLabelLines(face, g.title(e), b.Dx(), 2, false, 0); len(lines) == 2 {
+			if lines := g.wrap(face, title, b.Dx()); len(lines) == 2 && lines[0]+" "+lines[1] == title && g.width(face, lines[0]) <= b.Dx() && g.width(face, lines[1]) <= b.Dx() {
 				y := b.Min.Y + (b.Dy()-2*h)/2 + m.Ascent.Ceil()
 				for n, line := range lines {
 					g.text(face, line, b.Min.X, y+n*h, g.pal.text)
 				}
 				return
 			}
-			break
 		}
 	}
-	g.tessLabel(b, g.title(e), min(30, b.Dy()*3/4), true, g.pal.text, false)
+	g.tessLabel(b, title, min(24, b.Dy()*3/4), true, g.pal.text, false)
 }
 
 func (g *tessCalendar) list(b image.Rectangle, next bool) {
