@@ -566,6 +566,17 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 	r.tessLine(image.Rect(b.Min.X, y+label, b.Max.X, y+height), reading, min(104, height*3/5), true, pal.text)
 }
 
+// A colored choice can fall between a light theme's two ink colors.
+// Preserve the swatch, falling back to black or white for small labels.
+func tessChoiceInk(bg color.RGBA, pal dashPal) color.RGBA {
+	for _, ink := range [...]color.RGBA{pal.bg, pal.text, rgb(0xffffff)} {
+		if colorContrast(ink, bg) >= 4.5 {
+			return ink
+		}
+	}
+	return rgb(0)
+}
+
 // Every offered mode keeps its caption and service identity, including
 // Off. Add a symbol only if there is still room for the entire label.
 func (r *paint) tessModeKey(b image.Rectangle, mode, label string, pad, px int, t tessera.Placed, pal dashPal, card color.RGBA) {
@@ -583,9 +594,7 @@ func (r *paint) tessModeKey(b image.Rectangle, mode, label string, pad, px int, 
 		if c, ok := swatches[t.Background]; ok {
 			bg = tessLegible(c, card, pal)
 		}
-		if colorContrast(pal.bg, bg) > colorContrast(ink, bg) {
-			ink = pal.bg
-		}
+		ink = tessChoiceInk(bg, pal)
 	}
 	r.roundFill(b, float64(min(b.Dx(), b.Dy()))/2, bg, bg)
 	b.Min.X += pad

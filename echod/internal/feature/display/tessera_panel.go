@@ -122,6 +122,12 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		bg, ink := card, pal.text
 		if lit {
 			bg, ink = pal.accent, pal.bg
+			if picker {
+				if c, ok := swatches[t.Background]; ok {
+					bg = tessLegible(c, card, pal)
+				}
+				ink = tessChoiceInk(bg, pal)
+			}
 		}
 		bg = r.pressTinted(r.press.on && r.press.at.In(hit), bg, ink)
 		fill := at

@@ -68,3 +68,18 @@ func TestTesseraModeColorsAndKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraChoiceContrast(t *testing.T) {
+	defer applyTheme(current())
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	for _, theme := range themes {
+		applyTheme(theme)
+		pal := r.tessPalette()
+		for name, c := range swatches {
+			bg := tessLegible(c, pal.card, pal)
+			if contrast := colorContrast(tessChoiceInk(bg, pal), bg); contrast < 4.5 {
+				t.Errorf("%s %s: %.2f:1 on selected option", theme.name, name, contrast)
+			}
+		}
+	}
+}
