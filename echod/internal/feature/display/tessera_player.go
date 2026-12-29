@@ -51,6 +51,29 @@ func (m *mediaSheet) canUse(kind int) bool {
 	return true
 }
 
+const (
+	playerHAFolders = "Home Assistant"
+	playerMALibrary = "Music Assistant"
+)
+
+// Keep both names at the same size, or both as icons.
+func (r *paint) playerLibrarySize(space, height int) (width, caption int) {
+	for _, px := range [...]int{28, 24, 22, 20, 18, 16} {
+		if px > height*2/5 {
+			continue
+		}
+		face := r.textFacePx(true, px)
+		if face == nil {
+			continue
+		}
+		w := height + max(r.width(face, playerHAFolders), r.width(face, playerMALibrary))
+		if w <= space {
+			return w, px
+		}
+	}
+	return height, 0
+}
+
 // The Tessera detail page reuses the same controls and media actions as
 // the inline player. The optional Music Assistant lists are a separate
 // surface. Grouping a speaker is never a source-selection shortcut.
@@ -87,40 +110,62 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	head.Max.Y = head.Min.Y + h
 	r.roundFill(head, float64(h)/2, p.card, p.card)
 	var zones []mediaZone
-	key := func(box image.Rectangle, id int, icon string) {
+	library := m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != ""
+	folders := m.sourceScope == 0 && !m.options && v.browsable
+	options := m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "")
+	width, caption := h, 0
+	if library || folders {
+		// Reserve Back and a third of the header for the padded title.
+		space := head.Dx() - h - max(120, head.Dx()/3)
+		if options {
+			space -= h
+		}
+		if library && folders {
+			space /= 2
+		}
+		width, caption = r.playerLibrarySize(space, h)
+	}
+	key := func(box image.Rectangle, id int, icon, name string) {
 		fill := lerp(p.card, p.text, .12)
 		a := box.Inset(max(2, h/19))
 		r.roundFill(a, float64(a.Dy())/2, fill, fill)
+		if name != "" && caption > 0 {
+			text := a
+			a.Max.X = a.Min.X + a.Dy()*3/4
+			text.Min.X, text.Max.X = a.Max.X, text.Max.X-h/6
+			r.tessLabel(text, name, caption, true, p.text, false)
+		}
 		r.tessKeyIcon(icon, a, a.Dy()/2, p.text)
 		zones = append(zones, mediaZone{r: box, kind: id})
 	}
 	label := head
 	back := head
 	back.Max.X = back.Min.X + h
-	key(back, mediaPartDone, "arrow-left")
+	key(back, mediaPartDone, "arrow-left", "")
 	label.Min.X += h + pad
-	if m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != "" {
-		lib := head
-		lib.Min.X = lib.Max.X - h
-		key(lib, mediaPartLibrary, "playlist-music")
-		label.Max.X -= h
-	}
-	if m.sourceScope == 0 && !m.options && v.browsable {
+	if library {
 		lib := label
-		lib.Min.X = lib.Max.X - h
-		key(lib, mediaPartFolders, "folder-music")
-		label.Max.X -= h
+		lib.Min.X = lib.Max.X - width
+		key(lib, mediaPartLibrary, "playlist-music", playerMALibrary)
+		zones[len(zones)-1].id = m.lists.Target
+		label.Max.X -= width
 	}
-	if m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "") {
+	if folders {
+		lib := label
+		lib.Min.X = lib.Max.X - width
+		key(lib, mediaPartFolders, "folder-music", playerHAFolders)
+		label.Max.X -= width
+	}
+	if options {
 		settings := label
 		settings.Min.X = settings.Max.X - h
-		key(settings, mediaPartOptions, "speaker-multiple")
+		key(settings, mediaPartOptions, "speaker-multiple", "")
 		label.Max.X -= h
 	}
 	label.Max.X -= pad
-	// Keep the title optically centered when there is enough room.
-	if label.Dx() > h*3 {
-		margin := max(label.Min.X, r.w-label.Max.X)
+	// Center against the screen only if the balanced title area fits.
+	margin := max(label.Min.X, r.w-label.Max.X)
+	if r.w-2*margin > h*3 {
 		label.Min.X, label.Max.X = margin, r.w-margin
 	}
 	title := t.Name

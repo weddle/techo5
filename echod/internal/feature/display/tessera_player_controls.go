@@ -199,6 +199,13 @@ func (z mediaZone) playerKey() bool {
 	return z.scope != 0 || z.kind == mediaPartSpeakerTurn || z.kind == mediaPartFavoriteTurn
 }
 
+// When the native lists arrive, one library button can move into the
+// other's place. Pin the header key itself, leaving volume drags alone.
+func (z mediaZone) playerPress() bool {
+	return z.playerKey() || z.player != nil && z.player.tile > 0 &&
+		(z.kind == mediaPartLibrary || z.kind == mediaPartFolders || z.kind == mediaPartOptions)
+}
+
 func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
 	if m == nil || z.player == nil || m.opened != z.player || z.player.tile <= 0 || !at.In(z.r) {
 		return
@@ -262,7 +269,7 @@ func (d *Display) playerHold(x, y int) bool {
 		return false
 	}
 	z, _, _ := d.r.mediaAt(x, y)
-	if !z.playerKey() {
+	if !z.playerPress() {
 		return false
 	}
 	d.mu.Lock()
@@ -305,7 +312,7 @@ func (d *Display) playerRelease(x, y int) bool {
 		check := m != nil && d.dashLibrary == nil && dr.slider == nil && d.r != nil
 		d.mu.Unlock()
 		if check {
-			if z, _, _ := d.r.mediaAt(x, y); z.playerKey() {
+			if z, _, _ := d.r.mediaAt(x, y); z.playerPress() {
 				d.mu.Lock()
 				d.dashDrag = drawnDrag{}
 				d.mu.Unlock()
@@ -322,7 +329,11 @@ func (d *Display) playerRelease(x, y int) bool {
 		return true
 	}
 	if z, _, ok := d.r.mediaAt(x, y); ok && z == *dr.playerKey {
-		d.playerTap(m, z, image.Pt(x, y))
+		if z.playerKey() {
+			d.playerTap(m, z, image.Pt(x, y))
+		} else {
+			d.mediaTap(x, y)
+		}
 	}
 	return true
 }
