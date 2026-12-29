@@ -41,6 +41,8 @@ func playerParts(items []dashTile) []mediaZone {
 			kind = mediaPartNext
 		case "slider":
 			kind = mediaPartVolume
+		default:
+			continue
 		}
 		out = append(out, mediaZone{r: item.r, kind: kind})
 	}
@@ -124,24 +126,33 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 			out = append(out, mediaZone{kind: mediaPartVolume, r: rail})
 		}
 	}
-	controls := bottom(min(104, max(38, h/5), b.Dx()/5))
-	d := max(30, controls.Dy()*3/4)
-	mid := controls.Min.Y + controls.Dy()/2
-	dist := min(controls.Dx()/2-d, controls.Dy()*2)
-	left := controls.Min.X + controls.Dx()/2 - dist - d
-	right := controls.Min.X + controls.Dx()/2 + dist
-	if c.HasShuffle {
-		key(image.Rect(left, mid-d/2, left+d, mid-d/2+d), mediaPartShuffle, "shuffle", c.Shuffle)
-	}
-	if c.Repeat != "" {
-		icon := "repeat"
-		if c.Repeat == "one" {
-			icon = "repeat-once"
+	if playerOff(t) {
+		if power := playerPowerKeys(c); len(power) != 0 {
+			buttons := bottom(min(92, max(44, h/5)))
+			out = append(out, r.playerPowerRow(buttons, c, p)...)
 		}
-		key(image.Rect(right, mid-d/2, right+d, mid-d/2+d), mediaPartRepeat, icon, c.Repeat != "off")
+	} else if c.HasShuffle || c.Repeat != "" || playerTransport(t.Media) {
+		controls := bottom(min(104, max(38, h/5), b.Dx()/5))
+		d := max(30, controls.Dy()*3/4)
+		mid := controls.Min.Y + controls.Dy()/2
+		dist := min(controls.Dx()/2-d, controls.Dy()*2)
+		left := controls.Min.X + controls.Dx()/2 - dist - d
+		right := controls.Min.X + controls.Dx()/2 + dist
+		if c.HasShuffle {
+			key(image.Rect(left, mid-d/2, left+d, mid-d/2+d), mediaPartShuffle, "shuffle", c.Shuffle)
+		}
+		if c.Repeat != "" {
+			icon := "repeat"
+			if c.Repeat == "one" {
+				icon = "repeat-once"
+			}
+			key(image.Rect(right, mid-d/2, right+d, mid-d/2+d), mediaPartRepeat, icon, c.Repeat != "off")
+		}
+		controls.Min.X, controls.Max.X = left+d+gap, right-gap
+		if playerTransport(t.Media) {
+			out = append(out, playerParts(r.tessTransport(controls, t, p, ground, true))...)
+		}
 	}
-	controls.Min.X, controls.Max.X = left+d+gap, right-gap
-	out = append(out, playerParts(r.tessTransport(controls, t, p, ground, true))...)
 	if elapsed, ok := t.Media.Elapsed(now, t.On); ok {
 		row := bottom(min(56, max(28, h/11)))
 		if v.seekScope == c.Scope {
@@ -251,6 +262,10 @@ func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
 		})
 		d.wake()
 		return
+	case mediaPartTurnOn:
+		key = "turn_on"
+	case mediaPartTurnOff:
+		key = "turn_off"
 	case mediaPartSeek:
 		key, value = "seek", z.position(at.X)
 	case mediaPartShuffle:

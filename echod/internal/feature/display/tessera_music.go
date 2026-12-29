@@ -249,6 +249,16 @@ func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card 
 		r.roundPicture(art, float64(art.Dx())/11, card)
 		return
 	}
+	if t.Media != nil && t.Media.Title == "" {
+		icon := "speaker"
+		if playerOff(t) {
+			icon = "power"
+		}
+		fill := lerp(card, p.sub, .12)
+		r.roundFill(art, float64(art.Dx())/11, fill, fill)
+		r.tessKeyIcon(icon, art, min(96, art.Dx()/3), p.sub)
+		return
+	}
 	r.tessEmptySleeve(art, p, card)
 }
 
@@ -262,7 +272,7 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 		zones = append(zones, r.tessVolume(at, t, p, card, adj, false))
 		b.Max.Y = at.Min.Y - max(2, h/48)
 	}
-	if slices.Contains(t.Controls, "playback") {
+	if slices.Contains(t.Controls, "playback") && playerTransport(t.Media) {
 		height := min(104, max(35, h*15/100), b.Dy()/2)
 		at := b
 		at.Min.Y = at.Max.Y - height

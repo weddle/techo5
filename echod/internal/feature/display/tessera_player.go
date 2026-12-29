@@ -49,6 +49,10 @@ func (m *mediaSheet) canUse(kind int) bool {
 		return false
 	}
 	switch kind {
+	case mediaPartTurnOn:
+		return t.Media.Controls != nil && t.Media.Controls.TurnOn
+	case mediaPartTurnOff:
+		return t.Media.Controls != nil && t.Media.Controls.TurnOff
 	case mediaPartPrev:
 		return t.Media.Previous
 	case mediaPartPlay:
@@ -122,17 +126,30 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	pad := min(32, max(5, min(r.w, r.h)/60))
 	b := r.dst.Rect.Inset(pad)
 	h := min(102, max(43, min(r.h*12/100, r.w/6)))
-	head := b
-	head.Max.Y = head.Min.Y + h
-	r.roundFill(head, float64(h)/2, p.card, p.card)
 	var zones []mediaZone
 	library := !t.Media.Following && m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != ""
 	folders := m.sourceScope == 0 && !m.options && v.browsable
 	options := !t.Media.Following && m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "")
+	// Reserve one complete header slot for the output selector, even with
+	// both libraries, options and separate assumed-state power keys.
+	var power []int
+	if m.opened != nil && m.opened.tile > 0 && !m.options && m.sourceScope == 0 && !playerOff(t) {
+		power = playerPowerKeys(t.Media.Controls)
+	}
+	slots := 2 + len(power)
+	for _, visible := range []bool{library, folders, options} {
+		if visible {
+			slots++
+		}
+	}
+	h = min(h, (b.Dx()-2*pad)/slots)
+	head := b
+	head.Max.Y = head.Min.Y + h
+	r.roundFill(head, float64(h)/2, p.card, p.card)
 	width, caption := h, 0
 	if library || folders {
 		// Reserve Back and a third of the header for the padded title.
-		space := head.Dx() - h - max(120, head.Dx()/3)
+		space := head.Dx() - (1+len(power))*h - max(120, head.Dx()/3)
 		if options {
 			space -= h
 		}
@@ -159,6 +176,13 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	back.Max.X = back.Min.X + h
 	key(back, mediaPartDone, "arrow-left", "")
 	label.Min.X += h + pad
+	for _, kind := range power {
+		button := label
+		button.Min.X = button.Max.X - h
+		r.playerPowerKey(button.Inset(max(2, h/19)), kind, len(power) > 1, p, false)
+		zones = append(zones, mediaZone{r: button, kind: kind, scope: t.Media.Controls.Scope})
+		label.Max.X -= h
+	}
 	if library {
 		lib := label
 		lib.Min.X = lib.Max.X - width

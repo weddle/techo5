@@ -36,10 +36,10 @@ func newInlineRow(t tessera.Placed, kind string) inlineRow {
 		g.count = len(t.Presets)
 	case "playback":
 		play := "play"
-		if t.On {
+		if t.State == "playing" {
 			play = "pause"
 		}
-		g.keys = []tessera.ControlKey{{ID: "prev", Icon: "skip-previous"}, {ID: "play", Icon: play, Lit: t.On}, {ID: "next", Icon: "skip-next"}}
+		g.keys = []tessera.ControlKey{{ID: "prev", Icon: "skip-previous"}, {ID: "play", Icon: play, Lit: play == "pause"}, {ID: "next", Icon: "skip-next"}}
 		if t.Media != nil {
 			for j := range g.keys {
 				g.keys[j].Disabled = !t.Media.Allows(g.keys[j].ID)
