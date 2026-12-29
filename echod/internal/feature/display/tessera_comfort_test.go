@@ -3,11 +3,14 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
@@ -125,4 +128,125 @@ func TestTesseraComfortWater(t *testing.T) {
 		t.Fatal("missing water heater")
 	}
 	checkComfortSizes(t, []string{"panel-close", "comfort:off", "down", "up", "away:on", "away:off", "mode:Performance", "mode:eco"})
+}
+
+func TestTesseraClimateChoiceGroups(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	const id = "climate.demo"
+	l := tessOneControl(id, "heat", `{"temperature":21,"current_temperature":19.4,"min_temp":10,"max_temp":32,"target_temp_step":1,"hvac_modes":["off","heat","heat_cool","cool","auto","fan_only","dry"],"supported_features":959,"fan_modes":["auto","low","high"],"swing_modes":["off","on"],"fan_mode":"low","swing_mode":"on"}`, `{}`, "")
+	tessera.Preview(l, 4, 3)
+	got := tessCalls(t)
+	mode, _ := comfortMode("fan_only")
+	if icon, word := comfortRole("fan"); icon == mode || word == "" {
+		t.Fatal("speed indistinguishable from HVAC fan mode")
+	}
+	for _, size := range []image.Point{{800, 480}, {600, 1024}, {240, 240}} {
+		if !tessera.OpenPanel(0, id, l.Rev) {
+			t.Fatal("missing thermostat")
+		}
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+		d := &Display{r: r, poke: make(chan struct{}, 1)}
+		rows := map[image.Point]int{}
+		var up image.Rectangle
+		var high dashTile
+		for page := 0; page < 8; page++ {
+			v, _ := tessera.Current()
+			r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+			zones, _ := r.dash()
+			var next, back dashTile
+			speeds := map[int]int{}
+			for _, z := range zones {
+				switch {
+				case strings.HasPrefix(z.ctl, "mode:"):
+					rows[image.Pt(page, z.r.Min.Y)]++
+					if z.r.Dx() < 2*z.r.Dy() {
+						t.Fatalf("%v %s lacks room for a labeled mode", size, z.ctl)
+					}
+				case strings.HasPrefix(z.ctl, "fan:"):
+					speeds[z.r.Min.Y]++
+					if z.ctl == "fan:high" {
+						high = z
+					}
+				case z.ctl == "up":
+					if !up.Empty() && up != z.r {
+						t.Fatalf("%v shifting target", size)
+					}
+					up = z.r
+				case z.ctl == "panel-next":
+					next = z
+				case z.ctl == "panel-close":
+					back = z
+				}
+			}
+			for _, n := range speeds {
+				if n != 3 {
+					t.Fatalf("%v split speed row on page %d", size, page)
+				}
+			}
+			if next.ctl == "" {
+				d.tessTapZone(&back)
+				break
+			}
+			d.tessTapZone(&next)
+		}
+		want := 2
+		if size.X == 240 {
+			want = 3
+		}
+		for _, n := range rows {
+			if n != 6/want {
+				t.Fatalf("%v unbalanced mode rows %v", size, rows)
+			}
+		}
+		if len(rows) != want || high.ctl == "" || up.Empty() || tessera.PanelOpen() {
+			t.Fatalf("%v unexpected rows %v or missing controls", size, rows)
+		}
+		d.tessTapZone(&high)
+		l.Tiles[0].State = "unavailable"
+		tessera.Preview(l, 4, 3)
+		if tessera.OpenPanel(0, id, l.Rev) {
+			t.Fatal("offline thermostat remained active")
+		}
+		d.tessTapZone(&high)
+		if len(got()) != 0 {
+			t.Fatal("navigation, cancellation or stale speed sent an action")
+		}
+		l.Tiles[0].State = "heat"
+		tessera.Preview(l, 4, 3)
+	}
+}
+
+func TestTesseraClimateLongLabel(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	// A distinguishing suffix must survive on a compact, single-key row.
+	render := func(label string) []byte {
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 185, 32)))
+		c := tessInfo{paint: &r.paint, p: &tessera.Panel{}, pal: r.tessPalette()}
+		c.climateButton(r.dst.Bounds(), infoKey{id: "fan:" + label, text: label})
+		if len(c.zones) != 1 || c.zones[0].ctl != "fan:"+label {
+			t.Fatal("label wrapping changed its raw option")
+		}
+		return r.dst.Pix
+	}
+	const prefix = "Slower than normal · Quiet mode "
+	if bytes.Equal(render(prefix+"A"), render(prefix+"B")) {
+		t.Fatal("long options render identically")
+	}
+}
+
+func TestTesseraClimateNarrowTargets(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	if err := config.Set().Screen().Language("ru"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = config.Set().Screen().Language("") })
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 240)))
+	c := tessInfo{paint: &r.paint}
+	if names := c.climateTargetLabels(62); names != [2]string{fanWord("low"), fanWord("high")} {
+		t.Fatal("missing compact pair", names)
+	}
+	if names := c.climateTargetLabels(220); names != [2]string{climateWord("low"), climateWord("high")} {
+		t.Fatal("lost full target names", names)
+	}
 }
