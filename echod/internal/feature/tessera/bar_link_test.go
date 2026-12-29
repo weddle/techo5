@@ -92,3 +92,70 @@ func TestTesseraHeaderLinkRejectsInvalidTargets(t *testing.T) {
 		}
 	}
 }
+
+// After losing an acknowledgement, Screen Manager keeps acknowledged values.
+// If begin resumes the old layout, it can send the bar again and no tile states.
+func TestHeaderRetryNeedsCommittedTargets(t *testing.T) {
+	managerPeer(t)
+	for _, tc := range []struct {
+		name            string
+		enabled         bool
+		placement, item string
+		renew           bool
+	}{
+		{"visible", true, `"slot":0`, `{"k":"text","t":"42","d":0}`, true},
+		{"bar only", true, `"bar":1`, `{"k":"text","t":"42","d":0}`, true},
+		{"manager off", false, `"slot":0`, `{"k":"text","t":"42","d":0}`, false},
+		{"opaque", true, `"slot":0`, `{"k":"text","t":"42"}`, false},
+		{"unresolved", true, `"slot":0`, `{"k":"text","t":"42","d":1}`, false},
+		{"clock", true, `"slot":0`, `{"k":"clock","d":0}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, saved := newTestReceiver(t)
+			r.managerEnabled(tc.enabled)
+			s := newScreen(r, grid{columns: 4, rows: 2})
+			old := current.Swap(s)
+			defer current.Store(old)
+			link := func() *BarLink { return s.View(time.Now()).Pages[0].Bar[0].Link }
+			begin := packet(1, rev1, `"op":"begin","inbox":"text.synthetic_tile_settings","pages":1,"tiles":1`)
+			finish := func() {
+				for n, body := range []string{
+					`"op":"page","p":0,"items":[` + tc.item + `]`,
+					`"op":"tile","entity":"sensor.demo","state":"42","a":{},"i":0,` + tc.placement,
+					`"op":"commit"`,
+				} {
+					a := r.Receive(packet(n+2, rev1, body))
+					if a.Applied != (n == 2) {
+						t.Fatalf("packet %d status %s", n+2, a.Status)
+					}
+				}
+			}
+			hello(t, r)
+			r.Receive(begin)
+			finish()
+			first := link()
+			if (first != nil) != tc.renew {
+				t.Fatal("initial link")
+			}
+			hello(t, r)
+			if link() != nil {
+				t.Fatal("new session inherited the old link")
+			}
+			if a := r.Receive(begin); a.Applied == tc.renew {
+				t.Fatal("unexpected resume", a.Status)
+			}
+			if tc.renew {
+				if link() != nil || first.Open(0) {
+					t.Fatal("uncommitted link")
+				}
+				finish()
+				if next := link(); next == nil || SameBar(next, first) || first.Open(0) || !next.Open(0) {
+					t.Fatal("retry failed to replace the old link")
+				}
+			}
+			if len(*saved) != 1 {
+				t.Fatalf("layout written %d times", len(*saved))
+			}
+		})
+	}
+}

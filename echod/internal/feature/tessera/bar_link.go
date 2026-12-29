@@ -14,6 +14,21 @@ type BarLink struct {
 	grant      uint64
 }
 
+// Screen Manager retains acknowledged values across an answer timeout.
+// A resumed layout may get only its bar again, leaving its targets unlinked.
+// Request those tiles anew, without treating a bar reference as authority.
+func (l *Layout) hasBarTargets() bool {
+	now := time.Now()
+	for _, page := range l.Pages {
+		for _, item := range barItems(page.Items, now) {
+			if b := item.Link; b != nil && b.Tile < len(l.Tiles) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // A bar-only tile is an information source. It never gains the ability
 // to switch something or issue an action through its header.
 func (it *BarItem) bind(l *Layout, page int, grant uint64) {

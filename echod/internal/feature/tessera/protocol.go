@@ -608,6 +608,9 @@ func (r *Receiver) hello(env envelope) Answer {
 			// actions or task handles behind the same editor revision.
 			r.active.relink = true
 		}
+		if r.peerEpoch != 0 && r.active.ManagerActions && r.active.hasBarTargets() {
+			r.active.relink = true
+		}
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.request = nil
