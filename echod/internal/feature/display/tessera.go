@@ -331,6 +331,12 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		return
 	}
 	if v.Panel != nil {
+		if feedback := v.Panel.Tile.Feedback; feedback != tessera.ActionNone {
+			defer func() {
+				keys, _ := r.dash()
+				r.tessAction(r.dst.Bounds(), feedback, pal, keys)
+			}()
+		}
 		if v.Panel.Tile.CoverInfo != nil {
 			r.tessWindowCard(v.Panel, v.Rev, adj, pal, now)
 			return
@@ -465,6 +471,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		}
 		// A tile's controls go first, for a finger on one to find it rather than the tile.
 		controls := cell.tessTile(box, t, theme, adj, now)
+		cell.tessAction(box, t.Feedback, theme, controls)
 		for i := range controls {
 			controls[i].tessRev = v.Rev
 		}
