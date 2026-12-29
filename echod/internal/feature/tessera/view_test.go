@@ -139,6 +139,24 @@ func TestTheStatesIconWinsOverTheTiles(t *testing.T) {
 	}
 }
 
+func TestTesseraCarbonDioxideIcon(t *testing.T) {
+	tile := placedTile(0, 0, "", "sensor.air", "642", `{"device_class":"carbon_dioxide","unit_of_measurement":"ppm"}`)
+	for _, display := range []string{"standard", "watch", "meter", "graph"} {
+		for _, tc := range []struct{ opt, state, want string }{
+			{"", "", "gauge"},
+			{`"F02DC"`, "", "home"},
+			{`"F02DC"`, `"mdi:leaf"`, "leaf"},
+			{`"F02DC"`, `""`, "gauge"},
+		} {
+			tile.Icon = json.RawMessage(tc.state)
+			p := describe(tile, options{Display: display, Icon: json.RawMessage(tc.opt)}, "")
+			if p.Icon != tc.want || p.Value != "642 ppm" {
+				t.Errorf("%s icon %s update %s produced %q %q", display, tc.opt, tc.state, p.Icon, p.Value)
+			}
+		}
+	}
+}
+
 func TestAlarmTileIconFollowsState(t *testing.T) {
 	for state, want := range map[string]string{
 		"disarmed": "shield-off", "armed_home": "shield-home", "armed_away": "shield-lock",

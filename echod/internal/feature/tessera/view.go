@@ -1404,7 +1404,7 @@ func defaultIcon(domain, state string, a map[string]any) string {
 			return "flash"
 		case "illuminance":
 			return "brightness-5"
-		case "pressure":
+		case "pressure", "carbon_dioxide":
 			return "gauge"
 		}
 		return "eye"
