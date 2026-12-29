@@ -759,6 +759,19 @@ func (r *renderer) libBlocks(l *librarySheet, p *libPage, g libGeom, pal dashPal
 			if p.what == libAlbum {
 				h = g.albumRow
 			}
+			// A single track list can start with whole rows. Leave
+			// room for any player note or album header above it.
+			if g.tessera && len(p.sections) == 1 {
+				room := g.view.Dy()
+				for _, b := range blocks {
+					room -= b.h
+				}
+				rows := min((room+h/2)/h, room/max(36, h*7/8))
+				if rows > 0 && len(s.entries) >= rows {
+					h = room / rows
+					add(room%rows, func(int) {})
+				}
+			}
 			for i := range s.entries {
 				add(h, func(y int) { r.libTrack(l, p, s, si, i, y, h, numbered, g, pal, fc, zone) })
 			}
@@ -795,7 +808,8 @@ func (r *renderer) libTile(l *librarySheet, s libSection, si, i, x, y int, g lib
 		nameC = pal.accent
 	}
 	if g.tessera {
-		r.tessLibraryLabel(image.Rect(x, pic.Max.Y, x+g.tile, y+g.tileH), name, sub, nameC, pal.sub)
+		// Keep the caption clear of the active cover's outer ring.
+		r.tessLibraryLabel(image.Rect(x, pic.Max.Y+r.s(5), x+g.tile, y+g.tileH), name, sub, nameC, pal.sub)
 		zone(image.Rect(x, y, x+g.tile, y+g.tileH), libPartItem, index)
 		return
 	}

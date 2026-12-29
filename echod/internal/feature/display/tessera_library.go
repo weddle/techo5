@@ -71,7 +71,7 @@ func (r *renderer) tessLibraryHeader(l *librarySheet, p dashPal) (libGeom, []med
 	g.inner = g.x1 - g.x0
 	g.gap = min(36, max(9, min(g.inner/45, g.view.Dy()/22)))
 	// Leave enough height for two lines even at the end of a row.
-	labels := min(76, max(48, min(r.w, r.h)/13))
+	labels := min(96, max(52, min(r.w, r.h)/10))
 	g.albumRow = max(44, g.albumRow)
 	g.trackRow = max(54, g.trackRow)
 	step := max(1, g.view.Dy()-labels-r.s(10))

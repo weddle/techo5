@@ -22,6 +22,9 @@ func TestTesseraLibraryBalance(t *testing.T) {
 		b := libFind(t, r.libZones, libPartItem, 1).r
 		view := libFind(t, r.libZones, libPartContent, -1).r
 		both := a.Union(b)
+		if sz.X >= 1280 && sz.Y >= 800 && a.Dy()-a.Dx() < 72 {
+			t.Errorf("%v insufficient room for two captions and a ring: %v", sz, a)
+		}
 		if a.Overlaps(b) || !both.In(view) || abs(both.Min.X+both.Max.X-view.Min.X-view.Max.X) > 2 || abs(both.Min.Y+both.Max.Y-view.Min.Y-view.Max.Y) > 48 {
 			t.Errorf("%v two albums offset in %v: %v", sz, view, both)
 		}
@@ -101,6 +104,37 @@ func TestTesseraLibraryCompletedGrid(t *testing.T) {
 		}
 		if more && first != 5 || !more && first != 3 {
 			t.Errorf("more=%v first row has %d entries", more, first)
+		}
+	}
+}
+
+func TestTesseraLibraryQueueRows(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	tracks := libEntries("track", 10)
+	for i := range tracks {
+		tracks[i].Image, tracks[i].Album = nil, nil
+	}
+	l := libSheetWith(libQueue, nil, "media_player.den")
+	l.current().sections = []libSection{{word: -1, show: libShowTracks, kind: "track", entries: tracks}}
+	for _, sz := range []image.Point{{1280, 800}, {800, 480}, {1920, 1080}, {240, 240}, {1920, 240}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		r.tessLibrary(&libraryView{sheet: l})
+		view := libFind(t, r.libZones, libPartContent, -1).r
+		height, last := 0, 0
+		for _, z := range r.libZones {
+			if z.kind != libPartItem {
+				continue
+			}
+			if height == 0 {
+				height = z.r.Dy()
+			}
+			if z.r.Dy() != height || !z.r.In(view) {
+				t.Error("partial queue row", sz, z.r)
+			}
+			last = z.r.Max.Y
+		}
+		if height < 44 || last != view.Max.Y {
+			t.Error("queue does not fit", sz, height, last, view)
 		}
 	}
 }
