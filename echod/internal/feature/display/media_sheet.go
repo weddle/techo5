@@ -52,6 +52,8 @@ const (
 	mediaPartInputs
 	mediaPartSource
 	mediaPartSourcePage
+	mediaPartSpeakerTurn
+	mediaPartFavoriteTurn
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
@@ -250,7 +252,7 @@ func (d *Display) mediaTap(x, y int) bool {
 		}
 		return true
 	}
-	if z.scope != 0 {
+	if z.playerKey() {
 		d.playerTap(m, z, image.Pt(x, y))
 		return true
 	}
@@ -310,7 +312,8 @@ func (d *Display) mediaTap(x, y int) bool {
 func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
 	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry,
-		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder, mediaPartInputs, mediaPartSource, mediaPartSourcePage:
+		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder, mediaPartInputs, mediaPartSource, mediaPartSourcePage,
+		mediaPartSpeakerTurn, mediaPartFavoriteTurn:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
@@ -723,6 +726,14 @@ func mediaHit(zones []mediaZone, card image.Rectangle, x, y, slop int) (mediaZon
 		// play it. Keep the native Music Assistant hit padding intact.
 		if z.player != nil && (z.kind == mediaPartBrowse || z.kind == mediaPartExpand) {
 			continue
+		}
+		// On a Tessera player the pagination keys and the speaker or
+		// favorite below them must not take a tap in the gap.
+		if z.player != nil && z.player.tile > 0 {
+			switch z.kind {
+			case mediaPartSpeaker, mediaPartFavorite, mediaPartSpeakerTurn, mediaPartFavoriteTurn:
+				continue
+			}
 		}
 		dx := max(z.r.Min.X-x, x-(z.r.Max.X-1), 0)
 		dy := max(z.r.Min.Y-y, y-(z.r.Max.Y-1), 0)

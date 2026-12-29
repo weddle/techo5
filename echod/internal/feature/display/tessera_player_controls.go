@@ -175,8 +175,32 @@ func (z mediaZone) position(x int) int {
 	return int(math.Round(float64(z.index) * clamp01(float64(x-z.r.Min.X)/float64(max(1, z.r.Dx()-1)))))
 }
 
+// The local page keys need the same press and release protection as
+// receiver-backed commands, but never carry a receiver grant.
+func (z mediaZone) playerKey() bool {
+	return z.scope != 0 || z.kind == mediaPartSpeakerTurn || z.kind == mediaPartFavoriteTurn
+}
+
 func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
-	if m == nil || m.options || z.player == nil || m.opened != z.player || z.player.tile <= 0 || !at.In(z.r) || z.scope == 0 {
+	if m == nil || z.player == nil || m.opened != z.player || z.player.tile <= 0 || !at.In(z.r) {
+		return
+	}
+	if m.options {
+		d.editMedia(func(n *mediaSheet) {
+			if n.opened != z.player || !n.options || n.choicesID() != z.id {
+				return
+			}
+			switch z.kind {
+			case mediaPartSpeakerTurn:
+				n.speakerPage = z.index
+			case mediaPartFavoriteTurn:
+				n.page = z.index
+			}
+		})
+		d.wake()
+		return
+	}
+	if z.scope == 0 {
 		return
 	}
 	if m.sourceScope != 0 {
@@ -218,7 +242,7 @@ func (d *Display) playerHold(x, y int) bool {
 		return false
 	}
 	z, _, _ := d.r.mediaAt(x, y)
-	if z.scope == 0 {
+	if !z.playerKey() {
 		return false
 	}
 	d.mu.Lock()
@@ -261,7 +285,7 @@ func (d *Display) playerRelease(x, y int) bool {
 		check := m != nil && d.dashLibrary == nil && dr.slider == nil && d.r != nil
 		d.mu.Unlock()
 		if check {
-			if z, _, _ := d.r.mediaAt(x, y); z.scope != 0 {
+			if z, _, _ := d.r.mediaAt(x, y); z.playerKey() {
 				d.mu.Lock()
 				d.dashDrag = drawnDrag{}
 				d.mu.Unlock()

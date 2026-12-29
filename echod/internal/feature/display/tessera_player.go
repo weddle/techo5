@@ -137,6 +137,8 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	} else if m.options {
 		var extra []mediaZone
 		extra, pages, speakers = r.tessMusicChoices(b, m, p)
+		// mediaIdentity reads the first zone before and after a hold.
+		zones[0].id = m.choicesID()
 		zones = append(zones, extra...)
 	} else {
 		if m.loading && b.Dy() >= 258 {
@@ -169,8 +171,12 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	r.zmu.Unlock()
 }
 
-// The same horizontal swipe that pages the native lists pages these two
-// groups independently. Keep full names whenever there is space for them.
+func (m *mediaSheet) choicesID() string {
+	return "choices:" + strconv.Itoa(m.speakerPage) + ":" + strconv.Itoa(m.page)
+}
+
+// A grouped speaker uses horizontal drag for volume and may fill an
+// entire page. Always provide a separate paging target in the header.
 func (r *renderer) tessMusicChoices(body image.Rectangle, m mediaSheet, p dashPal) ([]mediaZone, int, int) {
 	var zones []mediaZone
 	gap := min(20, max(4, min(body.Dx(), body.Dy())/40))
@@ -179,7 +185,7 @@ func (r *renderer) tessMusicChoices(body image.Rectangle, m mediaSheet, p dashPa
 			return 0
 		}
 		top := box
-		top.Max.Y = box.Min.Y + min(64, max(21, box.Dy()/6))
+		top.Max.Y = box.Min.Y + min(64, max(36, box.Dy()/6))
 		box.Min.Y = top.Max.Y + gap
 		cols := min(4, max(1, box.Dx()/235))
 		rows := min(5, max(1, box.Dy()/63))
@@ -187,9 +193,34 @@ func (r *renderer) tessMusicChoices(body image.Rectangle, m mediaSheet, p dashPa
 		pages := (n + per - 1) / per
 		page = min(max(0, page), pages-1)
 		if pages > 1 {
-			heading += "   " + strconv.Itoa(page+1) + " / " + strconv.Itoa(pages)
+			turn := mediaPartFavoriteTurn
+			if kind == mediaPartSpeaker {
+				turn = mediaPartSpeakerTurn
+			}
+			side := min(top.Dy(), max(36, top.Dx()/6))
+			count := top
+			count.Max.X -= side
+			count.Min.X = count.Max.X - min(106, top.Dx()/4, side*2)
+			x := count.Min.X - side
+			top.Max.X = x - gap
+			r.tessLine(count, strconv.Itoa(page+1)+" / "+strconv.Itoa(pages), min(26, side/2), true, p.sub)
+			for _, dir := range []int{-1, 1} {
+				target := page + dir
+				if target < 0 || target >= pages {
+					continue
+				}
+				left, icon := x, "chevron-left"
+				if dir > 0 {
+					left, icon = count.Max.X, "chevron-right"
+				}
+				y := top.Min.Y + (top.Dy()-side)/2
+				button := image.Rect(left, y, left+side, y+side)
+				r.roundFill(button, float64(side)/2, p.card, p.card)
+				r.tessKeyIcon(icon, button, side*2/3, p.text)
+				zones = append(zones, mediaZone{r: button, kind: turn, index: target, id: m.choicesID()})
+			}
 		}
-		r.tessLabel(top, heading, min(32, top.Dy()*3/4), true, p.text, false)
+		r.tessLabel(top, heading, min(32, top.Dy()/2), true, p.text, false)
 		w := (box.Dx() + gap) / cols
 		h := min((box.Dy()+gap)/rows, 116)
 		for i := page * per; i < min(n, (page+1)*per); i++ {
