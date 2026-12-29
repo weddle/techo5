@@ -167,14 +167,17 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		}
 	} else {
 		title := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+head)
-		if add && b.Dx() >= head+90 {
+		if add && b.Dx() >= 95 {
 			at := title
 			at.Min.X = at.Max.X - head
 			title.Max.X = at.Min.X - 4
 			r.tessKeyIcon("plus-circle", at, head*4/5, pal.accent)
 			hit(at, "edit:start")
 		}
-		title = r.tessHeadingBadge(title, t, pal)
+		// Keep Add on a narrow, tall tile even when a badge won't fit.
+		if title.Dx() >= 90 {
+			title = r.tessHeadingBadge(title, t, pal)
+		}
 		if d.Waiting || d.Failed {
 			r.tessLabel(title, t.Name, min(32, head*2/3), true, pal.text, false)
 		} else {
@@ -263,6 +266,13 @@ func (c *tessInfo) tasksCard(now time.Time) {
 	gap := max(2, c.gap/2)
 	rowH := max(34, min(80, c.h/12))
 	section := max(20, rowH*2/3)
+	var clearKey string
+	if grant != 0 {
+		clearKey = d.ClearTaskKey()
+		if clearKey != "" {
+			section = max(36, section)
+		}
+	}
 	reserved := 0
 	if slices.ContainsFunc(d.Rows, func(row tessera.TextRow) bool { return row.DoneSection }) {
 		reserved += section
@@ -280,7 +290,14 @@ func (c *tessInfo) tasksCard(now time.Time) {
 	y := b.Min.Y
 	for j, row := range rows {
 		if j == firstDone {
-			c.tessLabel(image.Rect(b.Min.X, y, b.Max.X, y+section), tr("done"), min(28, section*2/3), true, c.pal.sub, false)
+			heading := image.Rect(b.Min.X, y, b.Max.X, y+section)
+			if clearKey != "" {
+				bin := heading
+				bin.Min.X = bin.Max.X - section
+				heading.Max.X = bin.Min.X - c.gap
+				c.button(bin, infoKey{id: clearKey, icon: "delete-outline"})
+			}
+			c.tessLabel(heading, tr("done"), min(28, section*2/3), true, c.pal.sub, false)
 			y += section
 		}
 		at := image.Rect(b.Min.X, y, b.Max.X, y+rowH)

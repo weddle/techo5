@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
 func TestTesseraTaskOptionsOwnPanel(t *testing.T) {
@@ -146,5 +147,76 @@ func TestTesseraTaskLeftSwipeOrHold(t *testing.T) {
 				t.Fatalf("unexpected task action count %d", count)
 			}
 		})
+	}
+}
+
+func TestTesseraTaskRemovalDialogOwnsOnlyCurrentKeys(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+		var entries []image.Rectangle
+		for _, tc := range []struct {
+			name    string
+			offer   tessera.TaskOption
+			allowed []string
+		}{
+			{"both", tessera.TaskOption{Name: "Coffee beans", Rename: "edit:rename:1", Remove: "edit:remove:1:25"}, []string{"edit:rename:1", "edit:remove:1:25"}},
+			{"delete only", tessera.TaskOption{Name: "Coffee beans", Remove: "edit:remove:1:25"}, []string{"edit:remove:1:25"}},
+			{"confirm", tessera.TaskOption{Name: "Coffee beans", Confirm: "edit:confirm:7"}, []string{"edit:confirm:7"}},
+			{"clear all", tessera.TaskOption{Name: "Shopping", Completed: 23, Confirm: "edit:confirm:8"}, []string{"edit:confirm:8"}},
+			{"unreadable", tessera.TaskOption{Name: strings.Repeat("a word ", 120), Completed: 23, Confirm: "edit:confirm:8"}, nil},
+		} {
+			c := tessInfo{paint: &r.paint, p: &tessera.Panel{Tile: tessera.Placed{Entity: "todo.notes"}}, rev: "revision", gap: max(5, min(20, min(size.X, size.Y)/52)), pal: r.tessPalette()}
+			c.hit(r.dst.Rect, "underneath")
+			c.taskOptions(&tc.offer)
+			area := 0
+			allowed := map[string]bool{"edit:cancel": true}
+			for _, key := range tc.allowed {
+				allowed[key] = true
+			}
+			seen := map[string]bool{}
+			for i, z := range c.zones {
+				if !z.tessPanel || !z.r.In(r.dst.Rect) || min(z.r.Dx(), z.r.Dy()) < 24 || !allowed[z.ctl] || strings.Contains(z.ctl, tc.offer.Name) {
+					t.Fatalf("%s %v invalid key %q %v", tc.name, size, z.ctl, z.r)
+				}
+				for _, prior := range c.zones[:i] {
+					if prior.r.Overlaps(z.r) {
+						t.Fatal("overlapping actions")
+					}
+				}
+				if strings.HasPrefix(z.ctl, "edit:remove:") {
+					entries = append(entries, z.r)
+				}
+				if strings.HasPrefix(z.ctl, "edit:confirm:") {
+					for _, open := range entries {
+						if z.r.Overlaps(open) {
+							t.Fatalf("%v repeated tap could confirm", size)
+						}
+					}
+				}
+				area += z.r.Dx() * z.r.Dy()
+				seen[z.ctl] = true
+			}
+			if area != size.X*size.Y || len(seen) != len(allowed) {
+				t.Fatalf("%s %v missing actions or tap through", tc.name, size)
+			}
+		}
+	}
+}
+
+func TestTesseraTaskRemovalScopeFitsCompactScreens(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 240)))
+	// Narrowest supported confirmation body after padding and keys.
+	at := image.Rect(0, 0, 182, 58)
+	for _, lang := range []string{"en", "ca", "ca-valencia", "es", "fr", "gl", "it", "nl", "ja", "de", "ro", "tr", "pl"} {
+		if lang == "ja" && !drawsJapanese(r) {
+			continue
+		}
+		for _, key := range []string{"tessera_task_clear", "tessera_task_remove"} {
+			if !r.taskLines(at, locale.Text(lang, key), false, r.tessPalette()) {
+				t.Errorf("%s %s missing scope", lang, key)
+			}
+		}
 	}
 }

@@ -4,6 +4,7 @@ package display
 
 import (
 	"image"
+	"strconv"
 	"strings"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -27,34 +28,79 @@ func (d *Display) tessTaskOptions(t *dashTile, at image.Point) {
 	}
 }
 
-// No underlying item stays tappable. The four rectangles around Rename
-// dismiss the sheet, including taps on Back, other rows and the background.
+// The list underneath cannot receive a hit, even between buttons.
+// Deletion is a separate, one-use prompt. Keep its final key away from
+// the right-hand key that opens it.
 func (c *tessInfo) taskOptions(a *tessera.TaskOption) {
 	c.zones = nil
 	c.dimAll(.52)
-	w, h := min(c.w-24, 720), min(c.h-36, max(148, min(260, c.h*2/5)))
+	w, h := min(c.w-24, 720), min(c.h-24, max(212, min(310, c.h*2/5)))
 	b := image.Rect(0, 0, w, h).Add(image.Pt((c.w-w)/2, (c.h-h)/2))
 	c.roundFill(b, float64(min(30, h/7)), c.pal.card, c.pal.card)
-	in := b.Inset(max(8, min(22, h/12)))
-	button := in
-	button.Min.Y = button.Max.Y - min(76, h/3, (in.Dx()-c.gap)/3)
-	back := button
-	back.Max.X = back.Min.X + back.Dy()
-	button.Min.X = back.Max.X + c.gap
-	c.button(button, infoKey{id: a.Rename, icon: "pencil", text: tr("web_firstrun_page_rename"), active: true})
-	c.tessKeyIcon("arrow-left", back, back.Dy()/2, c.pal.text)
+	in := b.Inset(max(12, min(22, h/14)))
+	keys := in
+	keys.Min.Y = keys.Max.Y - min(76, h/4, keys.Dx()/5)
+	in.Max.Y = keys.Min.Y - c.gap
+	rename := tr("web_firstrun_page_rename")
+	var first, second infoKey
+	switch {
+	case a.Confirm != "":
+		label, question := a.Name, tr("tessera_task_remove")
+		if a.Completed > 0 {
+			label += " · " + tr("done") + " " + strconv.Itoa(a.Completed)
+			question = tr("tessera_task_clear")
+		}
+		identified := c.taskLines(tessBand(in, 0, 58), label, true, c.pal)
+		scope := c.taskLines(tessBand(in, 58, 100), question, false, c.pal)
+		if identified && scope {
+			first = infoKey{id: a.Confirm, text: tr("ui_delete")}
+		}
+		second = infoKey{id: "edit:cancel", text: tr("cancel"), active: true}
+	default:
+		if a.Rename != "" {
+			back := keys
+			back.Max.X = back.Min.X + back.Dy()
+			c.tessKeyIcon("arrow-left", back, back.Dy()/2, c.pal.text)
+			keys.Min.X = back.Max.X + c.gap
+			first = infoKey{id: a.Rename, icon: "pencil", text: rename, active: true}
+			warning := tessBand(in, 62, 100)
+			msg := tr("tessera_task_replace")
+			if a.Remove != "" {
+				msg = rename + " · " + msg
+			}
+			c.taskLines(warning, msg, false, c.pal)
+			in.Max.Y = warning.Min.Y
+		} else if a.Remove != "" {
+			first = infoKey{id: "edit:cancel", text: tr("cancel"), active: true}
+		}
+		c.taskLines(in, a.Name, true, c.pal)
+		if a.Remove != "" {
+			second = infoKey{id: a.Remove, icon: "delete-outline", text: tr("web_remove")}
+		}
+	}
+	// Four dismissal regions surround the row of actions. The gutter
+	// between two actions also cancels, never confirming a near miss.
 	for _, area := range []image.Rectangle{
-		image.Rect(0, 0, c.w, button.Min.Y), image.Rect(0, button.Max.Y, c.w, c.h),
-		image.Rect(0, button.Min.Y, button.Min.X, button.Max.Y), image.Rect(button.Max.X, button.Min.Y, c.w, button.Max.Y),
+		image.Rect(0, 0, c.w, keys.Min.Y), image.Rect(0, keys.Max.Y, c.w, c.h),
+		image.Rect(0, keys.Min.Y, keys.Min.X, keys.Max.Y), image.Rect(keys.Max.X, keys.Min.Y, c.w, keys.Max.Y),
 	} {
 		c.hit(area, "edit:cancel")
 	}
-	in.Max.Y = button.Min.Y - c.gap
-	warning := in
-	warning.Min.Y = warning.Max.Y - min(60, max(34, warning.Dy()*2/5))
-	c.taskWarning(warning, c.pal)
-	in.Max.Y = warning.Min.Y
-	c.taskLines(in, a.Name, true, c.pal)
+	if first.id != "" && second.id != "" {
+		mid := (keys.Min.X + keys.Max.X) / 2
+		left := keys
+		left.Max.X = mid - 12
+		c.button(left, first)
+		c.hit(image.Rect(mid-12, keys.Min.Y, mid+12, keys.Max.Y), "edit:cancel")
+		keys.Min.X = mid + 12
+	} else if second.id == "" {
+		second = first
+	}
+	if second.id != "" {
+		c.button(keys, second)
+	} else {
+		c.hit(keys, "edit:cancel")
+	}
 }
 
 // The sender can normalize or omit unsupported glyphs before the text
@@ -63,10 +109,14 @@ func (r *paint) taskWarning(b image.Rectangle, pal dashPal) {
 	r.taskLines(b, tr("tessera_task_replace"), false, pal)
 }
 
-func (r *paint) taskLines(b image.Rectangle, msg string, name bool, pal dashPal) {
-	ink, minPx, maxPx := pal.sub, 12, 24
+// A confirmation is safe to offer only if every word and glyph fits.
+// The wrapping code turns whitespace (including nonbreaking spaces)
+// into line breaks or ordinary spaces.
+func (r *paint) taskLines(b image.Rectangle, msg string, name bool, pal dashPal) bool {
+	words := func(s string) string { return strings.Join(strings.Fields(s), "") }
+	ink, maxPx := pal.sub, 24
 	if name {
-		ink, minPx, maxPx = pal.text, 16, 32
+		ink, maxPx = pal.text, 32
 	}
 	for _, px := range []int{32, 28, 24, 20, 18, 16, 14, 12} {
 		if px > maxPx {
@@ -81,17 +131,24 @@ func (r *paint) taskLines(b image.Rectangle, msg string, name bool, pal dashPal)
 		if step > b.Dy() {
 			continue
 		}
-		lines, cut := r.wrapClipCut(face, msg, b.Dx(), b.Dy()/step)
-		if cut && px > minPx {
+		lines := r.tessLabelLines(face, msg, b.Dx(), b.Dy()/step, false, 0)
+		cut := len(lines) == 0 || words(strings.Join(lines, "")) != words(msg)
+		if cut && px > 12 {
 			continue
 		}
 		at := b
 		at.Min.Y += (b.Dy() - len(lines)*step) / 2
 		for _, line := range lines {
+			for _, ch := range line {
+				if _, ok := face.GlyphAdvance(ch); !ok {
+					cut = true
+				}
+			}
 			at.Max.Y = at.Min.Y + step
 			r.tessLine(at, line, px, name, ink)
 			at.Min.Y = at.Max.Y
 		}
-		return
+		return !cut
 	}
+	return false
 }
