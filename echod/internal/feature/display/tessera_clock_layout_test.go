@@ -144,3 +144,20 @@ func TestTesseraClockMiniFlip(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraClockMiniWander(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, size := range []image.Point{{210, 307}, {443, 664}, {443, 185}} {
+		b := image.Rectangle{Max: size}
+		for _, h24 := range []bool{true, false} {
+			hour := clockChanges(t, b, "wander", h24, time.Hour)
+			minute := clockChanges(t, b, "wander", h24, time.Minute)
+			// On a portrait card the minute changes the arc above the
+			// hour and the digits below it. A strip keeps its lower rail.
+			arc := minute.Min.Y < hour.Min.Y && minute.Max.Y > hour.Max.Y
+			if minute.Empty() || hour.Empty() || !minute.In(b) || !hour.In(b) || arc != (size.Y > size.X) {
+				t.Errorf("unexpected Wander layout at %v (24h=%t), hour %v minute %v", size, h24, hour, minute)
+			}
+		}
+	}
+}

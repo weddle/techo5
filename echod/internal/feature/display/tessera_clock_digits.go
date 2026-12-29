@@ -233,7 +233,10 @@ func (r *paint) tessWander(b image.Rectangle, hour string, p dashPal, now time.T
 	q := float64(now.Minute()) / 60
 	leg := min(b.Dx(), b.Dy())
 	width := max(1, float64(leg)/65)
-	if b.Dy() > b.Dx()*3/2 || b.Dx() < 100 {
+	// Use a centered arc when the square face fits with a label
+	// band to spare on each side, or the rail is too narrow.
+	band := min(56, max(18, leg/7))
+	if b.Dy() >= b.Dx()+2*band || b.Dx() < 100 {
 		side := min(b.Dy(), b.Dx())
 		body := b
 		body.Min.Y += (b.Dy() - side) / 2
@@ -259,7 +262,6 @@ func (r *paint) tessWander(b image.Rectangle, hour string, p dashPal, now time.T
 	}
 	pad := max(9, min(46, leg/16))
 	start, end := b.Min.X+pad, b.Max.X-pad
-	band := min(56, max(18, leg/7))
 	baseline := float64(b.Max.Y - band)
 	tx := func(pos float64) float64 { return float64(start) + pos*float64(end-start) }
 	marker := tx(q)
