@@ -3,6 +3,7 @@
 package display
 
 import (
+	"image"
 	"math"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
@@ -134,6 +135,27 @@ func (d *Display) keepLampKey(x, y int) {
 	}
 }
 
+// Leaving the lamp slider cancels that gesture. A return over the track
+// cannot arm it again, even if the preview would show the same value.
+func (d *Display) cancelLampSlide(x, y int) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	dr := &d.dashDrag
+	if dr.slider == nil || dr.slider.lamp == nil {
+		return false
+	}
+	z, pt := dr.lampDown, image.Pt(x, y)
+	if dr.down && z.lamp == d.dashColor && (pt.In(z.r) || pt.In(z.hit)) {
+		return false
+	}
+	dr.down = false
+	if z.lamp == d.tessLamp.owner {
+		d.tessLamp.moving = 0
+	}
+	d.wake()
+	return true
+}
+
 func (d *Display) cancelLampKey(x, y int) bool {
 	d.mu.Lock()
 	dr, c := d.dashDrag, d.dashColor
@@ -143,16 +165,23 @@ func (d *Display) cancelLampKey(x, y int) bool {
 	if a.lamp == nil {
 		return settings && c != nil
 	}
-	cancel := c != a.lamp
-	if !cancel && dr.slider == nil {
+	cancel := c != a.lamp || !dr.down
+	if !cancel {
 		b, _ := d.r.colorAt(x, y)
 		cancel = a.kind != b.kind || a.key != b.key || a.r != b.r || (b.lamp != nil && b.lamp != a.lamp) ||
 			a.kind >= lampPartPage && a.value != b.value
+		if dr.slider != nil {
+			cancel = cancel || b.lamp != a.lamp || b.slider() != *dr.slider
+		}
 	}
 	if cancel {
 		d.mu.Lock()
 		d.dashDrag = drawnDrag{}
+		if a.lamp == d.tessLamp.owner {
+			d.tessLamp.moving = 0
+		}
 		d.mu.Unlock()
+		d.wake()
 	}
 	return cancel
 }

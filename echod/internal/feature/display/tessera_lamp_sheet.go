@@ -77,7 +77,7 @@ func (v *lampView) rows() ([]lampRow, tessera.Placed) {
 		rows = append(rows, lampRow{lampPartSaturation, "water-percent", lampSaturation(), "%", 0, 100, sat})
 	}
 	if l.White {
-		rows = append(rows, lampRow{colorPartWhite, "thermometer", colorWord(0) + "  →  " + colorWord(1), " K", float64(l.MinK), float64(l.MaxK), float64(l.NowK)})
+		rows = append(rows, lampRow{colorPartWhite, "thermometer", colorWord(0) + " → " + colorWord(1), " K", float64(l.MinK), float64(l.MaxK), float64(l.NowK)})
 	}
 	if l.Dim {
 		level := l.Brightness
@@ -92,8 +92,7 @@ func (v *lampView) rows() ([]lampRow, tessera.Placed) {
 	return rows, t
 }
 
-// Keep the controls on screen even on short, wide Panels. A row gets
-// its own hit rectangle, including the name above the track.
+// Keep each control and its label visible even on short, wide Panels.
 func (r *renderer) tessLampSheet(v *lampView) {
 	if v.settings {
 		r.tessLampSettings(v)
@@ -227,11 +226,11 @@ func (r *renderer) tessLampSheet(v *lampView) {
 				presets(at, t)
 				continue
 			}
-			track := r.tessLampTrack(at, t, row, p)
+			track, hit := r.tessLampTrack(at, t, row, p)
 			if row.kind == lampPartSaturation && v.tile.HS == nil {
 				continue
 			}
-			zones = append(zones, colorZone{r: track, hit: at, kind: row.kind, lo: row.lo, hi: row.hi, lamp: v.owner})
+			zones = append(zones, colorZone{r: track, hit: hit, kind: row.kind, lo: row.lo, hi: row.hi, lamp: v.owner})
 		}
 	}
 	r.setColor(zones, outer)
@@ -268,47 +267,62 @@ func (r *paint) standingDimmer(b image.Rectangle, row lampRow, p dashPal, number
 	return track
 }
 
-func (r *paint) tessLampTrack(b image.Rectangle, t tessera.Placed, row lampRow, p dashPal) image.Rectangle {
+// The measured track runs between the two thumb centers. Its hit area
+// also includes both end caps and vertical padding, but no caption.
+func (r *paint) tessLampTrack(b image.Rectangle, t tessera.Placed, row lampRow, p dashPal) (track, hit image.Rectangle) {
 	bg := lerp(p.card, p.text, .065)
 	h := b.Dy()
 	r.roundFill(b, float64(min(20, h/5)), bg, bg)
 	pad := min(26, max(6, h/5))
-	at := b
-	at.Min.X += pad
-	at.Max.X -= pad
-	label := tessBand(at, 4, 48)
 	show := row.value >= row.lo && row.value <= row.hi
 	text := "—"
 	if show {
 		text = t.Numbers.Label(strconv.Itoa(int(math.Round(row.value))), row.unit)
 	}
 	px := min(30, max(14, h/4))
+	hit = b
+	label := b
+	label.Min.X += min(pad, b.Dx()/16)
+	label.Max.X -= min(pad, b.Dx()/16)
+	compact := h < 48
+	if !compact {
+		label.Max.Y = label.Min.Y + min(h-32, h*45/100)
+		hit.Min.Y = label.Max.Y
+	}
 	right := label
-	right.Min.X = right.Max.X - min(at.Dx()/3, px*4)
+	right.Min.X = right.Max.X - min(label.Dx()/3, px*4)
+	r.tessLine(right, text, px, true, p.text)
 	left := label
 	left.Max.X = right.Min.X - 2
-	if label.Dy() >= 16 {
-		icon := image.Rect(left.Min.X, left.Min.Y, left.Min.X+label.Dy(), left.Max.Y)
-		r.tessKeyIcon(row.icon, icon, min(36, label.Dy()*3/4), p.text)
-		left.Min.X = icon.Max.X + pad/3
-	}
-	band := tessBand(at, 57, 84)
-	if label.Dy() < 15 {
-		// A 240 px panel can fit all four channels plus the presets
-		// by putting each short bar beside its reading.
-		icon := image.Rect(at.Min.X, at.Min.Y, at.Min.X+h, at.Max.Y)
-		r.tessKeyIcon(row.icon, icon, h*2/3, p.text)
-		right.Min.Y, right.Max.Y = b.Min.Y, b.Max.Y
-		r.tessLine(right, text, 14, true, p.text)
-		at.Min.X, at.Max.X = icon.Max.X+h/3, right.Min.X-h/3
-		band = tessBand(at, 30, 70)
+	if compact {
+		// A short row cannot stack a readable label above a touch band.
+		// Keep its icon and value on opposite sides of the slider.
+		left.Max.X = left.Min.X + min(34, h)
+		r.tessKeyIcon(row.icon, left, h*2/3, p.text)
+		if label.Dx() >= 340 {
+			name := image.Rect(left.Max.X+3, left.Min.Y, left.Max.X+114, left.Max.Y)
+			r.tessLabel(name, row.label, px, false, p.text, false)
+			left.Max.X = name.Max.X
+		}
+		hit.Min.X = left.Max.X + 3
+		hit.Max.X = right.Min.X - 3
+		pad = (h+3)/4 + 1 // keep both rounded ends inside the hit area
 	} else {
+		// At portrait widths give the words room before the decorative icon.
+		if label.Dy() >= 16 && left.Dx()-label.Dy() >= 120 {
+			icon := image.Rect(left.Min.X, left.Min.Y, left.Min.X+label.Dy(), left.Max.Y)
+			r.tessKeyIcon(row.icon, icon, min(36, label.Dy()*3/4), p.text)
+			left.Min.X = icon.Max.X + pad/3
+		}
 		r.tessLabel(left, row.label, px, false, p.text, false)
-		r.tessLine(right, text, px, true, p.text)
 	}
+	track = hit
+	track.Min.X += pad
+	track.Max.X -= pad
+	band := tessBand(track, 25, 75)
 	cy := float64(band.Min.Y+band.Max.Y) / 2
 	rad := float64(band.Dy()) / 2
-	span := float64(max(at.Dx()-1, 1))
+	span := float64(max(track.Dx()-1, 1))
 	value := tessFrac(row.value, row.lo, row.hi)
 	tint := func(f float64) color.RGBA {
 		switch row.kind {
@@ -343,5 +357,5 @@ func (r *paint) tessLampTrack(b image.Rectangle, t tessera.Placed, row lampRow, 
 		r.aaDisc(x, cy, mark*.91, color.RGBA{255, 255, 255, 255})
 		r.aaDisc(x, cy, mark*.72, tint(value))
 	}
-	return at
+	return track, hit
 }

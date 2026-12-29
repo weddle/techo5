@@ -78,7 +78,7 @@ type drawnDrag struct {
 // from lo to hi kelvin, or a color whose hue is value.
 type colorZone struct {
 	r             image.Rectangle
-	hit           image.Rectangle // the full slider row, including rounded ends, if wider
+	hit           image.Rectangle // the touch band including rounded ends, if wider
 	vertical      bool
 	kind          int
 	value, lo, hi float64
