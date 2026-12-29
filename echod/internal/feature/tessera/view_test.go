@@ -104,7 +104,7 @@ func TestTilesInWords(t *testing.T) {
 		{"sensor.t", "21.5", `{"unit_of_measurement":"°C","device_class":"temperature"}`, `{}`, "21.5 °C", "thermometer", false, false, false, false},
 		{"sensor.h", "48", `{"unit_of_measurement":"%"}`, `{}`, "48%", "eye", false, false, false, false},
 		{"binary_sensor.d", "on", `{"device_class":"door"}`, `{}`, "Open", "door-open", true, false, false, false},
-		{"cover.g", "closed", `{"current_position":0}`, `{}`, "Closed", "window-shutter", false, false, true, true},
+		{"cover.g", "closed", `{"current_position":0}`, `{}`, "Closed", "window-shutter", false, false, true, false},
 		{"lock.b", "locked", `{}`, `{}`, "Locked", "lock", false, false, true, false},
 		{"lock.b", "locked", `{}`, `{"guard":"lock_only"}`, "Locked", "lock", false, false, false, false},
 		{"lock.b", "unlocked", `{}`, `{}`, "Unlocked", "lock-open-variant", true, false, true, false},
@@ -469,7 +469,11 @@ func TestControls(t *testing.T) {
 	s.Control(0, "climate.hall", "up", now)
 	s.Control(0, "climate.hall", "mode:off", now)
 	s.Control(1, "cover.garage", "open", now)
-	s.Control(1, "cover.garage", "stop", now)
+	if len(got()) != 2 {
+		t.Fatal("classless garage sent the first press")
+	}
+	s.Control(1, "cover.garage", "open", now.Add(100*time.Millisecond))
+	s.Control(1, "cover.garage", "stop", now.Add(200*time.Millisecond))
 	s.SetLevel(2, "media_player.den", 55, now)
 	c := got()
 	if len(c) != 5 {
@@ -495,7 +499,7 @@ func TestQuickTapsGoByWhatIsShown(t *testing.T) {
 	got := calls(t)
 	s := screenOf(t,
 		[5]string{"climate.hall", "heat", `{"temperature":21,"min_temp":7,"max_temp":30,"target_temp_step":0.5}`, `{"size":"square","controls":"setpoint"}`, ""},
-		[5]string{"cover.blind", "closed", `{}`, `{"controls":"buttons"}`, ""},
+		[5]string{"cover.blind", "closed", `{"device_class":"blind"}`, `{"controls":"buttons"}`, ""},
 	)
 	now := time.Now()
 	s.Control(0, "climate.hall", "up", now)

@@ -25,7 +25,10 @@ func TestCoverRowsEndpointKeys(t *testing.T) {
 		{"closing", `{"current_position":55}`, "close", false, true},
 		{"unknown", `{}`, "open", false, false},
 	} {
-		s := screenOf(t, [5]string{"cover.shade", tc.state, tc.a, `{"controls":"buttons_tilt"}`, ""})
+		a := attrs(json.RawMessage(tc.a))
+		a["device_class"] = "shade"
+		data, _ := json.Marshal(a)
+		s := screenOf(t, [5]string{"cover.shade", tc.state, string(data), `{"controls":"buttons_tilt"}`, ""})
 		keys := s.View(now).Pages[0].Tiles[0].Keys["buttons"]
 		n := 0
 		if tc.id == "close" {
@@ -152,6 +155,35 @@ func TestCoverReadings(t *testing.T) {
 		p := s.View(time.Now()).Pages[0].Tiles[0]
 		if p.CoverInfo != nil || !p.Passive || len(panelRows(p)) != 0 {
 			t.Error("malformed features exposed motor controls")
+		}
+	}
+}
+
+func TestCoverMissingClassAndFeatures(t *testing.T) {
+	now, got := time.Now(), calls(t)
+	const id = "cover.main"
+	for _, a := range []string{`{"current_position":0}`, `{"device_class":"unknown","current_position":0}`} {
+		before := len(got())
+		s := screenOf(t, [5]string{id, "closed", a, `{"controls":"buttons_tilt","cover_kind":"blind","tap":"toggle"}`, ""})
+		p := s.View(now).Pages[0].Tiles[0]
+		s.adjust(0, id, "position", 60, now)
+		s.Control(0, id, "open", now)
+		if p.Level != nil || p.Tilt != nil || len(got()) != before || !s.View(now).Pages[0].Tiles[0].Confirm {
+			t.Fatal("opened a classless cover")
+		}
+		s.Tap(0, id, now)
+		if len(got()) != before {
+			t.Fatal("open confirmation reused for toggle")
+		}
+		s.Tap(0, id, now)
+		if c := got(); len(c) != before+1 || c[before].Service != "cover.toggle" {
+			t.Fatal("confirmed toggle missing")
+		}
+	}
+	for _, a := range []string{`{"device_class":"shade","current_position":50}`, `{"supported_features":4,"current_position":50}`} {
+		s := screenOf(t, [5]string{id, "open", a, `{"controls":"position"}`, ""})
+		if s.View(now).Pages[0].Tiles[0].Level == nil {
+			t.Fatal("lost a declared slider or legacy shade")
 		}
 	}
 }

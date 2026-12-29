@@ -14,7 +14,7 @@ func TestTesseraConfiguredTaps(t *testing.T) {
 		[5]string{"light.desk", "off", `{}`, `{"tap":"action","act":{"s":"light.turn_off"}}`, ""},
 		[5]string{"remote.tv", "on", `{}`, `{"tap":"action","act":{"s":"remote.send_command","d":[["command","play"],["device","tv"]]}}`, ""},
 		[5]string{"light.desk", "off", `{}`, `{"tap":"action","act":{"s":"light.turn_on","t":[["brightness_pct","{{ \"30\" | from_json }}"],["rgb_color","{{ \"[1,2,3]\" | from_json }}"]]}}`, ""},
-		[5]string{"cover.blind", "open", `{}`, `{"tap":"toggle"}`, ""},
+		[5]string{"cover.blind", "open", `{"device_class":"blind"}`, `{"tap":"toggle"}`, ""},
 		[5]string{"fan.ceiling", "on", `{"percentage":35}`, `{"tap":"detail"}`, ""},
 	)
 	for i, p := range s.View(now).Pages[0].Tiles {

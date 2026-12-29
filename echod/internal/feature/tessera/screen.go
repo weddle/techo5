@@ -250,8 +250,15 @@ func accessCover(a map[string]any) bool {
 	switch str(a, "device_class") {
 	case "garage", "garage_door", "gate", "door":
 		return true
+	case "awning", "blind", "curtain", "damper", "shade", "shutter", "window":
+		return false
 	}
-	return false
+	// A generic HA cover may legitimately omit its class. A legacy
+	// layout with neither a known class nor a feature mask, however,
+	// can describe a garage just as easily as a blind. Do not infer
+	// safety or permission to slide from its title, icon or position.
+	_, declared := presetInt(a, "supported_features", 0, 1<<31-1)
+	return !declared
 }
 
 // sure is whether a first tap on tile i, as it was at raw, asked to be sure less than confirmFor ago.
