@@ -5,6 +5,7 @@ package display
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"path/filepath"
 	"testing"
 	"time"
@@ -62,6 +63,24 @@ func TestTesseraBarDialAndIcon(t *testing.T) {
 		mark.Text = "21.4 °C"
 		if both, _ := frame(mark, now); both <= w {
 			t.Fatal("missing adjacent text")
+		}
+	}
+}
+
+func TestTesseraBarContrast(t *testing.T) {
+	light, dark := color.RGBA{248, 242, 236, 255}, color.RGBA{5, 6, 8, 255}
+	for _, pal := range []dashPal{{text: light, bg: dark}, {text: dark, bg: light}} {
+		for _, hue := range []color.RGBA{dark, light, {0, 0, 255, 255}, {255, 193, 7, 255}, {128, 128, 128, 255}} {
+			for _, large := range []bool{false, true} {
+				want := 4.5
+				if large {
+					want = 3
+				}
+				got := barAccent(hue, pal, large)
+				if colorContrast(got, pal.bg) < want || colorContrast(hue, pal.bg) >= want && got != hue {
+					t.Fatalf("bar hue %v on %v became %v for contrast %g", hue, pal.bg, got, want)
+				}
+			}
 		}
 	}
 }

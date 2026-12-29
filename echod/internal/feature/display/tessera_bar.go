@@ -114,7 +114,7 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 	}
 	ink := pal.sub
 	if hex, err := strconv.ParseUint(it.Color, 16, 24); err == nil && len(it.Color) == 6 {
-		ink = tessLegible(color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}, pal.bg, pal)
+		ink = barAccent(color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}, pal, it.Icon != "" && side >= 16)
 	}
 	x := right - w
 	if it.Icon != "" {
@@ -126,4 +126,19 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 		r.text(face, text, x, base+tessMidline(face), ink)
 	}
 	return w
+}
+
+// Thin strokes lose contrast when the header shrinks. Keep small icons
+// and text-only readings as legible as the neighboring numbers.
+func barAccent(hue color.RGBA, pal dashPal, largeIcon bool) color.RGBA {
+	if largeIcon {
+		return tessLegible(hue, pal.bg, pal)
+	}
+	for step := 0; step < 10; step++ {
+		ink := lerp(hue, pal.text, float64(step)/10)
+		if colorContrast(ink, pal.bg) >= 4.5 {
+			return ink
+		}
+	}
+	return pal.text
 }
