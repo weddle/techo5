@@ -18,19 +18,19 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 	h := min(88, (r.h-top-gap)/6)
 	y := r.h - 4*h
 	field := image.Rect(left, top, left+10*pitch-gap, y-gap)
-	if todo && !e.Renaming {
+	if todo && !e.Renaming && e.HasTaskSuggestions() && field.Dy() >= 56+gap {
 		choices := e.TaskSuggestions()
 		count := min(len(choices), 3, max(1, field.Dx()/160))
-		if count > 0 && field.Dy() >= 56+gap {
-			height := min(64, field.Dy()/2-gap)
+		height := min(64, field.Dy()/2-gap)
+		if count > 0 {
 			width := (field.Dx()+gap)/count - gap
 			for i, c := range choices[:count] {
 				x := field.Min.X + i*(width+gap)
 				chip := image.Rect(x, field.Max.Y-height, x+width, field.Max.Y)
 				key(chip, c.Value, "", c.Label, false)
 			}
-			field.Max.Y -= height + gap
 		}
+		field.Max.Y -= height + gap
 	}
 	r.roundFill(field, float64(min(12, field.Dy()/3)), pal.card, pal.card)
 	if todo && e.Value == "" {

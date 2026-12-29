@@ -159,11 +159,15 @@ func taskSuggestions(raw []string) []string {
 	return out
 }
 
+// HasTaskSuggestions keeps the editor field the same size while the
+// current prefix temporarily leaves no matching titles to show.
+func (e Editor) HasTaskSuggestions() bool { return len(e.suggestions) > 0 }
+
 func (e Editor) TaskSuggestions() []Choice {
 	prefix := strings.ToLower(e.Value)
 	var out []Choice
 	for i, s := range e.suggestions {
-		if strings.HasPrefix(strings.ToLower(s), prefix) {
+		if s != e.Value && strings.HasPrefix(strings.ToLower(s), prefix) {
 			out = append(out, Choice{Value: "edit:suggest:" + strconv.Itoa(i), Label: s})
 		}
 	}

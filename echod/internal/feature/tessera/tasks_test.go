@@ -213,3 +213,22 @@ func TestTesseraTaskContinuedAddRequiresCurrentPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestTesseraTaskSuggestionsOmitExactTitle(t *testing.T) {
+	d := draft{Editor: Editor{Value: "Tea", suggestions: []string{"Tea", "Teapot", "tea", "Mint"}}}
+	got := d.TaskSuggestions()
+	if len(got) != 2 || got[0].Value != "edit:suggest:1" || got[0].Label != "Teapot" || got[1].Value != "edit:suggest:2" || got[1].Label != "tea" {
+		t.Fatal("expected only different titles with the same prefix and original indices")
+	}
+	d.selectSuggestion("edit:suggest:0")
+	if d.selected || d.Valid {
+		t.Fatal("accepted the hidden suggestion")
+	}
+	d.selectSuggestion("edit:suggest:1")
+	if !d.selected || !d.Valid || d.Value != "Teapot" || len(d.TaskSuggestions()) != 0 || !d.HasTaskSuggestions() {
+		t.Fatal("selection did not suppress the matching chip")
+	}
+	if d.acceptSuggestions(nil) || d.HasTaskSuggestions() {
+		t.Fatal("retired suggestions kept a selection or reserved a row")
+	}
+}
