@@ -5,6 +5,8 @@ package display
 import (
 	"image"
 	"image/color"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 )
 
 // Keep the native Music Assistant browser, queue, artwork and actions.
@@ -67,15 +69,18 @@ func (r *renderer) tessLibraryHeader(l *librarySheet, p dashPal) (libGeom, []med
 	g.view.Min.Y = g.bar.Max.Y + pad
 	g.x0, g.x1 = g.view.Min.X+pad, g.view.Max.X-pad
 	g.inner = g.x1 - g.x0
-	g.gap = min(36, max(9, g.inner/45))
+	g.gap = min(36, max(9, min(g.inner/45, g.view.Dy()/22)))
 	// Leave enough height for two lines even at the end of a row.
 	labels := min(76, max(48, min(r.w, r.h)/13))
-	g.albumRow = max(42, g.albumRow)
-	g.trackRow = max(48, g.trackRow)
+	g.albumRow = max(44, g.albumRow)
+	g.trackRow = max(54, g.trackRow)
 	step := max(1, g.view.Dy()-labels-r.s(10))
-	cols := max(2, (g.inner+110)/208)
-	if g.view.Dy() < 470 && g.inner > 560 {
-		cols = max(cols, (g.inner+75)/155)
+	// Size covers for this panel, independent of how many entries
+	// have arrived so far. Keep at least one full row above the fold.
+	pitch := min(350, max(155, min(r.w, r.h)/3))
+	cols := max(2, (g.inner+pitch/2)/pitch)
+	if g.inner < 300 && g.view.Dy() > g.inner*3 {
+		cols = 1
 	}
 	g.cols = max(cols, (g.inner+g.gap+step+g.gap-1)/(step+g.gap))
 	g.tile = max(1, (g.inner+g.gap)/g.cols-g.gap)
@@ -100,7 +105,7 @@ func (r *renderer) tessLibraryHeader(l *librarySheet, p dashPal) (libGeom, []med
 		if len(l.stack) > 0 {
 			back = libPartBack
 			if name := l.current().entry.Name; name != "" && l.current().what == libFolder {
-				word = name
+				word = dashboard.CleanName(name)
 			}
 		}
 	}
@@ -139,17 +144,19 @@ func (r *renderer) tessCategories(b image.Rectangle, p dashPal, gap int) []media
 	switch {
 	case b.Dx() > b.Dy()*2:
 		cols = 6
+	case b.Dy() > b.Dx()*4:
+		cols = 1
 	case b.Dy() > b.Dx()*2:
 		cols = 2
 	case b.Dx() < b.Dy()*3/2:
 		cols = 3
 	}
 	rows := (libTabs + cols - 1) / cols
-	w, h := (b.Dx()+gap)/cols, (b.Dy()+gap)/rows
+	w := min(420, (b.Dx()+gap)/cols-gap)
+	h := min(222, (b.Dy()+gap)/rows-gap)
 	var zones []mediaZone
 	for i := range libTabs {
-		x, y := b.Min.X+i%cols*w, b.Min.Y+i/cols*h
-		box := image.Rect(x, y, x+w-gap, y+h-gap)
+		box := libraryCell(b, libTabs, cols, gap, w, h, i)
 		rad := float64(min(30, min(box.Dx(), box.Dy())/6))
 		r.roundFill(box, rad, p.card, p.card)
 		label := box.Inset(max(2, gap/2))
@@ -165,7 +172,7 @@ func (r *renderer) tessCategories(b image.Rectangle, p dashPal, gap int) []media
 			r.tessKeyIcon(icon, top, px, p.accent)
 			label.Min.Y = top.Max.Y
 		}
-		r.tessLine(label, libWord(i), min(32, label.Dy()*2/3), true, p.text)
+		r.tessLine(label, libWord(i), min(32, label.Dy()*2/3, max(14, label.Dx()/5)), label.Dx() >= 90, p.text)
 		zones = append(zones, mediaZone{r: box, kind: libPartTab, index: i})
 	}
 	return zones
@@ -182,4 +189,65 @@ func (r *renderer) tessLibraryLabel(box image.Rectangle, name, sub string, ink, 
 		box.Min.Y = title.Max.Y
 		r.tessLine(box, sub, px*4/5, false, muted)
 	}
+}
+
+// Keep the message in the space left by the header and any search
+// field or player note. The Search action, when offered, stays with it.
+func (r *paint) tessLibraryStatus(b image.Rectangle, icon, msg, hint, button string, pal dashPal) image.Rectangle {
+	if icon == "" {
+		icon = "timer-sand"
+	}
+	unit := min(84, b.Dy()/5)
+	total := unit * 2
+	if hint != "" {
+		total += unit * 3 / 2
+	}
+	if button != "" {
+		total += unit * 3 / 2
+	}
+	y := b.Min.Y + (b.Dy()-total)/2
+	next := func(h int) image.Rectangle {
+		line := image.Rect(b.Min.X, y, b.Max.X, y+h)
+		y += h
+		return line
+	}
+	r.tessKeyIcon(icon, next(unit), unit*4/5, pal.sub)
+	r.libraryName(next(unit), msg, min(36, unit*2/3), true, pal.text, true)
+	if hint != "" {
+		r.libraryName(next(unit*3/2), hint, min(24, unit/2), false, pal.sub, true)
+	}
+	if button != "" {
+		y += unit / 3
+		search := next(unit)
+		margin := max(0, (b.Dx()-min(360, unit*5))/2)
+		search.Min.X += margin
+		search.Max.X -= margin
+		return search
+	}
+	return image.Rectangle{}
+}
+
+// A strip display uses the small overall sheet scale but has room for
+// a full label. Keep a clear symbol alone on the narrowest album page.
+func (r *paint) tessLibraryPill(b image.Rectangle, icon, word string, ink color.RGBA) {
+	side := min(40, b.Dy()*2/3)
+	px := min(28, b.Dy()/2)
+	space := side / 3
+	width := b.Dx() - side - 3*space
+	for _, size := range [...]int{28, 24, 22, 20, 18, 16, 14} {
+		if size > px {
+			continue
+		}
+		f := r.textFacePx(true, size)
+		if f == nil || r.width(f, word) > width {
+			continue
+		}
+		w := r.width(f, word)
+		x := b.Min.X + (b.Dx()-side-space-w)/2
+		r.tessKeyIcon(icon, image.Rect(x, b.Min.Y, x+side, b.Max.Y), side, ink)
+		x += side + space
+		r.tessLine(image.Rect(x, b.Min.Y, x+w, b.Max.Y), word, size, true, ink)
+		return
+	}
+	r.tessKeyIcon(icon, b, side, ink)
 }

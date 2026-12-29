@@ -421,11 +421,15 @@ func (r *renderer) libraryBody(v *libraryView, pal dashPal, tessera bool) {
 			fill, fg = lerp(pal.card, pal.text, 0.05), lerp(pal.card, pal.sub, 0.6)
 		}
 		r.roundFill(b, float64(b.Dy())/2, fill, fill)
+		if z := b.Intersect(clip); !off && !z.Empty() {
+			zones = append(zones, mediaZone{r: z, kind: kind, index: index})
+		}
+		if g.tessera && (kind == libPartPlay || kind == libPartShuffle || kind == libPartGoSearch) {
+			r.tessLibraryPill(b, icon, word, fg)
+			return
+		}
 		face := fc.navBold
 		tw := r.width(face, word)
-		if g.tessera && icon != "" && tw+r.s(54) > b.Dx() && (kind == libPartPlay || kind == libPartShuffle) {
-			word, tw = "", 0
-		}
 		iw := 0
 		if icon != "" {
 			iw = r.s(24)
@@ -438,9 +442,6 @@ func (r *renderer) libraryBody(v *libraryView, pal dashPal, tessera bool) {
 			r.mdiIcon(icon, start, b.Min.Y+(b.Dy()-r.s(24))/2, 24, fg)
 		}
 		r.text(face, r.fit(face, word, b.Max.X-start-iw-r.s(10)), start+iw, b.Min.Y+b.Dy()/2+r.s(8), fg)
-		if z := b.Intersect(clip); !off && !z.Empty() {
-			zones = append(zones, mediaZone{r: z, kind: kind, index: index})
-		}
 	}
 	if !tessera {
 		r.libraryHeader(&l, g, pal, fc, pill)
@@ -459,6 +460,10 @@ func (r *renderer) libraryBody(v *libraryView, pal dashPal, tessera bool) {
 	full := r.dst
 	r.dst = full.SubImage(g.view).(*image.RGBA)
 	y := g.view.Min.Y - scroll
+	if tessera && !p.more && !p.loading && contentH < viewH && len(p.sections) == 1 && p.sections[0].show == libShowGrid &&
+		(len(l.stack) == 0 && l.tab != libSearch || p.what == libFolder) {
+		y += (viewH - contentH + g.bottomSpacing) / 2
+	}
 	for _, b := range blocks {
 		if y+b.h > g.view.Min.Y && y < g.view.Max.Y {
 			b.draw(y)
@@ -668,9 +673,11 @@ func (r *renderer) libBlocks(l *librarySheet, p *libPage, g libGeom, pal dashPal
 	if len(l.stack) > 0 && (p.what == libFolder || p.what == libSeries) {
 		// A folder, or a series, has no cover to show or anything to play as a whole: its name is its
 		// heading.
-		add(r.s(56), func(y int) {
-			r.text(fc.labelBold, r.fit(fc.labelBold, dashboard.CleanName(p.entry.Name), g.inner), g.x0, y+r.s(38), pal.text)
-		})
+		if !g.tessera || p.what != libFolder { // Tessera already names the folder in its bar.
+			add(r.s(56), func(y int) {
+				r.text(fc.labelBold, r.fit(fc.labelBold, dashboard.CleanName(p.entry.Name), g.inner), g.x0, y+r.s(38), pal.text)
+			})
+		}
 	} else if len(l.stack) > 0 {
 		r.libHero(l, p, g, pal, fc, pill, add, zone)
 		switch p.what {
@@ -712,10 +719,22 @@ func (r *renderer) libBlocks(l *librarySheet, p *libPage, g libGeom, pal dashPal
 		}
 		switch s.show {
 		case libShowGrid:
-			for first := 0; first < len(s.entries); first += g.cols {
+			cols := g.cols
+			center := g.tessera && !p.loading && !p.more
+			if center {
+				// Balance a completed section without moving entries
+				// while another batch is still on its way.
+				rows := (len(s.entries) + cols - 1) / cols
+				cols = (len(s.entries) + rows - 1) / rows
+			}
+			for first := 0; first < len(s.entries); first += cols {
 				add(g.tileH+r.s(10), func(y int) {
-					for k := 0; k < g.cols && first+k < len(s.entries); k++ {
-						r.libTile(l, s, si, first+k, g.x0+k*(g.tile+g.gap), y, g, pal, fc, zone)
+					count, x := min(cols, len(s.entries)-first), g.x0
+					if center {
+						x += (g.inner + g.gap - count*(g.tile+g.gap)) / 2
+					}
+					for k := range count {
+						r.libTile(l, s, si, first+k, x+k*(g.tile+g.gap), y, g, pal, fc, zone)
 					}
 				})
 			}
@@ -855,11 +874,18 @@ func (r *renderer) libTrack(l *librarySheet, p *libPage, s libSection, si, i, y,
 	if lit {
 		nameC = pal.accent
 	}
-	name := r.fit(fc.value, dashboard.CleanName(e.Name), end-tx)
-	if sub == "" {
-		r.text(fc.value, name, tx, y+h/2+r.s(9), nameC)
+	name := dashboard.CleanName(e.Name)
+	if g.tessera {
+		title := image.Rect(tx, y, max(tx, end), y+h)
+		if sub != "" {
+			title.Max.Y -= h * 44 / 100
+			r.tessLabel(image.Rect(tx, title.Max.Y, title.Max.X, y+h-2), sub, min(30, max(15, r.s(20))), false, pal.sub, false)
+		}
+		r.tessLabel(title, name, min(38, max(18, r.s(26))), false, nameC, false)
+	} else if sub == "" {
+		r.text(fc.value, r.fit(fc.value, name, end-tx), tx, y+h/2+r.s(9), nameC)
 	} else {
-		r.text(fc.value, name, tx, y+h/2-r.s(4), nameC)
+		r.text(fc.value, r.fit(fc.value, name, end-tx), tx, y+h/2-r.s(4), nameC)
 		r.text(fc.sub, r.fit(fc.sub, sub, end-tx), tx, y+h/2+r.s(21), pal.sub)
 	}
 	if !lit && i < len(s.entries)-1 {
@@ -902,9 +928,9 @@ func (r *renderer) libHero(l *librarySheet, p *libPage, g libGeom, pal dashPal, 
 		py := cover.Max.Y - ph
 		if g.tessera {
 			title := image.Rect(tx, cover.Min.Y, g.x1, py)
-			title.Max.Y = min(py, title.Min.Y+min((py-title.Min.Y)*55/100, r.s(55)))
-			r.tessLabel(title, dashboard.CleanName(p.entry.Name), min(46, r.s(38)), true, pal.text, false)
-			r.tessLabel(image.Rect(tx, title.Max.Y, g.x1, min(py, title.Max.Y+r.s(44))), about, min(36, r.s(27)), false, pal.sub, false)
+			title.Max.Y = min(py, title.Min.Y+min((py-title.Min.Y)*55/100, max(38, r.s(55))))
+			r.tessLabel(title, dashboard.CleanName(p.entry.Name), min(46, max(24, r.s(38))), true, pal.text, false)
+			r.tessLabel(image.Rect(tx, title.Max.Y, g.x1, min(py, title.Max.Y+max(28, r.s(44)))), about, min(36, max(18, r.s(27))), false, pal.sub, false)
 		} else {
 			ty := cover.Min.Y + r.s(40)
 			lines := r.wrapLines(fc.header, dashboard.CleanName(p.entry.Name), tw)
@@ -930,9 +956,12 @@ func (r *renderer) libHero(l *librarySheet, p *libPage, g libGeom, pal dashPal, 
 		}
 		pw := max(r.width(fc.navBold, playWord)+r.s(80), r.s(150))
 		sw := max(r.width(fc.navBold, shufWord)+r.s(80), r.s(170))
-		if g.tessera && pw+sw+r.s(14) > tw {
-			pw = (tw - r.s(14)) / 2
-			sw = pw
+		if g.tessera {
+			pw, sw = max(pw, 110), max(sw, 130)
+			if pw+sw+r.s(14) > tw {
+				pw = (tw - r.s(14)) / 2
+				sw = pw
+			}
 		}
 		playFill, playFg := pal.accent, pal.bg
 		if l.isLit(libLitPlay) {
@@ -1036,6 +1065,13 @@ func (r *renderer) libEmpty(l *librarySheet, p *libPage, g libGeom, pal dashPal,
 		icon, msg = libIcon(libPageType(p.what)), libWord(libWordEmpty)
 	}
 	add(h, func(y int) {
+		if g.tessera {
+			b := r.tessLibraryStatus(image.Rect(g.x0, y, g.x1, y+h), icon, msg, hint, button, pal)
+			if !b.Empty() {
+				pill(b, "magnify", button, pal.accent, pal.bg, false, libPartGoSearch, 0)
+			}
+			return
+		}
 		mid := g.x0 + g.inner/2
 		cy := y + r.s(28)
 		if icon != "" {
