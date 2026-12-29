@@ -861,7 +861,11 @@ func (d *Display) tessTapZone(t *dashTile) {
 			if t.tessGrant != 0 && tesseraDomain(t.entity) == "cover" {
 				tessera.CoverControl(t.tess-1, t.entity, t.tessRev, t.tessGrant, t.ctl, 0)
 			} else if strings.HasPrefix(t.ctl, "edit:") {
-				tessera.Edit(t.tess-1, t.entity, t.tessRev, t.ctl)
+				if tesseraDomain(t.entity) == "todo" {
+					tessera.EditTask(t.tess-1, t.entity, t.tessRev, t.ctl, t.tessGrant)
+				} else {
+					tessera.Edit(t.tess-1, t.entity, t.tessRev, t.ctl)
+				}
 			} else if strings.HasPrefix(t.ctl, "panel-") {
 				tessera.PanelNav(t.tess-1, t.entity, t.tessRev, t.ctl)
 			} else {
@@ -1083,6 +1087,10 @@ func (d *Display) tessRelease(x, y int) {
 		}
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)
+	case dr.scrolling && dr.tile != nil && dr.tile.tessPanel && tesseraDomain(dr.tile.entity) == "todo":
+		if dx := dr.at.X - x; dx >= max(34, min(100, d.r.s(tessSwipe))) && dx > 2*abs(y-dr.at.Y) && y >= dr.tile.r.Min.Y && y < dr.tile.r.Max.Y {
+			d.tessTaskOptions(dr.tile, dr.at)
+		}
 	case dr.scrolling && dr.clockPanel != nil:
 		if abs(x-dr.at.X) > d.r.s(tessSwipe) {
 			d.tessClockTurn(dr.clockPanel, x < dr.at.X)

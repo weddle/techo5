@@ -18,7 +18,7 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 	h := min(88, (r.h-top-gap)/6)
 	y := r.h - 4*h
 	field := image.Rect(left, top, left+10*pitch-gap, y-gap)
-	if todo {
+	if todo && !e.Renaming {
 		choices := e.TaskSuggestions()
 		count := min(len(choices), 3, max(1, field.Dx()/160))
 		if count > 0 && field.Dy() >= 56+gap {
@@ -35,6 +35,9 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 	r.roundFill(field, float64(min(12, field.Dy()/3)), pal.card, pal.card)
 	if todo && e.Value == "" {
 		hint := tr("web_calendar_add")
+		if e.Renaming {
+			hint = tr("name")
+		}
 		if e.Sent {
 			hint = tr("camera_button_sent")
 		}
@@ -77,7 +80,11 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 	key(at(3, 3, 3), "edit:key: ", "keyboard-space", "", false)
 	key(at(3, 6, 1), "edit:right", "arrow-right", "", false)
 	if todo {
-		key(at(3, 7, 3), "edit:save", "plus", "", e.Valid)
+		icon := "plus"
+		if e.Renaming {
+			icon = "check"
+		}
+		key(at(3, 7, 3), "edit:save", icon, "", e.Valid)
 	} else {
 		key(at(3, 7, 1), "edit:key:\n", "keyboard-return", "", false)
 		key(at(3, 8, 2), "edit:save", "check", "", e.Valid)

@@ -16,8 +16,16 @@ type Editor struct {
 	Value                   string `json:"-"`
 	Cursor                  int    // UTF-8 byte boundary
 	Shifted, Symbols, Valid bool
+	Renaming                bool `json:"-"`
 	Sent                    bool `json:"-"` // a local submission, never a manager acknowledgement
 	suggestions             []string
+}
+
+type editSource struct {
+	inline uint64 // an in-tile shortcut
+	grant  uint64 // grant on the focused task card
+	menu   bool   // reveal local actions only
+	hold   *byte
 }
 
 type textRules struct {
@@ -65,15 +73,15 @@ func editableText(t Tile, o options) textRules {
 	return rules
 }
 
-// todo_feed.card sets bit 1 for Add and bit 2 for Tick. The remaining
-// bits allow destructive changes or renaming, which aren't offered here.
+// The manager sets bit 1 for Add and bit 2 for Tick. Rename has its
+// own entry point. Neither remove nor clear is a supported action.
 func (doc *Document) todoInput() textRules {
 	if doc == nil || doc.Waiting || doc.Failed {
 		return textRules{}
 	}
 	rules := textRules{todo: true, tick: doc.todoFlags&2 != 0}
 	if doc.todoFlags&1 != 0 {
-		rules.min, rules.max = 1, 120
+		rules.min, rules.max = 1, taskTitleBytes
 	}
 	return rules
 }
@@ -84,6 +92,9 @@ func (d *draft) fits(p Placed) bool {
 	}
 	// A task list's state is a count. Acknowledging the last entry
 	// must not erase the next one.
+	if d.Renaming {
+		return d.rules == taskTitleRules() // panelRef.sameTask validated the original row
+	}
 	if d.rules.todo {
 		return p.Face != nil && p.Face.Document != nil && d.acceptSuggestions(p.Face.Document.suggestions)
 	}
@@ -124,13 +135,24 @@ func (d *draft) key(key string, accent bool) {
 	d.Valid = d.Value != d.original && utf8.RuneCountInString(d.Value) >= d.rules.min && literalText(d.Value)
 	if d.rules.todo {
 		d.Valid = strings.TrimSpace(d.Value) != "" && len(d.Value) <= d.rules.max && literalText(d.Value)
+		if d.Renaming {
+			d.Valid = d.Valid && d.Value != d.original && strings.Join(strings.Fields(d.Value), " ") == d.Value && !strings.HasSuffix(d.Value, "…")
+		}
 	}
 }
 
 // Edit accepts only the current panel's controls. Recheck the committed
 // target and the original value on every key including Save. A newer state,
 // changed permissions or a new sender session invalidates the draft.
-func Edit(i int, entity, rev, key string) { edit(i, entity, rev, key, 0, nil) }
+func Edit(i int, entity, rev, key string) { edit(i, entity, rev, key, editSource{}) }
+
+// EditTask also matches the grant on the frame. A late tap from another
+// manager must not hit a list reopened at the same tile and revision.
+func EditTask(i int, entity, rev, key string, grant uint64) {
+	if grant != 0 && domain(entity) == "todo" {
+		edit(i, entity, rev, key, editSource{grant: grant})
+	}
+}
 
 // TaskAccess returns only the capabilities of the committed to-do tile.
 func (p Placed) TaskAccess() (grant uint64, add, tick bool) {
@@ -145,7 +167,7 @@ func (p Placed) TaskAccess() (grant uint64, add, tick bool) {
 // a save through this path; those require a focused panel.
 func Task(i int, entity, rev, key string, grant uint64) {
 	if grant != 0 && domain(entity) == "todo" && (key == "edit:start" || strings.HasPrefix(key, "edit:tick:") || strings.HasPrefix(key, "edit:untick:")) {
-		edit(i, entity, rev, key, grant, nil)
+		edit(i, entity, rev, key, editSource{inline: grant})
 	}
 }
 
@@ -164,11 +186,12 @@ func HoldBackspace(i int, entity, rev string) func() bool {
 	}
 	stamp := new(byte)
 	p.draft.hold = stamp
-	return func() bool { return edit(i, entity, rev, "edit:del", 0, stamp) }
+	return func() bool { return edit(i, entity, rev, "edit:del", editSource{hold: stamp}) }
 }
 
 // Only a held backspace may repeat. A true result requests one more tick.
-func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
+func edit(i int, entity, rev, key string, via editSource) bool {
+	inline, hold := via.inline, via.hold
 	s := current.Load()
 	if s == nil {
 		return false
@@ -191,14 +214,17 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 		if p == nil || p.index != i || p.entity != entity || p.rev != rev {
 			return
 		}
+		if via.grant != 0 && p.grant != via.grant || via.menu && (p.draft != nil || p.task != nil) {
+			return
+		}
 		if hold != nil && (p.draft == nil || p.draft.hold != hold) {
 			return
 		}
 		if p.draft != nil {
 			p.draft.hold = nil
 		}
-		if key == "edit:cancel" {
-			p.draft = nil
+		if key == "edit:cancel" && !via.menu {
+			p.draft, p.task = nil, nil
 			return
 		}
 		r := s.recv
@@ -229,8 +255,23 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 				return
 			}
 			doc := todoDocument(t.X)
-			rules, value = doc.todoInput(), ""
-			suggestions = doc.suggestions
+			if via.menu {
+				s.offerTask(p, doc, key)
+				return
+			}
+			if !p.sameTask(doc) {
+				return
+			}
+			if p.task != nil {
+				if p.draft == nil {
+					p.startRename(key, r.session)
+					return
+				}
+				rules = taskTitleRules()
+			} else {
+				rules, value = doc.todoInput(), ""
+				suggestions = doc.suggestions
+			}
 			if rules.tick && p.draft == nil && key != "" {
 				for _, row := range doc.Rows {
 					if key == row.TaskKey() {
@@ -263,7 +304,7 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 			p.draft = nil
 			return
 		}
-		if rules.todo && strings.HasPrefix(key, "edit:suggest:") {
+		if rules.todo && !d.Renaming && strings.HasPrefix(key, "edit:suggest:") {
 			d.selectSuggestion(key)
 			return
 		}
@@ -275,6 +316,14 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 			return
 		}
 		if !d.Valid {
+			return
+		}
+		if d.Renaming {
+			if p.task != nil && p.task.Name == d.original && rules.todo {
+				fields := todo("rename")
+				fields["n"], fields["t"] = strconv.Itoa(p.task.item), d.Value
+			}
+			p.task, p.draft = nil, nil
 			return
 		}
 		if rules.todo {

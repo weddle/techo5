@@ -144,7 +144,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))
 			r.text(f, s, text.Min.X+(text.Dx()-r.width(f, s))/2, text.Min.Y+text.Dy()/2+r.s(8), ink)
 		}
-		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev})
+		z := dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev}
+		if domain == "todo" {
+			z.tessGrant, _, _ = t.TaskAccess()
+		}
+		zones = append(zones, z)
 	}
 
 	back := "panel-close"
@@ -176,11 +180,15 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	fc := r.faces()
 	if entry {
 		head := image.Rect(start, pad, titleEnd, pad+header)
-		if subtitle != "" {
-			r.tessLine(tessBand(head, 50, 100), subtitle, max(16, r.s(21)), false, pal.sub)
-			head = tessBand(head, 0, 50)
+		if p.Editor != nil && p.Editor.Renaming {
+			r.taskWarning(head, pal)
+		} else {
+			if subtitle != "" {
+				r.tessLine(tessBand(head, 50, 100), subtitle, max(16, r.s(21)), false, pal.sub)
+				head = tessBand(head, 0, 50)
+			}
+			r.tessLine(head, title, max(16, r.s(24)), true, pal.text)
 		}
-		r.tessLine(head, title, max(16, r.s(24)), true, pal.text)
 	} else {
 		r.text(fc.label, r.fit(fc.label, title, titleEnd-start), start, pad+r.s(26), pal.text)
 		if f := r.textFace(false, 21); f != nil {

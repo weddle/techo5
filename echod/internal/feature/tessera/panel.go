@@ -14,6 +14,7 @@ type Panel struct {
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
+	Task             *TaskOption `json:"-"`
 	History          *History    `json:"-"`
 	Covers           *CoverPage  `json:"-"`
 	Energy           *EnergyView `json:"-"`
@@ -30,6 +31,7 @@ type panelRef struct {
 	event       *eventRequest
 	grant       uint64
 	draft       *draft
+	task        *TaskOption
 	energy      *energyPanel
 	view        uint32
 	asked       time.Time
@@ -252,6 +254,16 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							}
 							v.Panel.History = ref.history
 						}
+						if ref.task != nil {
+							if p.Face == nil || !ref.sameTask(p.Face.Document) {
+								ref.task, ref.draft = nil, nil
+							} else if ref.draft == nil {
+								offer := *ref.task
+								v.Panel.Task = &offer
+							} else {
+								p.input = taskTitleRules()
+							}
+						}
 						if d := ref.draft; d != nil {
 							if d.fits(p) {
 								copy := d.Editor
@@ -294,6 +306,15 @@ func PanelNav(i int, entity, rev, what string) {
 	var selected *panelRef
 	s.mu.Lock()
 	if p := s.panel; p != nil && p.index == i && p.entity == entity && p.rev == rev {
+		if domain(entity) == "todo" && (p.task != nil || p.draft != nil) {
+			// A nested keyboard or action sheet owns Back and all taps.
+			if what == "panel-close" {
+				p.task, p.draft = nil, nil
+			}
+			s.mu.Unlock()
+			Changed.Emit(struct{}{})
+			return
+		}
 		switch what {
 		case "panel-low", "panel-high":
 			if domain(entity) == "climate" {

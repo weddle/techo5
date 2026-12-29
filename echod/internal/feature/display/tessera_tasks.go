@@ -198,6 +198,15 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 
 func (c *tessInfo) tasksCard(now time.Time) {
 	t := c.p.Tile
+	grant, _, _ := t.TaskAccess()
+	defer func() {
+		if c.p.Task != nil {
+			c.taskOptions(c.p.Task)
+		}
+		for i := range c.zones {
+			c.zones[i].tessGrant = grant
+		}
+	}()
 	d := t.Face.Document
 	title := t.Name
 	if !d.Failed && !d.Waiting {
@@ -245,7 +254,11 @@ func (c *tessInfo) tasksCard(now time.Time) {
 		inside := at
 		inside.Min.X += gap
 		inside.Max.X -= gap * 2
-		if key := c.taskRow(inside, row, c.pal, now, min(34, rowH/2), c.p.CanTick); key != "" {
+		key := c.taskRow(inside, row, c.pal, now, min(34, rowH/2), c.p.CanTick)
+		if key == "" && grant != 0 {
+			key = d.TaskRow(row)
+		}
+		if key != "" {
 			c.hit(at, key)
 		}
 		y += rowH + gap

@@ -544,7 +544,7 @@ func (d *Display) tileHeld() {
 	}
 	d.mu.Lock()
 	dr := &d.dashDrag
-	t := dr.tile
+	t, at := dr.tile, dr.at
 	held := dr.down && !dr.moved && !dr.sliding && !dr.scrolling && t != nil && t.page == 0
 	dr.held = held
 	d.mu.Unlock()
@@ -558,8 +558,10 @@ func (d *Display) tileHeld() {
 	if t.tessBar != nil {
 		return // no hold action for a reading in the header
 	}
-	if t.tess > 0 {
-		if !t.tessPanel && !tessera.PanelOpen() && t.tessCurrent() {
+	if t.tessPanel {
+		d.tessTaskOptions(t, at)
+	} else if t.tess > 0 {
+		if !tessera.PanelOpen() && t.tessCurrent() {
 			if !d.tessManager(t, true) && t.tessCanHold() {
 				d.tessDetail(t)
 			}
