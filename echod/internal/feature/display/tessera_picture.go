@@ -1,0 +1,125 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"context"
+	"image"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
+)
+
+// Each cache holds at most a layout's worth of tiles, with room for a
+// whole 1920×1920 panel in RGBA. Reserve the scaled size before loading
+// so a batch of large pictures arriving together cannot exceed the budget.
+const (
+	tessPictureCount = 64
+	tessPictureBytes = 16 << 20
+	tessPictureLoads = 4 // response bodies, including any waiting to decode
+)
+
+func tessPictureFits(size image.Point) bool {
+	return size.X > 0 && size.Y > 0 && size.X <= tessPictureBytes/4/size.Y
+}
+
+// A picture has its own lifetime, including work still in the queue.
+// Changing the tile's source or returning after expiry starts another.
+type tessPicture struct {
+	ctx    context.Context
+	cancel context.CancelFunc
+	timer  *time.Timer
+	drawn  time.Time
+	bytes  int
+	img    *image.RGBA
+	busy   bool
+}
+
+func (p *tessPicture) stop() {
+	p.timer.Stop()
+	p.cancel()
+	p.img = nil
+}
+
+// Make room by retiring the least recently drawn pictures. Only run on
+// insertion, under the owning cache's lock. The usual draw is one lookup.
+func newTessPicture[K comparable, T any](cache map[K]*T, size image.Point, picture func(*T) *tessPicture) tessPicture {
+	cost := 4 * size.X * size.Y
+	for {
+		var key K
+		var oldest *tessPicture
+		total := cost
+		for k, item := range cache {
+			p := picture(item)
+			total += p.bytes
+			if oldest == nil || p.drawn.Before(oldest.drawn) {
+				key, oldest = k, p
+			}
+		}
+		if len(cache) < tessPictureCount && total <= tessPictureBytes {
+			break
+		}
+		delete(cache, key)
+		oldest.stop()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return tessPicture{ctx: ctx, cancel: cancel, bytes: cost}
+}
+
+// Snapshots, maps and covers share one queue. Queue the work before
+// starting a goroutine or reading a body. One request per cached tile
+// can wait, and a retired tile gives its place back to the next page.
+var tessPictures tessPictureQueue
+
+type tessPictureQueue struct {
+	mu      sync.Mutex
+	running int
+	waiting []tessPictureJob
+}
+
+type tessPictureJob struct {
+	ctx context.Context
+	run func()
+}
+
+func (q *tessPictureQueue) submit(ctx context.Context, run func()) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	job := tessPictureJob{ctx, run}
+	if q.running < tessPictureLoads {
+		q.running++
+		q.start(job)
+		return true
+	}
+	q.waiting = slices.DeleteFunc(q.waiting, func(j tessPictureJob) bool { return j.ctx.Err() != nil })
+	if len(q.waiting) >= 2*tessPictureCount {
+		return false
+	}
+	q.waiting = append(q.waiting, job)
+	return true
+}
+
+func (q *tessPictureQueue) start(job tessPictureJob) {
+	safe.Go("tessera picture", func() {
+		defer q.done()
+		if job.ctx.Err() == nil {
+			job.run()
+		}
+	})
+}
+
+func (q *tessPictureQueue) done() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.waiting) != 0 {
+		next := q.waiting[0]
+		q.waiting = slices.Delete(q.waiting, 0, 1)
+		if next.ctx.Err() == nil {
+			q.start(next)
+			return
+		}
+	}
+	q.running--
+}

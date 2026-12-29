@@ -26,8 +26,9 @@ func TestLiveTilesAreCapped(t *testing.T) {
 		opened = true
 		return nil, errors.New("not here")
 	}
-	s := &tessCamSet{cams: map[string]*tessCam{}}
-	if err := s.live("camera.door", "rtsp://192.0.2.5/x", "", "", image.Pt(320, 240), false); !errors.Is(err, errLiveBusy) || opened {
-		t.Errorf("a third live tile: %v, decoder started %v", err, opened)
+	s := &tessCamSet{cams: map[tessCamKey]*tessCam{}}
+	key := tessCamKey{entity: "camera.door", size: image.Pt(320, 240)}
+	if s.startLive(key, &tessCam{}, "rtsp://192.0.2.5/x", "", "") || opened {
+		t.Errorf("a third live tile started, decoder opened %v", opened)
 	}
 }

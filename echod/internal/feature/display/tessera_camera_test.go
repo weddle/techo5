@@ -34,7 +34,7 @@ func TestTesseraImageTileUsesHAStillOnly(t *testing.T) {
 		return data.Bytes(), err
 	}
 	set := tessCamSet{}
-	img, err := set.snapshot(p.Entity, image.Pt(100, 100), p.Whole)
+	img, err := set.snapshot(context.Background(), p.Entity, image.Pt(100, 100), p.Whole)
 	if err != nil || img.Bounds().Size() != image.Pt(100, 100) {
 		t.Fatal("no still image", err)
 	}
@@ -214,7 +214,7 @@ func TestTesseraCameraTilePlaysLive(t *testing.T) {
 	}
 	// Undrawn, the picture is let go.
 	tessCams.mu.Lock()
-	tessCams.cams[tessCamKey("camera.back_door", false)].drawn = time.Now().Add(-time.Minute)
+	tessCams.cams[tessCamKey{entity: "camera.back_door", size: box.Size()}].drawn = time.Now().Add(-time.Minute)
 	tessCams.mu.Unlock()
 	select {
 	case <-live.closed:
@@ -327,18 +327,19 @@ func TestTesseraCameraTileFollowsTheLayout(t *testing.T) {
 func tessCamsOwn(t *testing.T, wake func()) (end func()) {
 	t.Helper()
 	was := tessCams
-	own := &tessCamSet{cams: map[string]*tessCam{}, wake: wake}
+	own := &tessCamSet{cams: map[tessCamKey]*tessCam{}, wake: wake}
 	tessCams = own
 	return func() {
 		own.mu.Lock()
-		for _, c := range own.cams {
+		for key, c := range own.cams {
 			c.drawn = time.Time{}
+			own.current(key, c, time.Now())
 		}
 		own.mu.Unlock()
 		for end := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-			own.mu.Lock()
-			left := len(own.cams)
-			own.mu.Unlock()
+			tessPictures.mu.Lock()
+			left := tessPictures.running + len(tessLiveSlots)
+			tessPictures.mu.Unlock()
 			if left == 0 {
 				break
 			}

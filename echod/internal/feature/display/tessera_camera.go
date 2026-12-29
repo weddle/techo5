@@ -47,28 +47,31 @@ const (
 	tessLiveRetry = time.Minute      // after a live picture that failed, snapshots this long
 )
 
-// tessLiveSlots is how many tiles may play live at once: each is a decoder of its own, and a page of live
-// cameras would take a Show 5's every core. The rest show snapshots, and try again after tessLiveRetry.
+// Each live tile needs a decoder. When both slots are occupied, try
+// again at the next snapshot. Only a stream failure needs a long retry.
 var tessLiveSlots = make(chan struct{}, 2)
 
-var errLiveBusy = errors.New("as many cameras play live as may")
+// Independent outputs let two tiles use the same source at different
+// sizes or fits, even when rounding a grid accounts for just one pixel.
+type tessCamKey struct {
+	entity string
+	size   image.Point
+	whole  bool
+}
 
-// tessCams are the cameras the Tessera page draws, by entity and fit (tessCamKey).
-var tessCams = &tessCamSet{cams: map[string]*tessCam{}}
+var tessCams = &tessCamSet{cams: map[tessCamKey]*tessCam{}}
 
 type tessCamSet struct {
 	mu   sync.Mutex
-	cams map[string]*tessCam
+	cams map[tessCamKey]*tessCam
 	wake func() // a new snapshot to draw
 }
 
 type tessCam struct {
-	entity string
-	whole  bool          // the whole picture, with bars, rather than the tile filled
-	every  time.Duration // between snapshots
-	size   image.Point   // the tile's, as last drawn
-	shot   *image.RGBA   // the latest snapshot, at size; nil until the first
-	drawn  time.Time     // when a frame last drew it
+	tessPicture
+	every      time.Duration // the layout's refresh
+	last       time.Time     // last snapshot attempt completed
+	liveFailed time.Time     // last stream failure
 }
 
 // fetchTessCam is a camera's snapshot from Home Assistant, about width wide; a variable for the tests.
@@ -108,176 +111,191 @@ var (
 	}
 )
 
-// tessCamKey is a camera's place in tessCams: a camera on two tiles, one filled and one whole, is two.
-func tessCamKey(entity string, whole bool) string {
-	if whole {
-		return entity + " whole"
-	}
-	return entity
-}
-
-// frame is entity's latest picture for a tile size wide and high, the whole of it or filling the tile,
-// nil until there is one; the first ask starts its pictures coming, a snapshot each every (the layout's
-// refresh; zero for tessCamEvery) when it has no live picture.
+// frame returns the latest picture at the requested size, or nil until
+// the first one comes. A tile drawn again after expiry starts afresh.
 func (s *tessCamSet) frame(entity string, size image.Point, whole bool, every time.Duration) *image.RGBA {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := tessCamKey(entity, whole)
-	c, ok := s.cams[key]
-	if !ok {
-		c = &tessCam{entity: entity, whole: whole}
-		s.cams[key] = c
-		safe.Go("tessera camera", func() { s.keep(key) })
-	}
-	now := time.Now()
-	if c.size != size || now.Sub(c.drawn) > tessCamIdle {
-		// A long refresh interval can outlast the time away from this page.
-		c.shot = nil
-	}
-	c.drawn, c.every, c.size = now, every, size
-	if c.shot == nil || c.shot.Rect.Size() != size {
+	if !tessPictureFits(size) || !tessImageEntity.MatchString(entity) {
 		return nil
 	}
-	return c.shot
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := tessCamKey{entity, size, whole}
+	now := time.Now()
+	c := s.cams[key]
+	if c == nil || !s.current(key, c, now) {
+		c = &tessCam{tessPicture: newTessPicture(s.cams, size, func(c *tessCam) *tessPicture { return &c.tessPicture })}
+		s.cams[key] = c
+	}
+	c.drawn = now
+	every = cmp.Or(every, tessCamEvery)
+	if c.every != every {
+		c.every = every
+		s.schedule(key, c, now)
+	}
+	return c.img
 }
 
-// forget drops the old picture on a failed refresh or an ended stream.
-// Otherwise continuing to draw the tile could keep it visible indefinitely.
-func (s *tessCamSet) forget(key string) {
-	s.mu.Lock()
-	c := s.cams[key]
-	var wake func()
-	if c != nil && c.shot != nil {
-		c.shot = nil
-		wake = s.wake
+// The same key can be drawn again while a cancelled fetch or decoder
+// is still finishing. A late result must never update its replacement.
+// Called under mu, like schedule.
+func (s *tessCamSet) current(key tessCamKey, c *tessCam, now time.Time) bool {
+	if s.cams[key] != c {
+		return false
 	}
+	if now.Sub(c.drawn) >= tessCamIdle {
+		delete(s.cams, key)
+		c.stop()
+		return false
+	}
+	return true
+}
+
+// A single timer follows the earlier of refresh and idle expiry. It also
+// retires a camera waiting for a fetch slot or a stalled live decoder.
+func (s *tessCamSet) schedule(key tessCamKey, c *tessCam, now time.Time) {
+	wait := tessCamIdle - now.Sub(c.drawn)
+	if !c.busy {
+		every := c.every
+		if c.img == nil && !c.last.IsZero() {
+			every = tessCamRetry
+		}
+		if due := every - now.Sub(c.last); due > 0 {
+			wait = min(wait, due)
+		} else {
+			c.busy = tessPictures.submit(c.ctx, func() { s.fetch(key, c) })
+			if !c.busy {
+				wait = min(wait, time.Second)
+			}
+		}
+	}
+	if c.timer != nil {
+		c.timer.Reset(wait)
+		return
+	}
+	c.timer = time.AfterFunc(wait, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		now := time.Now()
+		if s.current(key, c, now) {
+			s.schedule(key, c, now)
+		}
+	})
+}
+
+func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
+	shot, err := s.snapshot(c.ctx, key.entity, key.size, key.whole)
+	if err != nil {
+		slog.Debug("tessera camera: no snapshot", "entity", key.entity, "err", err)
+	}
+	var addr, user, pass string
+	var live bool
+	if err == nil && home.CameraEntity(key.entity) {
+		addr, user, pass, live = tessLiveAddr(key.entity)
+	}
+	s.mu.Lock()
+	now := time.Now()
+	if !s.current(key, c, now) {
+		s.mu.Unlock()
+		return
+	}
+	// A failed refresh clears a previously visible picture.
+	changed := shot != nil || c.img != nil
+	c.img, c.last = shot, now
+	c.busy = live && now.Sub(c.liveFailed) >= tessLiveRetry && s.startLive(key, c, addr, user, pass)
+	s.schedule(key, c, now)
+	wake := s.wake
 	s.mu.Unlock()
-	if wake != nil {
+	if changed && wake != nil {
 		wake()
 	}
 }
 
-// keep fetches a camera's snapshots while its tile is drawn, or plays its live picture where it has one.
-func (s *tessCamSet) keep(key string) {
-	defer func() {
-		s.mu.Lock()
-		delete(s.cams, key)
-		s.mu.Unlock()
-	}()
-	var liveFailed time.Time
-	for {
-		s.mu.Lock()
-		c := s.cams[key]
-		entity, whole := c.entity, c.whole
-		size, idle, shown := c.size, time.Since(c.drawn) > tessCamIdle, c.shot != nil
-		every := cmp.Or(c.every, tessCamEvery)
-		s.mu.Unlock()
-		if idle {
-			return
-		}
-		// The first snapshot before a live picture: it is there in a second, the stream's first frame in
-		// several.
-		var addr, user, pass string
-		var ok bool
-		if home.CameraEntity(entity) {
-			addr, user, pass, ok = tessLiveAddr(entity)
-		}
-		if ok && shown && size.X > 0 && size.Y > 0 &&
-			time.Since(liveFailed) > tessLiveRetry {
-			if err := s.live(key, addr, user, pass, size, whole); errors.Is(err, errLiveBusy) {
-				slog.Debug("tessera camera: snapshots while other tiles play live", "entity", entity)
-				liveFailed = time.Now()
-			} else if err != nil {
-				slog.Info("tessera camera: live picture stopped, snapshots for now", "entity", entity, "err", err)
-				liveFailed = time.Now()
-			}
-			continue
-		}
-		wait := every
-		if shot, err := s.snapshot(entity, size, whole); err != nil {
-			s.forget(key)
-			slog.Debug("tessera camera: no snapshot", "entity", entity, "err", err)
-			wait = tessCamRetry
-		} else {
-			s.mu.Lock()
-			if c.size != size || time.Since(c.drawn) > tessCamIdle {
-				s.mu.Unlock()
-				continue
-			}
-			c.shot = shot
-			wake := s.wake
-			s.mu.Unlock()
-			if wake != nil {
-				wake()
-			}
-		}
-		time.Sleep(wait)
-	}
-}
-
-// live plays a camera's live picture from addr into its tile, while the tile is drawn at size. It ends nil
-// when the tile went undrawn or changed size, else with why the picture stopped.
-func (s *tessCamSet) live(key, addr, user, pass string, size image.Point, whole bool) error {
+// The still is available while the stream starts. Keep the live decoder
+// outside the snapshot queue for the whole of its lifetime.
+func (s *tessCamSet) startLive(key tessCamKey, c *tessCam, addr, user, pass string) bool {
 	select {
 	case tessLiveSlots <- struct{}{}:
-		defer func() { <-tessLiveSlots }()
 	default:
-		return errLiveBusy
+		return false
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	// The decoder's sizes are even: a tile an odd pixel wider or higher is decoded that pixel over, and
-	// its last column or row left off.
-	cam, err := openTessLive(ctx, addr, user, pass, (size.X+1)&^1, (size.Y+1)&^1, whole)
+	safe.Go("tessera live camera", func() {
+		defer func() { <-tessLiveSlots }()
+		err := s.live(key, c, addr, user, pass)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		now := time.Now()
+		if !s.current(key, c, now) {
+			return
+		}
+		c.busy = false
+		if err != nil {
+			c.liveFailed = now
+			slog.Info("tessera camera: live picture stopped, snapshots for now", "entity", key.entity, "err", err)
+		}
+		s.schedule(key, c, now)
+	})
+	return true
+}
+
+// live plays a camera while its tile is drawn. Recheck the route off
+// the drawing path before publishing each picture, including the first.
+func (s *tessCamSet) live(key tessCamKey, c *tessCam, addr, user, pass string) error {
+	size := key.size
+	// Decode an odd dimension one pixel over and leave the extra edge off.
+	cam, err := openTessLive(c.ctx, addr, user, pass, (size.X+1)&^1, (size.Y+1)&^1, key.whole)
 	if err != nil {
 		return err
 	}
 	defer cam.Close()
-	defer s.forget(key)
-	s.mu.Lock()
-	entity := s.cams[key].entity
-	s.mu.Unlock()
+	defer s.liveFrame(key, c, nil)
 	for wait := tessLiveStart; ; wait = tessLiveStall {
 		f, err := cam.Next(wait)
 		if err != nil {
 			return err
 		}
-		// A dashboard can stay up all day. Recheck the configured route
-		// off the drawing path before publishing another live picture.
-		a, u, p, ok := tessLiveAddr(entity)
+		if c.ctx.Err() != nil {
+			return nil
+		}
+		a, u, p, ok := tessLiveAddr(key.entity)
 		if !ok || a != addr || u != user || p != pass {
 			return nil
 		}
-		// A picture of its own each frame, not the decoder's, which the next frame is read into while this
-		// one may still be being drawn.
+		// The decoder reads over its buffer before the page may be done drawing it.
 		shot := image.NewRGBA(image.Rectangle{Max: size})
 		for y := range size.Y {
 			copy(shot.Pix[y*shot.Stride:y*shot.Stride+size.X*4], f.Pix[y*f.Stride:])
 		}
-		s.mu.Lock()
-		c := s.cams[key]
-		done := c.size != size || time.Since(c.drawn) > tessCamIdle
-		if !done {
-			c.shot = shot
-		}
-		wake := s.wake
-		s.mu.Unlock()
-		if done {
+		if !s.liveFrame(key, c, shot) {
 			return nil
-		}
-		if wake != nil {
-			wake()
 		}
 	}
 }
 
+func (s *tessCamSet) liveFrame(key tessCamKey, c *tessCam, shot *image.RGBA) bool {
+	s.mu.Lock()
+	if !s.current(key, c, time.Now()) {
+		s.mu.Unlock()
+		return false
+	}
+	c.img = shot
+	if shot == nil {
+		c.last = time.Time{} // stream ended, request a new still immediately
+	}
+	wake := s.wake
+	s.mu.Unlock()
+	if wake != nil {
+		wake()
+	}
+	return true
+}
+
 // snapshot is entity's picture now, cut to the tile's shape and scaled to it, or the whole of it scaled
 // into the tile with black bars.
-func (s *tessCamSet) snapshot(entity string, size image.Point, whole bool) (*image.RGBA, error) {
-	if size.X <= 0 || size.Y <= 0 {
+func (s *tessCamSet) snapshot(parent context.Context, entity string, size image.Point, whole bool) (*image.RGBA, error) {
+	if !tessPictureFits(size) {
 		return nil, errNoTile
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	b, err := fetchTessStill(ctx, entity, size.X)
 	if err != nil {
@@ -291,7 +309,11 @@ func (s *tessCamSet) snapshot(entity string, size image.Point, whole bool) (*ima
 		return nil, errCoverLarge
 	}
 	// One at a time, as the camera grid's: a camera's picture can be 4K, tens of megabytes decoded.
-	tessDecoding <- struct{}{}
+	select {
+	case tessDecoding <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 	defer func() { <-tessDecoding }()
 	src, _, err := image.Decode(bytes.NewReader(b))
 	if err != nil {
