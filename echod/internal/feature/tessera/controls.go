@@ -28,7 +28,8 @@ type ControlData struct {
 	NoInline       bool
 	Presets        []Preset
 	Robot          *VacuumTile
-	Fan            *FanCard `json:"-"`
+	Fan            *FanCard     `json:"-"`
+	Comfort        *ComfortCard `json:"-"`
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
 	input          textRules
@@ -90,8 +91,12 @@ func choices(options, labels any) []Choice {
 // sends up to 16. Two raw values can translate to the same label. Prefix
 // those rows by their position so even a narrow picker can tell them apart.
 func selectChoices(options, labels any) []Choice {
+	return exactChoices(options, labels, 16)
+}
+
+func exactChoices(options, labels any, limit int) []Choice {
 	all := choices(options, labels)
-	all = all[:min(16, len(all))]
+	all = all[:min(limit, len(all))]
 	shown := all[:0]
 	values, labelsSeen := make(map[string]int), make(map[string]int)
 	for _, c := range all {
@@ -142,6 +147,8 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		if canInput(t, o) {
 			p.linkGrant = t.grant
 		}
+	case "climate":
+		p.climateData(a)
 	case "fan":
 		p.fanData(a)
 	case "light":
@@ -269,6 +276,10 @@ func (p Placed) hasChoice(value string) bool {
 // A change between drawing and touch may remove a choice, never retarget it.
 func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what string, now time.Time, call func(string, map[string]string, string)) bool {
 	d := domain(t.Entity)
+	if p.Comfort != nil && slices.Contains(p.Controls, "comfort-card") {
+		s.comfortControl(i, raw, t, rev, p, what, now, call)
+		return true
+	}
 	if d == "fan" && p.Fan != nil && slices.Contains(p.Controls, "fan-card") {
 		p.Fan.press(t.Entity, what, call)
 		return true

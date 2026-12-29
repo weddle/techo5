@@ -249,10 +249,20 @@ func TestTesseraSheetsAndTheLock(t *testing.T) {
 	draw(d)
 	p = at["climate.hall"]
 	d.tessTap(p.X, p.Y)
-	if v := d.climateViewNow(); v == nil || v.now.Target != 21 || len(v.now.Modes) != 2 {
-		t.Fatalf("a tap on the thermostat opened %+v", v)
+	if v, _ := tessera.Current(); v.Panel == nil || v.Panel.Tile.Comfort == nil || v.Panel.Tile.Level == nil || v.Panel.Tile.Level.Value != 21 || len(v.Panel.Tile.Modes) != 2 {
+		t.Fatal("a tap on the thermostat did not open the reported target and modes")
 	}
-	d.tessTap(1, 1)
+	draw(d)
+	card, _ := r.dash()
+	for _, z := range card {
+		if z.ctl == "panel-close" {
+			d.tessTap(z.r.Min.X+1, z.r.Min.Y+1)
+		}
+	}
+	if tessera.PanelOpen() {
+		t.Fatal("thermostat back key did not close")
+	}
+	draw(d)
 
 	p = at["lock.front"]
 	d.tessTap(p.X, p.Y)

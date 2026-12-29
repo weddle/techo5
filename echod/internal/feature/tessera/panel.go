@@ -41,6 +41,10 @@ func panelRows(p Placed) []string {
 		}
 	case "weather":
 		return []string{"weather"}
+	case "climate":
+		if p.Comfort != nil {
+			return []string{"comfort-card"}
+		}
 	case "fan":
 		if p.Fan != nil {
 			return []string{"fan-card", "slider"}
@@ -98,7 +102,7 @@ func PanelOpen() bool {
 }
 
 // OpenPanel is called only for a detail or a long press that didn't already
-// open one of the dashboard's own color, climate, media or alarm sheets.
+// open one of the dashboard's own color, media or alarm sheets.
 func OpenPanel(i int, entity, rev string) bool {
 	s := current.Load()
 	if s == nil {
@@ -152,6 +156,9 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 		return false
 	}
 	p.Controls = panelRows(*p)
+	if p.Comfort != nil {
+		p.Comfort.highSelected = ref.mode == "high"
+	}
 	return true
 }
 
@@ -216,6 +223,10 @@ func PanelNav(i int, entity, rev, what string) {
 	s.mu.Lock()
 	if p := s.panel; p != nil && p.index == i && p.entity == entity && p.rev == rev {
 		switch what {
+		case "panel-low", "panel-high":
+			if domain(entity) == "climate" {
+				p.mode = what[len("panel-"):]
+			}
 		case "panel-weather-days", "panel-weather-hours":
 			if domain(entity) == "weather" {
 				p.mode, p.page = what[len("panel-weather-"):], 0

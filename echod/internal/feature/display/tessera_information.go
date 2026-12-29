@@ -73,7 +73,14 @@ func (c *tessInfo) button(b image.Rectangle, k infoKey) {
 }
 
 func (c *tessInfo) header(title string, keys ...infoKey) image.Rectangle {
+	return c.statusHeader(title, "", keys...)
+}
+
+func (c *tessInfo) statusHeader(title, status string, keys ...infoKey) image.Rectangle {
 	h := max(32, min(90, c.h/9, c.w/6))
+	if status != "" {
+		h = max(44, h)
+	}
 	b := image.Rect(c.gap, c.gap, c.w-c.gap, c.gap+h)
 	c.roundFill(b, float64(h)/2, c.pal.card, c.pal.card)
 	inner := b.Inset(max(2, c.gap/3))
@@ -103,7 +110,11 @@ func (c *tessInfo) header(title string, keys ...infoKey) image.Rectangle {
 	if margin := max(name.Min.X, c.w-name.Max.X); c.w-2*margin >= max(96, c.w/5) {
 		name.Min.X, name.Max.X = margin, c.w-margin
 	}
-	c.tessLine(name, title, min(48, max(18, h*2/5)), true, c.pal.text)
+	if status != "" {
+		c.tessLine(tessBand(name, 55, 100), status, min(24, max(12, h/4)), false, c.pal.sub)
+		name = tessBand(name, 0, 55)
+	}
+	c.tessLine(name, title, min(48, max(12, h*2/5), name.Dy()), true, c.pal.text)
 	return image.Rect(b.Min.X, b.Max.Y+c.gap, b.Max.X, c.h-c.gap)
 }
 

@@ -43,6 +43,7 @@ type pending struct {
 	grant                           uint64
 	state                           string
 	level                           *float64
+	temperatures                    *[2]float64
 	confirm                         bool
 	tilt                            bool
 	preset                          *Preset
@@ -78,6 +79,8 @@ func (p pending) over(t Tile) Tile {
 	t.State = p.state
 	if p.preset != nil {
 		t.A = withPreset(t.A, *p.preset)
+	} else if p.temperatures != nil {
+		t.A = withTemperatures(t.A, *p.temperatures)
 	} else if p.tilt && p.level != nil {
 		t.A = withTilt(t.A, *p.level)
 	} else if p.level != nil {

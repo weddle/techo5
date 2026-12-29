@@ -203,14 +203,11 @@ func (tessSheets) SetPresetMode(entity, preset string) {
 	tessera.Call(entity, "climate.set_preset_mode", map[string]any{"preset_mode": preset})
 }
 
-// tessSheet opens the sheet of entity, where it has one: a light's colors, a thermostat's controls, a
-// player's music, a vacuum's start and dock keys. It says whether one opened.
+// tessSheet opens one of the remaining shared dashboard sheets.
 func (d *Display) tessSheet(entity string) bool {
 	switch tesseraDomain(entity) {
 	case "media_player":
 		return d.openMedia(entity)
-	case "climate":
-		return d.openClimate(entity, "")
 	case "alarm_control_panel":
 		return d.openAlarm(entity)
 	case "vacuum":
