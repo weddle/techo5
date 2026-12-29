@@ -145,7 +145,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			padX := min(gap, text.Dx()/10)
 			text.Min.X += padX
 			text.Max.X -= padX
-			r.tessLine(text, label, max(16, r.s(22)), lit, ink)
+			if picker {
+				r.tessOptionText(text, label, max(16, r.s(22), min(36, text.Dy()*2/5)), lit, ink)
+			} else {
+				r.tessLine(text, label, max(16, r.s(22)), lit, ink)
+			}
 		} else if f := r.textFace(false, 22); f != nil && label != "" {
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))
 			r.text(f, s, text.Min.X+(text.Dx()-r.width(f, s))/2, text.Min.Y+text.Dy()/2+r.s(8), ink)
@@ -244,7 +248,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		tag = "mode:"
 	}
 	pages := max(1, (len(t.Choices)+per-1)/per)
-	page := min(max(0, p.Page), pages-1)
+	page := min(max(0, p.ChoiceStart/per+p.Page), pages-1)
 	list := t.Choices[page*per : min(len(t.Choices), (page+1)*per)]
 	rows := tessControlRows(t)
 	var controls []string

@@ -5,6 +5,7 @@ package display
 import (
 	"image"
 	"image/color"
+	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
@@ -415,4 +416,48 @@ func (r *paint) tessKeyRow(at image.Rectangle, t tessera.Placed, pal dashPal, ca
 	}
 	scale := float64(at.Dy()) / float64(max(1, r.s(52)))
 	return append(r.tessControl(g.kind, at, t, pal, card, adj, scale), more...)
+}
+
+// Wrap a long option before shrinking it to a single line. Measure the
+// selected weight as well as the regular one, including the check's inset.
+func (r *paint) tessOptionText(b image.Rectangle, label string, maxPx int, bold bool, ink color.RGBA) {
+	if b.Empty() || label == "" {
+		return
+	}
+	if len(label) <= 16 && !strings.Contains(label, " ") {
+		r.tessLine(b, label, maxPx, bold, ink)
+		return
+	}
+	for _, px := range [...]int{52, 46, 40, 36, 32, 28, 24, 22, 20, 18, 16, 14, 12} {
+		if px > maxPx || px > b.Dy() {
+			continue
+		}
+		face := r.textFacePx(bold, px)
+		if face == nil {
+			continue
+		}
+		m := face.Metrics()
+		height := m.Ascent.Ceil() + m.Descent.Ceil()
+		if height > b.Dy() {
+			continue
+		}
+		if r.width(face, label) <= b.Dx() {
+			r.tessLine(b, label, px, bold, ink)
+			return
+		}
+		if 2*height > b.Dy() {
+			continue
+		}
+		lines := r.tessLabelLines(face, label, b.Dx(), 2, false, 0)
+		if len(lines) < 2 || px > 14 && strings.HasSuffix(lines[1], "…") {
+			continue
+		}
+		y := b.Min.Y + (b.Dy()-2*height)/2
+		for _, line := range lines {
+			r.tessLine(image.Rect(b.Min.X, y, b.Max.X, y+height), line, px, bold, ink)
+			y += height
+		}
+		return
+	}
+	r.tessLine(b, label, maxPx, bold, ink)
 }

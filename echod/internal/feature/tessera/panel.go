@@ -19,6 +19,9 @@ type Panel struct {
 	Covers           *CoverPage  `json:"-"`
 	Energy           *EnergyView `json:"-"`
 	Reading          *BarItem    `json:"-"`
+	// Only option pickers use Page as an offset from the opening
+	// selection. The painter knows how many choices fit on this display.
+	ChoiceStart int `json:"-"`
 }
 
 type panelRef struct {
@@ -27,6 +30,7 @@ type panelRef struct {
 	index       int
 	entity, rev string
 	page        int
+	choiceStart int
 	mode        string
 	calendar    CalendarCursor
 	event       *eventRequest
@@ -161,6 +165,16 @@ func OpenPanel(i int, entity, rev string) bool {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
+	// Record the index once. A new state may move the tick while the
+	// panel is open, but it must not move the keys to another page.
+	if d := domain(entity); d == "select" || d == "input_select" {
+		for j, choice := range p.Choices {
+			if choice.Value == p.Selected {
+				s.panel.choiceStart = j
+				break
+			}
+		}
+	}
 	if p.Comfort != nil && p.Comfort.High != nil && s.highSelected(i, entity, rev) {
 		s.panel.mode = "high"
 	}
@@ -235,7 +249,7 @@ func (s *Screen) panelViewLocked(v *View, now time.Time, feed readingFeed) {
 						if p.linkGrant != 0 && domain(p.Entity) == "todo" && p.Face != nil {
 							p.input = p.Face.Document.todoInput()
 						}
-						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, Calendar: ref.calendar, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						v.Panel = &Panel{Tile: p, Page: ref.page, ChoiceStart: ref.choiceStart, Mode: ref.mode, Calendar: ref.calendar, CanEdit: p.input.max > 0, CanTick: p.input.tick}
 						ref.showEvent(v.Panel, now)
 						if !ref.cover.show(v.Panel) {
 							v.Panel, s.panel = nil, nil
@@ -338,7 +352,7 @@ func PanelNav(i int, entity, rev, what string) {
 			if s.held[i].confirm {
 				delete(s.held, i)
 			}
-			p.page = max(p.page-1, 0)
+			p.page = max(p.page-1, -p.choiceStart)
 		case "panel-next":
 			if s.held[i].confirm {
 				delete(s.held, i)
