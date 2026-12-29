@@ -154,3 +154,60 @@ func TestTesseraClockObservesFrameOnly(t *testing.T) {
 		}
 	}
 }
+
+// Every minute in a day lights exactly the nearest preceding English
+// five-minute phrase, plus the remaining minutes. In particular a minute
+// "five" must not light the word for the fifth hour or vice versa.
+func TestTesseraWordClockField(t *testing.T) {
+	at := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	for m := 0; m < 1440; m++ {
+		now := at.Add(time.Duration(m) * time.Minute)
+		rows, extra := clockWordPairs(now)
+		var lit []string
+		for _, row := range rows {
+			if len(row[0].text)+len(row[1].text) > 13 {
+				t.Fatal("word row overflow", row)
+			}
+			for _, pair := range row {
+				if pair.on {
+					lit = append(lit, pair.text)
+				}
+			}
+		}
+		words := locale.SayTime(now.Add(-time.Duration(m%5)*time.Minute), "en")
+		hour := words.Hour
+		if hour == "noon" || hour == "midnight" {
+			hour = "twelve o'clock"
+		}
+		want := strings.Join(strings.Fields(strings.ReplaceAll(words.Intro+" "+words.Lead()+" "+hour, "-", " ")), " ")
+		if extra != m%5 || strings.Join(lit, " ") != want {
+			t.Fatalf("%s: %v + %d, want %q + %d", now, lit, extra, want, m%5)
+		}
+	}
+}
+
+func TestTesseraWordClockLanguageAndSpace(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 640, 480)))
+	p := r.tessPalette()
+	now := time.Date(2026, 12, 29, 14, 37, 31, 0, time.UTC)
+	defer storeScreenLang(screenLang())
+	for _, lang := range []string{"", "en", "es", "de", "ca"} {
+		storeScreenLang(lang)
+		if r.tessWordField(image.Rect(0, 0, 148, 105), p, p.card, now) {
+			t.Fatal("small tile used the letter field")
+		}
+		if r.tessWordField(r.dst.Rect, p, p.card, now) != (lang == "" || lang == "en") {
+			t.Fatal("unexpected field language", lang)
+		}
+	}
+	storeScreenLang("en")
+	draw := func(at time.Time) uint32 {
+		clear(r.dst.Pix)
+		r.tessClock(r.dst.Rect.Inset(8), tessera.Placed{Face: &tessera.Face{Kind: "screen.clock", Style: "words"}}, p, p.card, at)
+		return crc32.ChecksumIEEE(r.dst.Pix)
+	}
+	if draw(now) == draw(now.Add(time.Minute)) || draw(now) != draw(now.Add(12*time.Second)) {
+		t.Fatal("residual minutes or seconds")
+	}
+}

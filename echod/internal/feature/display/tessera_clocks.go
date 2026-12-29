@@ -30,18 +30,17 @@ func (r *paint) tessSaidTime(b image.Rectangle, words locale.SaidTime, p dashPal
 	if lead == "" {
 		lead = words.Intro
 	}
-	lead = strings.ToUpper(lead)
-	hour := strings.ToUpper(words.Hour)
+	hour := words.Hour
 	for _, px := range [...]int{88, 60, 46, 36, 28, 24, 20, 18, 16, 14, 12} {
 		if px > b.Dy()/2 {
 			continue
 		}
-		f := r.textFacePx(true, px)
+		f := r.textFacePx(false, px)
 		if f == nil || r.width(f, hour) > b.Dx() {
 			continue
 		}
 		lines := r.wrap(f, lead, b.Dx())
-		if len(lines) > 1 && strings.Contains(lead, "-") {
+		if len(lines) > 1 && strings.Contains(lead, "-") && r.width(f, words.Count) > b.Dx() {
 			lines = r.wrap(f, strings.ReplaceAll(lead, "-", "- "), b.Dx())
 		}
 		h := f.Metrics().Ascent.Ceil() + f.Metrics().Descent.Ceil()
@@ -55,7 +54,9 @@ func (r *paint) tessSaidTime(b image.Rectangle, words locale.SaidTime, p dashPal
 		if !ok {
 			continue
 		}
+		hourIndex := len(lines)
 		if words.HourFirst && words.Lead() != "" {
+			hourIndex = 0
 			lines = append([]string{hour}, lines...)
 		} else {
 			lines = append(lines, hour)
@@ -63,10 +64,10 @@ func (r *paint) tessSaidTime(b image.Rectangle, words locale.SaidTime, p dashPal
 		y := b.Min.Y + (b.Dy()-h*len(lines))/2 + f.Metrics().Ascent.Ceil()
 		for i, line := range lines {
 			ink := p.sub
-			if i == len(lines)-1 {
-				ink = p.accent
+			if i == hourIndex {
+				ink = p.text
 			}
-			r.text(f, line, b.Min.X+(b.Dx()-r.width(f, line))/2, y, ink)
+			r.text(f, line, b.Min.X, y, ink)
 			y += h
 		}
 		return true
@@ -102,8 +103,8 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 	case "stack", "corner":
 		r.tessCornerClock(b, hm, suffix, f, p, now)
 	case "words":
-		if !r.tessSaidTime(b, clockWords(now), p) {
-			r.tessLine(b, tessTime(now, t.Clock24h), min(b.Dx(), b.Dy()), true, p.accent)
+		if !r.tessWordField(b, p, card, now) && !r.tessSaidTime(b, clockWords(now), p) {
+			r.tessCompactTime(b, hm, suffix, false, p, now)
 		}
 	case "wander":
 		hour, _, _ := strings.Cut(hm, ":")
