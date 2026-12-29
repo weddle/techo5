@@ -36,3 +36,23 @@ func TestAgendaFocusFiltersBeforeRendering(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraAvailabilityNeedsCompleteSnapshot(t *testing.T) {
+	for _, test := range []struct {
+		name, fields string
+		partial      bool
+	}{
+		{"available", `"r":[-1,7],"e":[]`, false},
+		{"missing date range", `"e":[]`, true},
+		{"bad range", `"r":[1,0],"e":[]`, true},
+		{"missing events", `"r":[0,1]`, true},
+		{"dropped event", `"r":[0,1],"e":[[0,1,0,0,"Meeting"]],"m":1`, true},
+		{"malformed event", `"r":[0,1],"e":[[1,1,0,0,"Meeting"]]`, true},
+		{"current", `"r":[0,0],"e":[[0,1,0,0,"Meeting"]]`, false},
+	} {
+		a := agendaOf([]byte(`{"cal":{"d":[2026,12,29,1],` + test.fields + `}}`))
+		if a == nil || a.Incomplete != test.partial {
+			t.Errorf("%s: completeness check failed", test.name)
+		}
+	}
+}

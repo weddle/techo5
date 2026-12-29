@@ -212,6 +212,9 @@ func faceOf(t Tile, o options) *Face {
 	case "calendar":
 		if a := agendaOf(t.X); a != nil {
 			_ = json.Unmarshal(t.O, &a.Settings)
+			if a.Settings.Soon < 0 || a.Settings.Soon > 120 {
+				a.Settings.Soon = 0
+			}
 			return &Face{Kind: "agenda", Agenda: a}
 		}
 	case "sun":

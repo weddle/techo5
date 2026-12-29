@@ -16,11 +16,14 @@ type Agenda struct {
 	Events           []Event
 	More             int
 	Compact          bool
+	Incomplete       bool // never report a free room from omitted or invalid rows
 	First, Last      int
 	Sources          []CalendarSource
 	GridOffset       int
 	Grid             []uint8
 	Settings         struct {
+		Style       string `json:"style"`
+		Soon        int    `json:"soon"`
 		StartView   string `json:"start_view"`
 		WeekStart   string `json:"week_start"`
 		Hours       [2]int `json:"hours"`
@@ -63,6 +66,8 @@ func agendaOf(raw json.RawMessage) *Agenda {
 	a := &Agenda{Year: d[0], Month: d[1], Day: d[2], More: max(0, x.Cal.M), Compact: x.Cal.A == 1}
 	if r := x.Cal.R; len(r) == 2 && r[0] >= -31 && r[0] <= 0 && r[1] >= 0 && r[1] <= 31 {
 		a.First, a.Last = r[0], r[1]
+	} else {
+		a.Incomplete = true
 	}
 	for _, row := range x.Cal.C[:min(len(x.Cal.C), 6)] {
 		var source CalendarSource
@@ -103,6 +108,7 @@ func agendaOf(raw json.RawMessage) *Agenda {
 		}
 		a.Events = append(a.Events, e)
 	}
+	a.Incomplete = a.Incomplete || a.More > 0 || x.Cal.M < 0 || x.Cal.E == nil || len(a.Events) != len(x.Cal.E)
 	return a
 }
 

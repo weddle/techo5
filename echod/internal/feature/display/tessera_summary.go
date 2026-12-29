@@ -28,6 +28,10 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 		}
 	case "weather", "sun":
 		ink = rgb(0x99b6c5)
+	case "calendar":
+		if t.On {
+			ink = swatches["yellow"]
+		}
 	case "number", "input_number", "select", "input_select":
 		ink = rgb(0x2cc6ae)
 	case "lock":

@@ -325,51 +325,6 @@ func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card c
 	}
 }
 
-// A timer, calendar and sun tile have no separate clock. They are recomputed
-// on the same cadence as the dashboard clock.
-func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now time.Time) {
-	a := t.Face.Agenda
-	from := func(n int) time.Time {
-		return time.Date(a.Year, time.Month(a.Month), a.Day, n/60, n%60, 0, 0, now.Location())
-	}
-	head := tessBand(b, 0, 25)
-	r.tessLine(head, t.Name, r.s(23), true, p.accent)
-	var upcoming []tessera.Event
-	for _, e := range a.Events {
-		if from(e.End).After(now) {
-			upcoming = append(upcoming, e)
-		}
-	}
-	if len(upcoming) == 0 {
-		r.tessLine(tessBand(b, 32, 82), tr("ui_nothing_on_this_day"), r.s(23), false, p.sub)
-		return
-	}
-	n := min(len(upcoming), max(1, min(6, b.Dy()/max(54, r.s(67)))))
-	more := len(upcoming) - n + a.More
-	rows := tessBand(b, 26, 100)
-	if more > 0 && b.Dy() > r.s(90) {
-		rows = tessBand(b, 25, 84)
-		r.tessLine(tessBand(b, 84, 100), fmt.Sprintf("+%d", more), r.s(16), false, p.sub)
-	}
-	for i := range n {
-		e := upcoming[i]
-		at := from(e.Start)
-		label := tessTime(at, t.Clock24h)
-		if e.AllDay {
-			label = locale.ShortDate(at, screenLang())
-		} else if at.YearDay() != now.YearDay() || at.Year() != now.Year() {
-			label = locale.ShortDate(at, screenLang()) + " · " + label
-		}
-		title := e.Title
-		if e.Private || title == "" {
-			title = "•••"
-		}
-		row := tessBand(rows, i*100/n, (i+1)*100/n)
-		r.tessLine(tessBand(row, 0, 43), label, r.s(20), false, p.sub)
-		r.tessLine(tessBand(row, 39, 99), title, r.s(29), true, p.text)
-	}
-}
-
 func (r *paint) tessSun(b image.Rectangle, t tessera.Placed, p dashPal, now time.Time) {
 	f := t.Face
 	rise, er := time.Parse("15:04", f.Rise)
