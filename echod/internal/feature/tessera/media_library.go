@@ -87,6 +87,11 @@ func (b *Browser) valid() bool {
 	if t.I != b.tile || t.Entity != b.entity || !t.linked || t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 || t.State == "unavailable" || t.State == "unknown" {
 		return false
 	}
+	// The manager can browse on behalf of a followed speaker only
+	// while it also identifies the current output choices.
+	if t.following && (t.outputs == nil || len(t.outputs.rows) == 0) {
+		return false
+	}
 	o := tileOptions(t)
 	var x struct{ LB int }
 	return o.Display != "favorite" && o.Display != "watch" && !o.isPress(t) && plan(t, o).active() && json.Unmarshal(t.X, &x) == nil && x.LB == 1

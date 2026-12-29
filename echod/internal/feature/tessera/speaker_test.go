@@ -33,6 +33,9 @@ func TestTesseraFollowedPlayerHasNoDirectControls(t *testing.T) {
 		if !p.NoInline || !p.Media.Following || p.Media.Controls != nil || p.Media.Play || p.Media.Next || p.Media.Previous || p.Volume >= 0 || len(p.Controls) > 0 || p.Cover != "" || MediaKeys(0, libraryPlayer, "play") {
 			t.Fatalf("direct controls on %s", endpoint)
 		}
+		if (PlayerBrowser(0, libraryPlayer, rev1) != nil) != (endpoint == `"media_player.study"`) {
+			t.Fatalf("library with ambiguous followed output %s", endpoint)
+		}
 		Adjust(0, libraryPlayer, "volume", 55)
 	}
 	if len(direct()) != 0 {
