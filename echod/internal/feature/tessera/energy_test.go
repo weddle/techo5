@@ -246,3 +246,25 @@ func TestEnergyMalformedData(t *testing.T) {
 		}
 	}
 }
+
+func TestEnergyRecorderBucketCounts(t *testing.T) {
+	for _, span := range []string{"day", "month"} {
+		for _, count := range []int{22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32} {
+			series := make([]*float64, count)
+			series[0], series[count-1] = new(0.), new(3.)
+			buckets, err := json.Marshal(series)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw := fmt.Sprintf(`{"what":"usage","span":%q,"view":2,"t0":1798502400,"n":%d,"now":%d,"u":3,"k":["grid"],"s":[%s],"tot":[3]}`, span, count, count-1, buckets)
+			report := decodeEnergy([]byte(raw), energyQuery{what: "usage", span: span}, 2)
+			want := span == "day" && count >= 23 && count <= 25 || span == "month" && count >= 28 && count <= 31
+			if (report != nil) != want {
+				t.Fatalf("%s: %d reported buckets, want valid=%t", span, count, want)
+			}
+			if want && (report.Series[0][0] == nil || *report.Series[0][0] != 0 || report.Series[0][1] != nil || report.Series[0][count-1] == nil || *report.Series[0][count-1] != 3) {
+				t.Fatalf("%s: lost a sample or a gap at %d buckets", span, count)
+			}
+		}
+	}
+}

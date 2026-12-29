@@ -83,3 +83,31 @@ func TestTesseraEnergyChart(t *testing.T) {
 		t.Fatal("receiver used its own timezone")
 	}
 }
+
+func TestTesseraEnergyBucketPositions(t *testing.T) {
+	// Clock changes affect the number of hours. Calendar months also
+	// vary in length. A gap must never move the last bucket to the left.
+	for _, n := range []int{23, 24, 25, 28, 29, 30, 31} {
+		samples := make([]*float64, n)
+		samples[0], samples[2], samples[n-1] = new(1.), new(0.), new(3.)
+		day := &tessera.EnergyDay{Sources: []string{"grid"}, Series: [][]*float64{samples}, Current: n - 1}
+		b := image.Rect(0, 0, 10*n, 30)
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPalette()
+		if peak := r.energyBars(b, day, p, p.card, false, -1, nil); peak != 3 {
+			t.Errorf("%d buckets: peak=%v", n, peak)
+		}
+		for index, want := range map[int]int{0: 10, 1: 0, 2: 1, n - 2: 0, n - 1: 30} {
+			x := index*10 + 5
+			got := 0
+			for y := range b.Dy() {
+				if r.dst.RGBAAt(x, y).A != 0 {
+					got++
+				}
+			}
+			if got != want {
+				t.Errorf("%d buckets: index %d painted %d rows, want %d", n, index, got, want)
+			}
+		}
+	}
+}
