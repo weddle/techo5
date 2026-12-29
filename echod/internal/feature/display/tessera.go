@@ -630,19 +630,21 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		}
 	}
 
+	if len(t.Days) > 0 && !t.Gone && !t.Confirm && (t.Rows > 1 || t.Cols > 1) {
+		r.tessForecast(b, t, pal, card)
+		return nil
+	}
+
 	// Sizes grow with the tile: by its height against a usual cell's, as far as its width allows.
 	k := min(float64(b.Dy())/float64(r.s(180)), float64(b.Dx())/float64(r.s(200)), 1.8)
 	k = max(k, 0.7)
-	if len(t.Days) > 0 && t.Rows >= 2 {
-		k = min(k, 1.25) // the room is the forecast's
-	}
 	sc := func(n int) int { return int(float64(n)*k + 0.5) }
 	pad := r.s(sc(16))
 	badge := r.s(sc(52))
 	ring := image.Rect(b.Min.X+pad, b.Min.Y+pad, b.Min.X+pad+badge, b.Min.Y+pad+badge)
 	// A tile too low for its badge over its words (a grid of many rows) has the words beside the badge,
 	// both in the middle of its height, as Tessera's own small cards do.
-	compact := !(len(t.Days) > 0 && t.Rows >= 2) && b.Dy() < 2*pad+badge+r.s(sc(66))
+	compact := b.Dy() < 2*pad+badge+r.s(sc(66))
 	if compact {
 		ring = ring.Add(image.Pt(0, (b.Dy()-badge)/2-pad))
 	}
@@ -726,22 +728,6 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 			if split {
 				room = area.Min.X - b.Min.X - pad - r.s(8)
 			}
-		}
-	}
-	// A forecast where the tile has room for one: beside the words on a tile one row high; under the
-	// badge, with the reading beside it, on a taller one.
-	if len(t.Days) > 0 && !sliding {
-		switch {
-		case t.Rows == 1 && t.Cols >= 2:
-			split := b.Min.X + b.Dx()*2/5
-			r.tessDays(image.Rect(split, b.Min.Y+pad, b.Max.X-pad, b.Max.Y-pad), t.Days, false, pal, k)
-			room = split - b.Min.X - pad - r.s(8)
-		case t.Rows >= 2:
-			x := ring.Max.X + r.s(sc(14))
-			r.text(big, r.fit(big, reading, b.Max.X-pad-x), x, ring.Min.Y+badge*5/8, textC)
-			r.text(sub, r.fit(sub, under, b.Max.X-pad-x), x, ring.Max.Y+r.s(sc(8)), pal.sub)
-			r.tessDays(image.Rect(b.Min.X+pad, ring.Max.Y+r.s(sc(28)), b.Max.X-pad, b.Max.Y-pad), t.Days, t.Cols == 1, pal, k)
-			return nil
 		}
 	}
 	if compact {
@@ -990,15 +976,6 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	z := zone(a, "slider")
 	z.adjust = &l
 	return []dashTile{z}
-}
-
-// tessDays draws a Tessera tile's forecast in b (dayCells), as many days as fit.
-func (r *paint) tessDays(b image.Rectangle, days []tessera.Day, down bool, pal dashPal, k float64) {
-	cells := make([]dayCell, len(days))
-	for i, d := range days {
-		cells[i] = dayCell{Name: d.Name, Icon: d.Icon, High: d.High, Low: d.Low, HasHigh: d.HasHigh, HasLow: d.HasLow}
-	}
-	r.dayCells(b, cells, down, pal, k)
 }
 
 // tessFrac is how far v is from lo to hi, from 0 to 1: 0 for a value that is not a number, which would

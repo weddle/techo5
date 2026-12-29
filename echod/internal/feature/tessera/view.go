@@ -83,8 +83,10 @@ type Placed struct {
 	PressGrant   uint64
 	ConfirmPress bool
 	Button       *ButtonStyle
-	// Days is the forecast a weather tile has room for, from today.
-	Days []Day
+	// Days holds the chosen forecast in the sender's order. Hourly
+	// distinguishes the time labels from already localized weekdays.
+	Days   []Day
+	Hourly bool
 	// Graph is the recent history of a sensor tile the layout sets to display graph, oldest first and
 	// NaN where there was none yet: drawn as a line where the tile has room for one.
 	Graph []float64
@@ -119,6 +121,8 @@ type Day struct {
 	Icon            string // an mdi name
 	High, Low       float64
 	HasHigh, HasLow bool
+	Chance          float64
+	HasChance       bool
 }
 
 // Level is a tile's level: what it is now and how far it goes.
@@ -535,10 +539,15 @@ func describe(t Tile, o options, lang string) Placed {
 	if !p.Passive {
 		p.Level = level(d, state, a)
 	}
-	if d == "weather" {
+	// A sender can include both forecasts on every weather tile. Explicit
+	// standard, sky and watch tiles keep their chosen appearance. Layouts
+	// predating the display option still get their days on larger tiles.
+	if d == "weather" && !p.Gone && (o.Display == "" || o.Display == "forecast" || o.Display == "hourly") {
 		p.Days = days(t.X)
 		if o.Display == "hourly" {
-			p.Days = hours(t.X)
+			if h := hours(t.X); len(h) >= 2 || len(h) == 1 && len(p.Days) == 0 {
+				p.Days, p.Hourly = h, true
+			}
 		}
 	}
 	if d == "sensor" && o.Display == "graph" {
@@ -988,6 +997,7 @@ type dayWire struct {
 	C string   `json:"c"`
 	H *float64 `json:"h"`
 	L *float64 `json:"l"`
+	P *float64 `json:"p"`
 }
 
 // graph is a history's values, NaN for those that are null or not a number; none unless at least two
@@ -1045,7 +1055,12 @@ func forecast(items []dayWire) []Day {
 		if w.L != nil {
 			d.Low, d.HasLow = *w.L, true
 		}
-		out = append(out, d)
+		if w.P != nil && *w.P >= 0 && *w.P <= 100 {
+			d.Chance, d.HasChance = *w.P, true
+		}
+		if d.Condition != "" || d.HasHigh || d.HasLow || d.HasChance {
+			out = append(out, d)
+		}
 	}
 	return out
 }
