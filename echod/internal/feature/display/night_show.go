@@ -34,7 +34,7 @@ const nightNever = ""
 // other night. The rest put a page up from an automation: the calendar, the forecast, the rain map,
 // the music library.
 func (d *Display) Actions() []*esphome.Action {
-	return []*esphome.Action{{
+	acts := []*esphome.Action{{
 		Name: "screen_night_hours",
 		Args: []esphome.Arg{{Name: "start", Type: esphome.ArgString}, {Name: "end", Type: esphome.ArgString}},
 		Run:  func(c esphome.Call) (any, error) { return nil, d.setNightHours(c.String("start"), c.String("end")) },
@@ -83,6 +83,10 @@ func (d *Display) Actions() []*esphome.Action {
 		Args: []esphome.Arg{{Name: "tab", Type: esphome.ArgString}},
 		Run:  func(c esphome.Call) (any, error) { return nil, d.libraryAsked(c.String("tab")) },
 	}}
+	if conf := config.Get(); conf.Tessera.On || conf.Dashboard.Mode != config.DashboardOff {
+		acts = append(acts, d.contextActions()...)
+	}
+	return acts
 }
 
 // weatherShown is the weather_show and radar_show actions: the forecast or the rain map, as a tap on
@@ -133,6 +137,9 @@ func (d *Display) askedAtNight(now time.Time) {
 func (d *Display) askedUp(now time.Time) bool {
 	if !d.askedNight {
 		return false
+	}
+	if e := d.contexts.winner(); e != nil && e.Wake {
+		return true
 	}
 	if now.Before(d.weatherUntil) || now.Before(d.calUntil) || (d.drawer && d.drawerTab == drawerTodo) || (d.dash && d.dashLibrary != nil) {
 		return true

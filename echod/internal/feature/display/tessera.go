@@ -68,6 +68,15 @@ func (d *Display) tessScene(s *scene) {
 	defer d.mu.Unlock()
 	d.tessSyncLocked(v)
 	s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.dashColor = v, on, d.tessPage, d.dashAdjust, d.dashColor
+	if s.contextSeq != 0 {
+		if e := d.contexts.find(s.contextSeq); e != nil {
+			if i := e.resolve(v); i >= 0 {
+				s.tessPage = i
+			} else {
+				s.contextSeq = 0
+			}
+		}
+	}
 }
 
 // tessSheets is the Tessera page's side of the sheets: what an entity is doing, from the tile that

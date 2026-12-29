@@ -114,6 +114,25 @@ func Current() (View, bool) {
 	return s.View(time.Now()), true
 }
 
+// Pages returns navigation metadata from the committed revision only.
+// A page query never needs to copy tile values, button actions or images.
+func Pages() (v View, on bool) {
+	s := current.Load()
+	if s == nil {
+		return View{}, false
+	}
+	s.recv.with(func(l *Layout) {
+		if l == nil {
+			return
+		}
+		v.Rev, v.Home = l.Rev, l.Begin.Home
+		for _, p := range l.Pages {
+			v.Pages = append(v.Pages, PageView{ID: p.ID, Title: p.Title, Excluded: p.Excluded})
+		}
+	})
+	return v, true
+}
+
 // Preview puts l in force on a grid of columns by rows, as the screen would hold it with the switch on:
 // for a preview, and for tests of what draws it and what its sheets read. Nil puts the screen away.
 func Preview(l *Layout, columns, rows int) {

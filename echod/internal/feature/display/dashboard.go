@@ -53,6 +53,7 @@ func (d *Display) openDashboard() bool {
 	if dashboard.Get().Mode() == config.DashboardOff {
 		return false
 	}
+	d.stopContexts(true, time.Now())
 	dashboard.Get().ClearOverride()
 	d.mu.Lock()
 	d.dash, d.dashHeld, d.dashTouched, d.dashNight = true, false, time.Now(), false
@@ -106,6 +107,7 @@ func (d *Display) overNight() bool {
 // goes to the clock as today (#931). When the saved mode is Off, Secondary is false and the swipe
 // goes straight to the clock.
 func (d *Display) leaveDashboard() {
+	d.stopContexts(true, time.Now())
 	tessera.CancelPending()
 	f := dashboard.Get()
 	if f.Secondary() {
@@ -124,6 +126,7 @@ func (d *Display) leaveDashboard() {
 // closeDashboard takes the dashboard down all the way to the clock, ending any temporary view too:
 // back to the clock, and when the dashboard is the idle page, the clock for a while (#931).
 func (d *Display) closeDashboard() {
+	d.stopContexts(false, time.Now())
 	tessera.CancelPending()
 	dashboard.Get().ClearOverride()
 	d.mu.Lock()
@@ -144,6 +147,7 @@ func (d *Display) closeDashboard() {
 // else has the screen - the settings, the drawer, a camera - keeps it until it is done, the
 // dashboard waiting behind it.
 func (d *Display) dashboardAsked(up bool) {
+	d.stopContexts(false, time.Now())
 	tessera.CancelPending()
 	if up {
 		secondary := dashboard.Get().Secondary()
@@ -181,7 +185,18 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	f := dashboard.Get()
 	holding := addonHoldingNow()
 	d.mu.Lock()
-	timedOut := d.dash && !d.dashHeld && dashForgotten(d.dashTouched)
+	hasContext := d.contexts.active != 0 || len(d.contexts.entries) > 0
+	sheetOpen := d.dashColor != nil || d.dashMedia != nil || d.dashClimate != nil || d.dashFan != nil || d.dashAlarm != nil || d.dashVacuum != nil || d.dashLibrary != nil || d.dashKbd.up
+	d.mu.Unlock()
+	contextUp := false
+	if hasContext {
+		blocked := sheetOrDrawer || sheetOpen || holding || s.showDrawer || s.showCamera || s.showWeather || s.showRadar || s.showCalendar || s.showDeck ||
+			s.custom.name != "" || s.showWifi || s.bt.Pairing || s.addonPage != nil || s.showAlert || s.showCast || s.updateActive || s.callOverPage() ||
+			s.ring.any() || s.callPageUp() || d.overDashboard(s) || tessera.PanelOpen() || d.alarmUrgent()
+		contextUp = d.contextScene(s, blocked)
+	}
+	d.mu.Lock()
+	timedOut := !contextUp && d.contexts.active == 0 && len(d.contexts.entries) == 0 && d.dash && !d.dashHeld && dashForgotten(d.dashTouched)
 	if timedOut {
 		d.dash = false
 		d.dashAlarm.clear()
@@ -205,7 +220,7 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	want := mode != config.DashboardOff && s.phase == "idle" && !sheetOrDrawer && !hidden &&
 		!s.showCamera && !s.showWeather && !s.showRadar && !s.showCalendar && !s.showDeck && s.custom.name == "" && !s.showWifi && !s.bt.Pairing &&
 		s.addonPage == nil && !holding &&
-		(asked || (f.Idle() && !away && !s.nowPlaying))
+		(contextUp || asked || (f.Idle() && !away && !s.nowPlaying))
 	// PANEL PORTRAIT SEAM: a tall dashboard (streamed or Tessera) on a Panel stood on end is put by
 	// while something not checked on its tall page is over it. Never elsewhere.
 	want = want && !d.dashPutBy(s, mode == config.DashboardStreamed || mode == config.DashboardTessera)
@@ -351,6 +366,7 @@ func (d *Display) dashGesture(g touch.Gesture) {
 	if d.r == nil {
 		return
 	}
+	d.stopContexts(true, time.Now())
 	d.mu.Lock()
 	d.dashTouched = time.Now()
 	d.mu.Unlock()

@@ -103,6 +103,10 @@ type Feature struct {
 	tempMode    config.DashboardMode
 	tempPath    string
 	tempPathSet bool
+	// beforeContext is the existing one-shot view beneath a temporary
+	// display request. An explicit change invalidates all older requests.
+	beforeContext *temporary
+	viewEpoch     uint64
 
 	// When the page last asked for each: a session nobody has asked for in a while is closed, however
 	// the page went away - a turn, the screen going dark, the night.
@@ -547,6 +551,7 @@ func (f *Feature) setMode(m config.DashboardMode) config.DashboardMode {
 		}
 	}
 	f.mu.Lock()
+	f.changeViewLocked()
 	f.tempActive, f.tempMode, f.tempPath, f.tempPathSet = false, config.DashboardOff, "", false
 	f.mu.Unlock()
 	f.Close()
@@ -632,6 +637,7 @@ func (f *Feature) Secondary() bool {
 // temporary view was active.
 func (f *Feature) ClearOverride() bool {
 	f.mu.Lock()
+	f.changeViewLocked()
 	was := f.tempActive
 	f.tempActive, f.tempMode, f.tempPath, f.tempPathSet = false, config.DashboardOff, "", false
 	f.mu.Unlock()
@@ -669,6 +675,7 @@ func (f *Feature) Show(path, mode string) error {
 			return errors.New("the dashboard is off: choose how it is shown in the Dashboard setting first")
 		}
 		f.mu.Lock()
+		f.changeViewLocked()
 		hadTemp, wasPath, wasPathSet := f.tempActive, f.tempPath, f.tempPathSet
 		if reqPath == "" {
 			f.tempActive, f.tempMode, f.tempPath, f.tempPathSet = false, config.DashboardOff, "", false
@@ -699,6 +706,7 @@ func (f *Feature) Show(path, mode string) error {
 	// Set the temporary state before closing so a frame in between cannot reopen the old mode's
 	// renderer (#931).
 	f.mu.Lock()
+	f.changeViewLocked()
 	f.tempActive, f.tempMode, f.tempPath, f.tempPathSet = true, m, reqPath, reqPath != ""
 	f.mu.Unlock()
 	f.Close()

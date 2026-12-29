@@ -124,30 +124,14 @@ func (d *Display) tessOpenLocked(v tessera.View, page int, back bool) bool {
 // tessShowPage selects a page without changing the saved dashboard. Only
 // dashboard.Show raises a dashboard on behalf of HA. Local keys stay local.
 func (d *Display) tessShowPage(ref string) error {
-	v, on := tessera.Current()
+	v, on := tessera.Pages()
 	if !on || len(v.Pages) == 0 {
 		return errors.New("no active Tessera layout")
 	}
 	ref = strings.TrimSpace(ref)
 	d.mu.Lock()
 	d.tessSyncLocked(v)
-	page, back := -1, false
-	switch strings.ToLower(ref) {
-	case "@home":
-		page = v.Home
-	case "@back":
-		back = true
-	case "@next", "@previous":
-		step := 1
-		if strings.EqualFold(ref, "@previous") {
-			step = -1
-		}
-		if p, ok := turnPage(v, d.tessPage, step); ok {
-			page = p
-		}
-	default:
-		page = tessResolve(v, ref)
-	}
+	page, back := d.pageReferenceLocked(v, d.tessPage, ref)
 	ok := d.tessOpenLocked(v, page, back)
 	d.mu.Unlock()
 	if !ok {
@@ -156,6 +140,37 @@ func (d *Display) tessShowPage(ref string) error {
 	tessera.CancelPending()
 	d.wake()
 	return nil
+}
+
+// Resolve a reference without applying it. A temporary context takes no
+// entry out of the manual back stack.
+func (d *Display) pageReferenceLocked(v tessera.View, from int, ref string) (page int, back bool) {
+	page = -1
+	switch strings.ToLower(ref) {
+	case "@home":
+		page = v.Home
+	case "@back":
+		back = true
+		page = v.Home
+		for i := len(d.tessTrail) - 1; i >= 0; i-- {
+			prev := tessFind(v, d.tessTrail[i], true)
+			if prev >= 0 && prev != from {
+				page = prev
+				break
+			}
+		}
+	case "@next", "@previous":
+		step := 1
+		if strings.EqualFold(ref, "@previous") {
+			step = -1
+		}
+		if p, ok := turnPage(v, from, step); ok {
+			page = p
+		}
+	default:
+		page = tessResolve(v, ref)
+	}
+	return page, back
 }
 
 func (d *Display) tessGo(page int) { d.tessNavigate(page, "", false) }
