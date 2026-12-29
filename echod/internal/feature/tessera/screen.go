@@ -825,7 +825,14 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 	if p.Passive {
 		return
 	}
-	s.panelControls(&p, i, rev)
+	if s.panelControls(&p, i, rev) && p.historySwitch != nil && what == p.historySwitch.ID {
+		if raw.State == t.State {
+			key := p.historySwitch
+			c := component.Call{Service: key.service, Data: map[string]string{"entity_id": t.Entity}}
+			s.request(i, raw, rev, c, pending{state: key.next, grant: p.linkGrant}, now)
+		}
+		return
+	}
 	call := func(service string, data map[string]string, next string) {
 		c := component.Call{Service: service, Data: map[string]string{"entity_id": t.Entity}}
 		for k, v := range data {

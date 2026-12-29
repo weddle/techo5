@@ -35,6 +35,7 @@ type ControlData struct {
 	Comfort        *ComfortCard `json:"-"`
 	VacuumSettings []VacuumSetting
 	linkGrant      uint64
+	historySwitch  *ControlKey
 	group          *coverGroup
 	energy         string
 	input          textRules
@@ -223,6 +224,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 			service, next = d+".turn_off", "off"
 		}
 		p.addKey("toggle", "power", "power", service, next, p.On)
+	}
+	if p.linkGrant != 0 && (d == "switch" || d == "input_boolean") {
+		p.historySwitch = p.historyPower(t, o)
 	}
 	if slices.Contains(p.Controls, "run") {
 		service, _ := tapService(t.Entity, t.State)

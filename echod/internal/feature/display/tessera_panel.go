@@ -174,7 +174,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	key(image.Rect(left, pad, left+header, pad+header), back, "chevron-left", "", false)
 	start := left + header + 2*gap
 	titleEnd := right
-	if list := t.Keys["toggle"]; len(list) > 0 && p.History == nil {
+	if list := t.Keys["toggle"]; len(list) > 0 && p.History == nil && domain != "switch" && domain != "input_boolean" {
 		btn := list[0]
 		key(image.Rect(right-header, pad, right, pad+header), btn.ID, btn.Icon, "", btn.Lit)
 		titleEnd -= header + 2*gap
@@ -185,7 +185,36 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	title, subtitle := t.Name, t.Value
 	if p.History != nil {
-		subtitle = historyReading(t, p.History, adj)
+		body := image.Rect(left, pad+header+gap, right, r.h-pad)
+		if id := p.HistorySwitch; id != "" {
+			at := image.Rect(right-header*3/2, pad, right, pad+header)
+			down := r.press.on && r.press.at.In(at)
+			tint := r.pressTinted(down, lerp(card, pal.sub, .24), pal.text)
+			switchPal := pal
+			switchPal.active = r.pressTinted(down, pal.active, inkOn(pal.active))
+			r.tessPowerKey(at, t.On, switchPal, tint)
+			zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev})
+			titleEnd = at.Min.X - gap
+		}
+		// Reserve the full width for a scrubbed interval on narrow panels.
+		// Keep the graph stationary as the selected point changes.
+		var reading image.Rectangle
+		if titleEnd-start < 200 && p.HistorySwitch != "" {
+			reading = body
+			reading.Max.Y = reading.Min.Y + 24
+			body.Min.Y = reading.Max.Y + gap
+		}
+		rest := r.tessHistory(body, t, p.History, pal, adj, key)
+		subtitle = historySubtitle(t, p.History, adj, rest)
+		if !reading.Empty() {
+			r.tessLine(reading, subtitle, 16, false, pal.sub)
+			subtitle = ""
+		}
+		for i := range rest {
+			rest[i].tessRev = rev
+			rest[i].tessPanel = true
+		}
+		zones = append(zones, rest...)
 	}
 	if t.Face != nil && t.Face.Document != nil && domain != "todo" {
 		subtitle = ""
@@ -213,12 +242,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 
 	if p.History != nil {
-		rest := r.tessHistory(image.Rect(left, pad+header+gap, right, r.h-pad), t, p.History, pal, adj, key)
-		for i := range rest {
-			rest[i].tessRev = rev
-			rest[i].tessPanel = true
-		}
-		r.setDash(append(zones, rest...), r.h)
+		r.setDash(zones, r.h)
 		return
 	}
 	if p.Editor != nil {

@@ -131,6 +131,11 @@ func (s *Screen) request(i int, raw Tile, rev string, c component.Call, p pendin
 		r.mu.Unlock()
 		return
 	}
+	// Only the history switch binds a direct request to a live manager panel.
+	if p.grant != 0 && !s.historyPowerLive(i, t, rev, p.grant) {
+		r.mu.Unlock()
+		return
+	}
 	// Both endpoints are sent together. A hello or a gap can intervene
 	// between reading the controls and reserving this request.
 	if change := p.temperatures; change != nil {

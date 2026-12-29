@@ -16,6 +16,7 @@ type Panel struct {
 	Editor           *Editor
 	Task             *TaskOption `json:"-"`
 	History          *History    `json:"-"`
+	HistorySwitch    string      `json:"-"`
 	Covers           *CoverPage  `json:"-"`
 	Energy           *EnergyView `json:"-"`
 	Reading          *BarItem    `json:"-"`
@@ -271,6 +272,9 @@ func (s *Screen) panelViewLocked(v *View, now time.Time, feed readingFeed) {
 								ref.history = &History{Hours: h.Hours, TimedOut: true}
 							}
 							v.Panel.History = ref.history
+							if key := p.historySwitch; key != nil && !v.FeedStale && !p.Feedback.provisional() {
+								v.Panel.HistorySwitch = key.ID
+							}
 						}
 						if ref.task != nil {
 							if p.Face == nil || !ref.sameTask(p.Face.Document) {

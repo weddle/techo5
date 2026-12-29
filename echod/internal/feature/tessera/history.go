@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
@@ -59,6 +60,42 @@ func historyAllowed(t Tile, o options) bool {
 		return canToggle(domain(t.Entity))
 	}
 	return false
+}
+
+// History carries readings only. Reuse the exact direct power operation
+// already offered on the tile. A compact tile or Watch can have a body
+// toggle without any inline key. Bind the displayed direction to its ID.
+func (p Placed) historyPower(t Tile, o options) *ControlKey {
+	if !t.linked || t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 || strings.HasSuffix(t.Entity, ".all") ||
+		(t.State != "on" && t.State != "off") || o.Ask || o.Guard != "" || len(o.Act) != 0 || !historyAllowed(t, o) {
+		return nil
+	}
+	if keys := p.Keys["toggle"]; !p.NoInline && len(keys) > 0 {
+		if len(keys) != 1 || keys[0].Disabled || keys[0].service == "" || keys[0].next == "" {
+			return nil
+		}
+		key := keys[0]
+		key.ID = "history-power-" + key.next
+		return &key
+	}
+	if p.TapService != domain(t.Entity)+".toggle" {
+		return nil
+	}
+	next, _ := tapOutcome(t.Entity, t.State)
+	return &ControlKey{ID: "history-toggle-" + next, service: p.TapService, next: next}
+}
+
+// Called under the receiver lock just before reserving the direct request.
+// An older panel, cached state or a history response cannot supply a grant.
+func (s *Screen) historyPowerLive(i int, t *Tile, rev string, grant uint64) bool {
+	now := time.Now()
+	if !t.linked || grant != s.recv.managerGrant(now) || s.recv.feedStale(now) || current.Load() != s {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.panel
+	return p != nil && p.history != nil && p.index == i && p.entity == t.Entity && p.rev == rev && p.grant == grant
 }
 
 // History requests use the same opt-in manager connection as screen

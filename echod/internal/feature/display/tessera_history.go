@@ -89,6 +89,21 @@ func historyReading(t tessera.Placed, h *tessera.History, adj dashAdjusting) str
 	return "— · " + stamp
 }
 
+// The number slider includes its live reading. Only omit an identical
+// automatic subtitle when that slider is actually present. The cursor,
+// translated words and any different precision still belong in the header.
+func historySubtitle(t tessera.Placed, h *tessera.History, adj dashAdjusting, zones []dashTile) string {
+	text := historyReading(t, h, adj)
+	if t.AutoCaption && text == t.Value && adj.entity != t.Entity {
+		for _, z := range zones {
+			if a := z.adjust; z.ctl == "slider" && a != nil && a.Kind == "value" && text == tessLevelLabel(t, *a, a.Value) {
+				return ""
+			}
+		}
+	}
+	return text
+}
+
 func (r *paint) tessHistory(b image.Rectangle, t tessera.Placed, h *tessera.History, pal dashPal, adj dashAdjusting, key func(image.Rectangle, string, string, string, bool)) []dashTile {
 	gap := max(4, min(12, r.s(9)))
 	height := max(28, min(r.s(60), b.Dy()/6))
