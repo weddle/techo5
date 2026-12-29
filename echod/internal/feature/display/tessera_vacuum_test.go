@@ -299,3 +299,51 @@ func TestTesseraVacuumRoomLabelsStayInsideTallTiles(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraRobotButtonHierarchy(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct{ state, flags, keys, primary string }{
+		{"docked", "24592", "start,vacuum-rooms", "start"},
+		{"idle", "24592", "start,dock,vacuum-rooms", "start"},
+		{"cleaning", "20", "pause,dock", "pause"},
+		{"paused", "8208", "start,dock", "start"},
+		{"docked", "16384", "vacuum-rooms", ""},
+		{"unavailable", "24592", "", ""},
+	} {
+		l := tessOneControl("vacuum.hall", tc.state, `{"supported_features":`+tc.flags+`}`, `{"controls":"buttons","size":"square"}`, `{"bat":75,"vc":{"rooms":[["hall","Hall","",0]]}}`)
+		tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+		for _, size := range []image.Point{{618, 478}, {222, 204}, {310, 224}} {
+			canvas := image.NewRGBA(image.Rectangle{Max: size})
+			r := newRenderer(canvas)
+			p := r.tessPalette()
+			keys := r.tessTile(canvas.Rect, tile, p, dashAdjusting{}, time.Time{})
+			var got []string
+			for _, z := range keys {
+				got = append(got, z.ctl)
+				mid := z.r.Min.Y + z.r.Dy()/2
+				if lit := canvas.RGBAAt(z.r.Min.X+4, mid) == p.accent; lit != (tc.primary == z.ctl) {
+					t.Errorf("%s %v: emphasis on %q = %t", tc.state, size, z.ctl, lit)
+				}
+			}
+			if strings.Join(got, ",") != tc.keys {
+				t.Errorf("%s %v: controls %v, want %s", tc.state, size, got, tc.keys)
+			}
+			if size.X == 618 && tc.state == "docked" && tc.primary != "" && len(keys) > 0 {
+				top := canvas.Rect.Inset(28)
+				top.Max.Y = keys[0].r.Min.Y - 1
+				lo, hi := top.Max.X, top.Min.X
+				for y := top.Min.Y; y < top.Max.Y; y++ {
+					for x := top.Min.X; x < top.Max.X; x++ {
+						if canvas.RGBAAt(x, y) != p.card {
+							lo = min(lo, x)
+							hi = max(hi, x)
+						}
+					}
+				}
+				if lo > hi || abs(lo+hi-size.X) > 10 {
+					t.Errorf("robot heading not centered above buttons: %d..%d", lo, hi)
+				}
+			}
+		}
+	}
+}

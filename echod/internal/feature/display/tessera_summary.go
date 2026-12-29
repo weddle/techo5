@@ -203,7 +203,7 @@ func tessPlainIdentity(t tessera.Placed) bool {
 	}
 	switch tesseraDomain(t.Entity) {
 	case "alarm_control_panel", "binary_sensor", "lock", "person", "device_tracker", "sensor",
-		"automation", "button", "input_button", "script", "scene", "switch", "input_boolean", "fan", "remote":
+		"automation", "button", "input_button", "script", "scene", "switch", "input_boolean", "fan", "remote", "vacuum":
 		return true
 	}
 	return false

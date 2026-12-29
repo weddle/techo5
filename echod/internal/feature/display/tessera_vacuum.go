@@ -23,6 +23,50 @@ func (d *Display) tessRobotSheet(t *dashTile) {
 	}
 }
 
+// Start and Pause share the main accent with the larger robot faces.
+// A room or settings shortcut only opens a picker. Add a caption when
+// it fits beside the glyph without changing the key's touch rectangle.
+func (r *paint) robotButton(b image.Rectangle, k tessera.ControlKey, pal dashPal, card color.RGBA) {
+	bg, ink := lerp(card, pal.sub, .16), pal.text
+	if k.Lit || k.ID == "start" {
+		bg, ink = pal.accent, pal.bg
+	}
+	side := min(b.Dx(), b.Dy())
+	r.roundFill(b, float64(side)/2, bg, bg)
+	label := k.ID
+	switch label {
+	case "vacuum-rooms":
+		label = "rooms"
+	case "vacuum-routines":
+		label = "options"
+	case "start", "pause", "stop", "dock":
+	default:
+		label = ""
+	}
+	if label != "" && b.Dx() >= 96 && b.Dy() >= 42 {
+		word := vacuumWord(label)
+		icon, gap := min(40, side/2), max(4, side/14)
+		for _, px := range [...]int{24, 22, 20, 18, 16} {
+			if px > side/3 {
+				continue
+			}
+			width := r.width(r.textFacePx(true, px), word)
+			pad := (b.Dx() - icon - gap - width) / 2
+			if pad < side/6 {
+				continue
+			}
+			mark := b
+			mark.Min.X += pad
+			mark.Max.X = mark.Min.X + icon
+			r.tessKeyIcon(k.Icon, mark, icon, ink)
+			b.Min.X = mark.Max.X + gap
+			r.tessLabel(b, word, px, true, ink, false)
+			return
+		}
+	}
+	r.tessKeyIcon(k.Icon, b, side*3/5, ink)
+}
+
 // A large tile keeps its transport keys and status in a fixed footer. The
 // upper area is entirely for the map, room choices or routines.
 func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) ([]dashTile, bool) {

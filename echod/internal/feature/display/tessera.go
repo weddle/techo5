@@ -777,6 +777,8 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		for _, k := range list {
 			at := image.Rect(x, a.Min.Y, x+w, a.Max.Y)
 			switch {
+			case !k.Disabled && row == "buttons" && tesseraDomain(t.Entity) == "vacuum":
+				r.robotButton(at, k, pal, card)
 			case !k.Disabled && row == "run" && k.ID == "run":
 				r.tessRunKey(at, t.Entity, key, pal.text)
 			case !k.Disabled && row == "toggle" && k.ID == "power" && (t.State == "on" || t.State == "off"):
