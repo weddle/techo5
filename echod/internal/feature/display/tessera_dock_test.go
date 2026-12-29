@@ -382,3 +382,48 @@ func TestTessDockIncludesOtherPagesDuringPull(t *testing.T) {
 		t.Fatal("selection did not return to a single page")
 	}
 }
+
+// A real pull can draw several partial frames. The preview does not
+// steal that contact, and the next contact starts on the open Dock.
+func TestTessDockContactsAcrossPreview(t *testing.T) {
+	for _, size := range []image.Point{{showWide, showHigh}, {480, 800}} {
+		t.Run(size.String(), func(t *testing.T) {
+			l := namedTessLayout()
+			for len(l.Pages) < 8 {
+				i := len(l.Pages)
+				l.Pages = append(l.Pages, tessera.Page{P: i, ID: fmt.Sprintf("%016x", 100+i), Title: fmt.Sprintf("Room %d", i)})
+			}
+			l.Begin.Pages = len(l.Pages)
+			r := newContactRig(t, l)
+			r.r = newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+			r.show("Comfort")
+			r.paint()
+			drag := func(from, to image.Point) {
+				r.land(from)
+				r.gesture(touch.Gesture{Kind: touch.Hold, X: from.X, Y: from.Y, Moved: true})
+				for _, p := range []image.Point{from.Add(to).Div(2), to} {
+					r.gesture(touch.Gesture{Kind: touch.Drag, X: p.X, Y: p.Y})
+					r.paint()
+				}
+				r.lift(to, touch.Release)
+				r.paint()
+			}
+			bottom := image.Pt(size.X/2, size.Y-2)
+			drag(bottom, size.Div(2))
+			if r.tessDock.group != 1 || r.tessPage != 1 {
+				t.Fatal("first pull missed Dock")
+			}
+			if size.Y > size.X { // seven visible pages need two groups here
+				y := size.Y - 110
+				drag(image.Pt(3*size.X/4, y), image.Pt(size.X/4, y))
+				if r.tessDock.group != 2 || r.tessPage != 1 {
+					t.Fatal("sideways swipe missed the next group")
+				}
+			}
+			drag(bottom, size.Div(2))
+			if r.tessDock.group != 0 || r.tessPage != 0 || len(r.calls()) != 0 {
+				t.Fatal("second pull missed Home or touched a tile")
+			}
+		})
+	}
+}
