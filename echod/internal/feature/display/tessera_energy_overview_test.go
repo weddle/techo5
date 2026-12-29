@@ -20,7 +20,9 @@ func TestTesseraEnergyOverview(t *testing.T) {
 		w, h int
 		show bool
 	}{
-		{"wide", 1280, 800, true}, {"smallest", 800, 480, true}, {"square", 240, 240, false}, {"portrait", 240, 1920, false}, {"short", 1920, 240, false}, {"waiting", 1280, 800, false}, {"empty", 1280, 800, false}, {"revoked", 1280, 800, false},
+		{"wide", 1280, 800, true}, {"smallest", 800, 480, true}, {"tall", 800, 1280, true},
+		{"square", 240, 240, false}, {"portrait", 240, 1920, false}, {"short", 1920, 240, false},
+		{"waiting", 1280, 800, false}, {"empty", 1280, 800, false}, {"revoked", 1280, 800, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &tessera.EnergyView{Scope: 7, What: "usage", Span: "week", House: true, Tabs: 5, Report: report, Equipment: list}

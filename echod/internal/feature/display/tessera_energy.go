@@ -185,7 +185,12 @@ func (c *tessInfo) energyDevices(b image.Rectangle, a *tessera.EnergyView) {
 	if b.Dx() < 335 {
 		text = energyAmount(d.Tracked) + "   ·   " + energyWord("other") + " " + energyAmount(d.Untracked)
 	}
-	c.tessLine(heading, text, min(36, heading.Dy()*3/4), true, p.text)
+	if b.Dx() < 335 && heading.Dy() >= 40 {
+		c.tessLine(tessBand(heading, 0, 50), energyWord("devices")+"  "+energyAmount(d.Tracked), min(24, heading.Dy()*2/5), true, p.text)
+		c.tessLine(tessBand(heading, 50, 100), energyWord("other")+"  "+energyAmount(d.Untracked), min(24, heading.Dy()*2/5), true, p.sub)
+	} else {
+		c.tessLine(heading, text, min(36, heading.Dy()*3/4), true, p.text)
+	}
 	b.Min.Y = heading.Max.Y
 	if d.Pages > 1 {
 		bar := b
@@ -255,13 +260,18 @@ func (c *tessInfo) energyRows(b image.Rectangle, a *tessera.EnergyView, d *tesse
 		arrow.Min.X = arrow.Max.X - min(42, max(14, line.Dy()/2))
 		c.tessKeyIcon("chevron-right", arrow, arrow.Dx(), p.sub)
 		line.Max.X = arrow.Min.X
-		value := line
-		value.Min.X = value.Max.X - min(280, max(70, line.Dx()/3))
-		c.tessLine(value, energyAmount(item.Value), min(44, line.Dy()*2/3), true, mark)
 		label := item.Name
 		if item.Inside > 0 {
 			label += fmt.Sprintf(" (%d)", item.Inside)
 		}
+		if line.Dx() < 220 && line.Dy() >= 46 {
+			c.tessLine(tessBand(line, 0, 50), label, min(28, line.Dy()*2/5), true, p.text)
+			c.tessLine(tessBand(line, 50, 100), energyAmount(item.Value), min(32, line.Dy()*2/5), true, mark)
+			continue
+		}
+		value := line
+		value.Min.X = value.Max.X - min(280, max(70, line.Dx()/3))
+		c.tessLine(value, energyAmount(item.Value), min(44, line.Dy()*2/3), true, mark)
 		line.Max.X = value.Min.X - gap
 		c.tessLabel(line, label, min(40, line.Dy()*2/3), true, p.text, false)
 	}
@@ -336,8 +346,14 @@ func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick in
 	// Centre each tick on its own bar. Leave enough space on both
 	// sides for the first and last labels on narrow displays.
 	labels := min(d.Count, max(2, min(7, times.Dx()/90)))
-	if d.Count == 24 && labels >= 4 {
+	switch {
+	case d.Count == 24 && labels >= 4:
 		labels -= labels % 2
+	case d.Count == 7 && labels >= 4:
+		labels = 7
+	case d.Count == 12:
+		// Use whole groups of months so each full month/year caption fits.
+		labels = min(4, max(2, times.Dx()/150))
 	}
 	for j := range labels {
 		i := int(float64(d.Count) * (float64(j) + .5) / float64(labels))
@@ -445,8 +461,10 @@ func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView, pick i
 		}
 		entries = append(entries, entry{"forecast", &forecast, p.sub})
 	}
-	shares := sum > 0 && b.Dx() >= len(entries)*104 && b.Dy() >= 46
-	if shares && len(values) > 1 {
+	// Tall Panels have room to list each source on its own line.
+	stacked := b.Dx() < len(entries)*104 && b.Dy() >= len(entries)*19
+	shares := sum > 0 && (stacked || b.Dx() >= len(entries)*104 && b.Dy() >= 32)
+	if shares && len(values) > 1 && b.Dy() >= 46 && (!stacked || b.Dy() >= len(entries)*24+8) {
 		// Accumulate at full precision so rounding never inflates a tiny layer.
 		strip := b
 		strip.Max.Y = b.Min.Y + min(12, b.Dy()/10)
@@ -476,14 +494,21 @@ func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView, pick i
 				name += " · " + percentage
 			}
 		}
-		if cell.Dy() < 32 {
+		if stacked {
+			row := tessBand(b, 100*i/len(entries), 100*(i+1)/len(entries))
+			left, right := row, row
+			left.Max.X = row.Min.X + row.Dx()*55/100
+			right.Min.X = left.Max.X + 2
+			c.tessLine(left, name, min(24, row.Dy()*3/4), true, e.ink)
+			c.tessLine(right, text, min(28, row.Dy()*3/4), true, p.text)
+		} else if cell.Dy() < 32 {
 			if cell.Dx() >= 122 {
 				text = name + " " + text
 			}
 			c.tessLine(cell, text, min(22, cell.Dy()*4/5), true, e.ink)
 		} else {
-			c.tessLine(tessBand(cell, 0, 50), name, min(24, cell.Dy()*2/5), true, e.ink)
-			c.tessLine(tessBand(cell, 50, 100), text, min(32, cell.Dy()*2/5), true, p.text)
+			c.tessLine(tessBand(cell, 0, 50), name, min(24, cell.Dy()*2/5, cell.Dx()/5), true, e.ink)
+			c.tessLine(tessBand(cell, 50, 100), text, min(32, cell.Dy()*2/5, cell.Dx()/5), true, p.text)
 		}
 	}
 }
