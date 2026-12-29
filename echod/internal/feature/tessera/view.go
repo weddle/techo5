@@ -1012,7 +1012,7 @@ func controlRows(domain, key string) []string {
 // a light's colors, a thermostat's controls, a player's music, a vacuum's keys.
 func hasSheet(domain string) bool {
 	switch domain {
-	case "scene", "script", "button", "input_button", "automation", "sun":
+	case "scene", "script", "button", "input_button", "automation", "sun", "lock":
 		return true
 	case "light", "fan", "climate", "media_player", "alarm_control_panel", "vacuum", "cover", "humidifier", "timer", "remote", "number", "input_number", "select", "input_select", "water_heater":
 		return true

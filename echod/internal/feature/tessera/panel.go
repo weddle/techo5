@@ -36,9 +36,18 @@ type panelRef struct {
 	cover       coverCursor
 }
 
+// LockInfo identifies an already enabled lock tile. Its status panel never
+// offers a service key, even if the lock advertises a latch or keypad.
+func (p Placed) LockInfo() bool {
+	return !p.Gone && !p.Passive && domain(p.Entity) == "lock"
+}
+
 func panelRows(p Placed) []string {
 	if p.Passive {
 		return nil
+	}
+	if p.LockInfo() {
+		return []string{"lock-status"}
 	}
 	if p.Entity == "screen.clock" {
 		return []string{"clock"}
@@ -143,8 +152,12 @@ func OpenPanel(i int, entity, rev string) bool {
 		return false
 	}
 	s.mu.Lock()
-	if s.held[i].confirm || len(s.held[i].rooms) > 0 {
-		delete(s.held, i)
+	// Returning from a detail card is never a second tap on a lock.
+	for j, pending := range s.held {
+		if j == i && (pending.confirm || len(pending.rooms) > 0) ||
+			pending.confirm && (domain(pending.entity) == "lock" || p.LockInfo()) {
+			delete(s.held, j)
+		}
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
 	if p.group != nil {
