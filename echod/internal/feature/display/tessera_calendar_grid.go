@@ -27,12 +27,14 @@ func (g *tessCalendar) dayCell(b image.Rectangle, day int, month, selectOnly boo
 	if j := day - g.a.GridOffset; j >= 0 && j < len(g.a.Grid) {
 		mask = g.a.Grid[j] &^ g.p.Calendar.Hidden
 	}
-	first := -1
+	var titles [3]int
+	count := 0
 	for i, e := range g.a.Events {
 		if !g.hidden(e) && e.Start < (day+1)*1440 && e.End > day*1440 {
 			mask |= 1 << e.Source
-			if first < 0 {
-				first = i
+			if month && loaded && count < len(titles) {
+				titles[count] = i
+				count++
 			}
 		}
 	}
@@ -47,11 +49,18 @@ func (g *tessCalendar) dayCell(b image.Rectangle, day int, month, selectOnly boo
 	}
 	line := b
 	line.Max.Y -= min(12, b.Dy()/4)
-	if month && b.Dy() >= 60 && b.Dx() >= 66 && first >= 0 {
-		line.Max.Y = line.Min.Y + line.Dy()/2
-		e := g.a.Events[first]
-		title := image.Rect(b.Min.X+4, line.Max.Y, b.Max.X-4, b.Max.Y-12)
-		g.tessLine(title, calendarTitle(&e), min(21, title.Dy()*3/4), false, g.source(e.Source))
+	if count > 0 && b.Dy() >= 60 && b.Dx() >= 66 {
+		// Keep a distinct date and the source dots. Longer lists are
+		// available through the date, never through tiny title buttons.
+		n := min(count, (line.Dy()-24)/18)
+		end := line.Max.Y
+		line.Max.Y = line.Min.Y + min(40, line.Dy()/2, line.Dy()-n*18)
+		room := end - line.Max.Y
+		for j, i := range titles[:n] {
+			e := g.a.Events[i]
+			title := image.Rect(b.Min.X+4, line.Max.Y+j*room/n, b.Max.X-4, line.Max.Y+(j+1)*room/n)
+			g.tessLine(title, calendarTitle(&e), min(21, title.Dy()*3/4), false, tessLegible(g.source(e.Source), bg, g.pal))
+		}
 	}
 	if day == g.today {
 		ink = tessLegible(swatches["red"], bg, g.pal)

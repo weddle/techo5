@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -248,12 +249,14 @@ func (g *tessCalendar) entry(i int, b image.Rectangle) {
 
 func (g *tessCalendar) list(b image.Rectangle, next bool) {
 	var events []int
-	for i, e := range g.a.Events {
-		if g.hidden(e) {
-			continue
-		}
-		if next && e.End > g.today*1440+g.minute || !next && e.Start < (g.day+1)*1440 && e.End > g.day*1440 {
-			events = append(events, i)
+	if next {
+		// Order the visible rows without disturbing their detail keys.
+		events = slices.DeleteFunc(g.agendaRows(g.today, false), func(i int) bool { return g.hidden(g.a.Events[i]) })
+	} else {
+		for i, e := range g.a.Events {
+			if !g.hidden(e) && e.Start < (g.day+1)*1440 && e.End > g.day*1440 {
+				events = append(events, i)
+			}
 		}
 	}
 	if g.a.More > 0 {
@@ -275,7 +278,29 @@ func (g *tessCalendar) list(b image.Rectangle, next bool) {
 		g.tessLine(b, s, 30, false, g.pal.sub)
 		return
 	}
-	b, lo, hi := g.pager(b, len(events), max(1, b.Dy()/78))
+	// Reserve the same page capacity throughout the list so that the
+	// larger first appointment never shifts rows between pages.
+	lead := next && b.Dx() >= 360 && b.Dy() >= 230
+	per := max(1, b.Dy()/78)
+	if lead {
+		per = 1 + (b.Dy()-110)/78
+	}
+	b, lo, hi := g.pager(b, len(events), per)
+	if lead && lo == 0 {
+		i := events[0]
+		at := b
+		room := b.Dy() - (hi-1)*(48+g.gap)
+		at.Max.Y = at.Min.Y + min(228, room, max(120, b.Dy()*2/5))
+		g.agendaEntry(at, g.a.Events[i], false, true)
+		if id := g.a.EventKey(i); id != "" {
+			g.hit(at, id)
+		}
+		lo++
+		if lo == hi {
+			return
+		}
+		b.Min.Y = at.Max.Y + g.gap
+	}
 	h := min(124, (b.Dy()+g.gap)/(hi-lo)-g.gap)
 	for n, i := range events[lo:hi] {
 		y := b.Min.Y + n*(h+g.gap)
@@ -283,7 +308,12 @@ func (g *tessCalendar) list(b image.Rectangle, next bool) {
 		if next {
 			label := at
 			label.Max.X = label.Min.X + min(236, label.Dx()/4)
-			g.tessLine(label, locale.ShortDate(g.when(g.a.Events[i].Start), screenLang()), min(26, h/3), false, g.pal.sub)
+			start := g.when(g.a.Events[i].Start)
+			date := locale.ShortDate(start, screenLang())
+			if label.Dx() < 96 {
+				date = locale.ShortMonthDay(start, screenLang())
+			}
+			g.tessLine(label, date, min(26, h/3), false, g.pal.sub)
 			at.Min.X = label.Max.X + g.gap
 		}
 		g.entry(i, at)
