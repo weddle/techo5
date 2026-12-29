@@ -29,6 +29,8 @@ type infoKey struct {
 func (r *paint) tessInformation(p *tessera.Panel, rev string, pal dashPal, now time.Time) bool {
 	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(20, min(r.w, r.h)/52))}
 	switch {
+	case p.Tile.Run != nil:
+		c.runCard(now)
 	case p.Tile.Face != nil && p.Tile.Face.Agenda != nil:
 		c.calendarCard(now)
 	case p.Tile.Weather != nil:

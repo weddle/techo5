@@ -301,6 +301,9 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		t.protect()
 		pl := describe(t, o, lang)
 		pl.Clock24h = v.Clock24h
+		if pl.Run != nil && (o.Sub == "" || o.Sub == "auto") {
+			pl.showRunStatus(o, lang, now)
+		}
 		if holding && len(p.rooms) > 0 && pl.Robot != nil {
 			pl.showRoomOrder(p.rooms)
 		}
@@ -990,6 +993,8 @@ func controlRows(domain, key string) []string {
 // a light's colors, a thermostat's controls, a player's music, a vacuum's keys.
 func hasSheet(domain string) bool {
 	switch domain {
+	case "scene", "script", "button", "input_button", "automation":
+		return true
 	case "light", "fan", "climate", "media_player", "alarm_control_panel", "vacuum", "cover", "humidifier", "timer", "remote", "number", "input_number", "select", "input_select", "water_heater":
 		return true
 	}

@@ -31,6 +31,9 @@ func panelRows(p Placed) []string {
 	if p.Passive {
 		return nil
 	}
+	if p.Run != nil {
+		return []string{"run-card"}
+	}
 	if readable(p.Entity) {
 		return []string{"document"}
 	}

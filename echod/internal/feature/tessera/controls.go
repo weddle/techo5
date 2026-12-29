@@ -28,6 +28,7 @@ type ControlData struct {
 	CoverInfo      *CoverReadings `json:"-"`
 	NoInline       bool
 	Presets        []Preset
+	Run            *RunCard `json:"-"`
 	Robot          *VacuumTile
 	Fan            *FanCard     `json:"-"`
 	Comfort        *ComfortCard `json:"-"`
@@ -142,6 +143,8 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		p.linkGrant = t.grant
 	}
 	switch d {
+	case "scene", "script", "button", "input_button", "automation":
+		p.runData(t)
 	case "text", "input_text":
 		p.input = editableText(t, o)
 	case "todo":

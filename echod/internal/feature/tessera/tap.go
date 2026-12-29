@@ -26,6 +26,10 @@ func plan(t Tile, o options) tapPlan {
 	switch {
 	case t.State == "unavailable", o.Tap == "none":
 		return tapPlan{}
+	case (d == "automation" || d == "script") && t.State != "on" && t.State != "off":
+		return tapPlan{}
+	case (d == "scene" || d == "button" || d == "input_button") && t.State == "":
+		return tapPlan{}
 	case len(o.ButtonTap) != 0 || t.Entity == "screen.button":
 		return tapPlan{local: t.grant != 0 && (o.validPress(t, false) || o.validPress(t, true))}
 	case d == "media_player" && o.Display == "favorite" && o.Tap != "action":
