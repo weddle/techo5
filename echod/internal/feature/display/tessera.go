@@ -477,10 +477,10 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		}
 		zones = append(zones, controls...)
 		body := tessZone(box, t, v.Rev)
-		for _, key := range controls {
-			if !key.tessTrack.Empty() && key.adjust != nil {
-				body.adjust = nil // a drawn track owns its drag, the header is for opening details
-			}
+		// A tile with separate controls leaves its title free for swiping.
+		// A simple level tile still uses the whole face as its slider.
+		if len(controls) != 0 {
+			body.adjust = nil
 		}
 		zones = append(zones, body)
 	}
