@@ -38,9 +38,16 @@ func (r *paint) tessFooter(v tessera.View, page int, pal dashPal, zones []dashTi
 	canPick := len(tessPageChoices(v, true)) != 0
 	if canPick {
 		zones = append(zones, dashTile{r: center, page: page + 1, ctl: "page-dock"})
+		// One shared button opens the chooser. Individual page targets
+		// below keep their separate dots on a bare background.
+		plate := center
+		plate.Min.Y += foot / 7
+		plate.Max.Y -= foot / 7
+		fill := lerp(pal.bg, pal.sub, .17)
 		if r.press.on && r.press.at.In(center) {
-			r.roundFill(center.Inset(2), float64(foot)/2, pal.card, pal.card)
+			fill = lerp(fill, pal.accent, .24)
 		}
+		r.roundFill(plate, float64(plate.Dy())/2, fill, fill)
 	}
 	if len(shown) > 8 || len(shown)*(dot+gap) > center.Dx() {
 		r.tessLine(center, fmt.Sprintf("%d / %d", index+1, len(shown)), r.s(18), true, pal.text)

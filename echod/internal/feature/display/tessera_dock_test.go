@@ -174,6 +174,30 @@ func TestTessDockNavigationAndInterruption(t *testing.T) {
 	}
 }
 
+func TestTessDockChooserHasASharedButton(t *testing.T) {
+	for _, size := range []image.Point{{240, 240}, {800, 480}, {1280, 800}, {600, 1024}, {1920, 1080}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+		v := tessera.View{Pages: make([]tessera.PageView, 3)}
+		pal := r.tessPalette()
+		fillCanvas(r.dst, pal.bg)
+		h, zones := r.tessFooter(v, 0, pal, nil)
+		x, y := size.X/2, size.Y-h+max(5, h/4)
+		if r.dst.RGBAAt(x, y) == pal.bg || !slices.ContainsFunc(zones, func(z dashTile) bool {
+			return z.ctl == "page-dock" && image.Pt(x, y).In(z.r)
+		}) {
+			t.Fatalf("%v missing chooser background or target", size)
+		}
+		for i := range v.Pages {
+			v.Pages[i].Dock = new(false)
+		}
+		fillCanvas(r.dst, pal.bg)
+		_, zones = r.tessFooter(v, 0, pal, nil)
+		if r.dst.RGBAAt(x, y) != pal.bg || slices.ContainsFunc(zones, func(z dashTile) bool { return z.ctl == "page-dock" }) {
+			t.Fatalf("%v individual dots still look or act like a chooser", size)
+		}
+	}
+}
+
 func TestTessDockRepeatAndNoDock(t *testing.T) {
 	l := namedTessLayout()
 	l.Pages = append(l.Pages, tessera.Page{P: 3, ID: "aaaa123456780001", Title: "Study"})
