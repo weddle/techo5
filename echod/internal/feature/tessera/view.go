@@ -755,7 +755,7 @@ func describe(t Tile, o options, lang string) Placed {
 	if d == "sensor" && o.Display == "graph" {
 		p.Graph = graph(t.History)
 	}
-	if d == "media_player" && !p.Gone && state != "off" && state != "standby" {
+	if d == "media_player" && t.playerAwake() {
 		// As Home Assistant's own media card has it: the picture of what it plays, has paused or has
 		// stopped on (Music Assistant and Sonos players go idle on a pause).
 		p.Cover = coverMark(a, media)

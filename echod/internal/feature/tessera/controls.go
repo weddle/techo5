@@ -237,7 +237,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 			p.addKey("run", "run", "play", service, "", false)
 		}
 	}
-	if d == "media_player" && !feature(a, mediaVolume, true) {
+	if d == "media_player" && (t.playerFeatures(a)&mediaVolume == 0 || p.Volume > 1) {
 		p.Volume = -1
 	}
 }

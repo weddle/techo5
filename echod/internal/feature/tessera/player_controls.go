@@ -16,13 +16,14 @@ import (
 // PlayerControls belongs to the exact state shown, never to a speaker
 // group, a library entry or a player chosen separately by Music Assistant.
 type PlayerControls struct {
-	Scope          uint64
-	Seek, Step     bool
-	HasMute        bool
-	Shuffle        bool
-	HasShuffle     bool
-	Repeat, Source string
-	Sources        []string
+	Scope           uint64
+	Seek, Step      bool
+	TurnOn, TurnOff bool
+	HasMute         bool
+	Shuffle         bool
+	HasShuffle      bool
+	Repeat, Source  string
+	Sources         []string
 }
 
 var playerFrames atomic.Uint64
@@ -111,6 +112,8 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 	const (
 		seek         = 2
 		mute         = 8
+		turnOn       = 128
+		turnOff      = 256
 		step         = 1024
 		selectSource = 2048
 		shuffle      = 32768
@@ -135,9 +138,17 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 		if rp, _ := x["rp"].(string); flags&repeat != 0 && (rp == "off" || rp == "all" || rp == "one") {
 			c.Repeat = rp
 		}
-	case "off", "standby", "on", "buffering": // source selection only
+	case "off", "standby", "on", "buffering": // power and source selection only
 	default:
 		return nil
+	}
+	// A player reporting an assumed state may need either explicit
+	// direction. A malformed assumption must never become a toggle.
+	raw, supplied := a["assumed_state"]
+	if assumed, valid := raw.(bool); !supplied || valid {
+		off := t.State == "off" || t.State == "standby"
+		c.TurnOn = flags&turnOn != 0 && (off || assumed)
+		c.TurnOff = flags&turnOff != 0 && (!off || assumed)
 	}
 	if flags&selectSource != 0 {
 		if m := t.outputs; m != nil {
@@ -146,7 +157,7 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 			c.Source, c.Sources = playerSources(x)
 		}
 	}
-	if !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && len(c.Sources) == 0 {
+	if !c.TurnOn && !c.TurnOff && !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && len(c.Sources) == 0 {
 		return nil
 	}
 	return c
@@ -172,6 +183,10 @@ func PlayerControl(i int, entity, rev string, scope uint64, key string, value in
 	data := map[string]any{"entity_id": entity}
 	var service string
 	switch {
+	case key == "turn_on" && c.TurnOn && value == 0:
+		service = "media_player.turn_on"
+	case key == "turn_off" && c.TurnOff && value == 0:
+		service = "media_player.turn_off"
 	case key == "seek" && c.Seek:
 		dur, _ := presetInt(x, "dur", 1, 10_000_000)
 		if value < 0 || value > dur {

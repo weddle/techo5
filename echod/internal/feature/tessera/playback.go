@@ -31,12 +31,7 @@ func (t *Tile) clearPlayer() {
 // default rows for a normal card tap with no explicit controls on the
 // wire. A custom press or an explicit "none" must stay in charge.
 func (p *Placed) fullPlayerRows(t Tile, o options) []string {
-	switch t.State {
-	case "playing", "paused", "buffering", "idle", "on":
-	default:
-		return nil
-	}
-	if t.Entity == "media_player.all" {
+	if !t.playerAwake() || t.Entity == "media_player.all" {
 		return nil
 	}
 	if o.Controls != "" || !p.Detail || o.isPress(t) || o.Ask || o.Guard != "" || len(o.Act) != 0 || o.Inline == "slider" {
@@ -96,24 +91,47 @@ func CurrentPlayer(i int, entity, revision string) (Placed, bool) {
 	return p, p.Media != nil && !p.Passive
 }
 
+func (t Tile) playerAwake() bool {
+	switch t.State {
+	case "playing", "paused", "buffering", "idle", "on":
+		return true
+	}
+	return false
+}
+
+// Earlier local layouts may omit the mask for the original transport
+// and volume rows. A live report must supply current, integral flags.
+// Off players can retain a volume or title from the last track.
+func (t Tile) playerFeatures(a map[string]any) int {
+	if !t.playerAwake() || t.Entity == "media_player.all" || t.following {
+		return 0
+	}
+	if _, present := a["supported_features"]; !present && !t.linked {
+		return 1 | mediaVolume | 16 | 32 | 16384
+	}
+	flags, valid := presetInt(a, "supported_features", 0, 1<<31-1)
+	if !valid {
+		return 0
+	}
+	return flags
+}
+
 func playback(t Tile, o options, a, x map[string]any, lang string) *Playback {
+	flags := t.playerFeatures(a)
 	p := &Playback{
 		State: stateWords(lang, "media_player", t.State),
 		Auto:  o.Sub == "" || o.Sub == "auto", Full: o.Size == "full",
-		Previous: feature(a, 16, true), Next: feature(a, 32, true),
-		Play:     feature(a, 16384, true),
+		Previous: flags&16 != 0, Next: flags&32 != 0,
+		Play:     flags&16384 != 0,
 		Position: -1,
 	}
 	p.Controls = t.playerControls(o, a, x)
 	p.Following, p.Outputs = t.following, t.speakerMenu(o)
 	if t.State == "playing" {
-		p.Play = feature(a, 1, true) // pause
+		p.Play = flags&1 != 0 // pause
 		if t.playerFrame != 0 && t.linked {
 			p.UntimedSince = t.untimedAt
 		}
-	}
-	if p.Following {
-		p.Previous, p.Play, p.Next = false, false, false
 	}
 	if t.State != "playing" && t.State != "paused" && t.State != "buffering" && t.State != "idle" {
 		return p
