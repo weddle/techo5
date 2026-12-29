@@ -98,7 +98,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		}
 		r.tessSun(b, t, p, now)
 	case "timer":
-		// Use the standard body when the user chose inline controls.
+		// Let the control layout reserve the button row first.
 		if len(t.Controls) > 0 {
 			return nil, false
 		}
@@ -147,6 +147,14 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		return nil, false
 	}
 	return nil, true
+}
+
+func tessTimerCaption(t tessera.Placed, now time.Time) string {
+	_, reading := tessCountdown(t.Face, now)
+	if t.State == "paused" || t.State == "idle" {
+		return t.Value + " · " + reading
+	}
+	return reading
 }
 
 func tessCountdown(f *tessera.Face, now time.Time) (int, string) {

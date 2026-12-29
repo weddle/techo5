@@ -185,7 +185,12 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 			title.Value = ""
 		}
 	}
-	if side && t.Rows == 1 && !t.Confirm && t.Face != nil && t.Face.Window != nil {
+	if !side && head.Dx() >= 128 && head.Dy() >= 112 && !t.Confirm && !t.Gone && t.Face != nil && t.Face.Kind == "timer" {
+		// The area above the buttons can fit a separate header,
+		// countdown and rail. Paint just the timer in that space.
+		title.Controls = nil
+		r.tessFace(head, title, pal, card, now)
+	} else if side && t.Rows == 1 && !t.Confirm && t.Face != nil && t.Face.Window != nil {
 		// A one-row cover uses the entity badge next to its travel
 		// keys. Reserve the window drawing for its larger layouts.
 		r.tessEntityRow(head, title, pal, card)
@@ -219,6 +224,9 @@ func (r *paint) tessKeyHeader(b image.Rectangle, t tessera.Placed, pal dashPal, 
 		return
 	}
 	if !t.Confirm && (t.Face == nil || t.Face.Window == nil) {
+		if !t.Gone && t.Face != nil && t.Face.Kind == "timer" {
+			t.Value = tessTimerCaption(t, now)
+		}
 		if t.Lamp != nil && !t.Gone {
 			t.Value = lampWords(t, adj, b.Dx()*2/3)
 		}

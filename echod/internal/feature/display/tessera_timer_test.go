@@ -70,3 +70,58 @@ func TestTesseraTimerTile(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraTimerButtonsKeepReading(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	now := time.Unix(2000000000-227, 0)
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	r := newRenderer(img)
+	for _, size := range []image.Point{{146, 119}, {618, 233}, {618, 478}, {1248, 723}} {
+		b := image.Rectangle{Max: size}
+		cell := r.tessPaint(r.tessScale(b))
+		draw := func(p tessera.Placed) []dashTile {
+			clear(img.Pix)
+			return cell.tessTile(b, p, r.tessPalette(), dashAdjusting{}, now)
+		}
+		for _, state := range []string{"active", "paused", "idle"} {
+			l := tessOneControl("timer.tea", state, `{}`, `{"size":"square","controls":"buttons","icon":"F0210"}`, `{"dur":"0:07:00","end":2000000000,"rem":"0:02:09"}`)
+			p := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+			// Compare with the compact caption and the identical set of keys.
+			small := p
+			small.Face = nil
+			_, small.Value = tessCountdown(p.Face, now)
+			if state != "active" {
+				small.Value = p.Value + " · " + small.Value
+			}
+			want := draw(small)
+			caption := bytes.Clone(img.Pix)
+			got := draw(p)
+			if len(got) == 0 || !slices.EqualFunc(got, want, func(a, b dashTile) bool {
+				return a.ctl == b.ctl && a.r == b.r
+			}) {
+				t.Fatalf("%v %s: timer moved the buttons", size, state)
+			}
+			if size.Y <= 233 {
+				if !bytes.Equal(img.Pix, caption) {
+					t.Errorf("%v %s: compact caption changed", size, state)
+				}
+				continue
+			}
+			// Change just the time. The digits should occupy the middle of
+			// the card above the progress rail and the buttons.
+			before := bytes.Clone(img.Pix)
+			p.Face.Remaining, p.Face.End = 593, 0
+			draw(p)
+			rows := 0
+			for y := size.Y / 4; y < size.Y*3/5; y++ {
+				start, end := img.PixOffset(size.X*3/8, y), img.PixOffset(size.X*5/8, y)
+				if !bytes.Equal(before[start:end], img.Pix[start:end]) {
+					rows++
+				}
+			}
+			if rows < 32 {
+				t.Errorf("%v %s: only %d rows of centered digits", size, state, rows)
+			}
+		}
+	}
+}
