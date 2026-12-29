@@ -1,7 +1,6 @@
 package tessera
 
 import (
-	"slices"
 	"strings"
 	"time"
 )
@@ -246,7 +245,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							v.Panel.History = ref.history
 						}
 						if d := ref.draft; d != nil {
-							if d.rules == p.input && d.original == p.State && (!d.rules.todo || p.Face != nil && p.Face.Document != nil && slices.Equal(d.suggestions, p.Face.Document.suggestions)) {
+							if d.fits(p) {
 								copy := d.Editor
 								v.Panel.Editor = &copy
 							} else {

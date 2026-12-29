@@ -134,3 +134,82 @@ func TestTesseraTaskListCountsRespectHiddenCompletedAndLimits(t *testing.T) {
 		t.Error("error became an empty list")
 	}
 }
+
+func TestTesseraTaskAddKeepsKeyboardUntilBack(t *testing.T) {
+	managerPeer(t)
+	got := taskEvents(t)
+	s := inputFixture(t, true, taskListFixture)
+	const id = "todo.notes"
+	if !OpenPanel(0, id, rev1) {
+		t.Fatal("missing list")
+	}
+	editKeys(id, "start", "suggest:0", "save", "save", "tick:7")
+	p := s.View(time.Now()).Panel
+	if p == nil || p.Editor == nil || !p.Editor.Sent || p.Editor.Valid || p.Editor.Value != "" || p.Editor.Cursor != 0 || p.Tile.Face.Document.OpenTasks != 3 || len(got()) != 1 || got()[0].Data["t"] != "Café" {
+		t.Fatal("Add claimed a result, closed the editor or ran twice")
+	}
+	if b, _ := json.Marshal(p); strings.Contains(string(b), "Café") {
+		t.Fatal("submitted title retained")
+	}
+	editKeys(id, "key:B")
+	// The acknowledgement changes both the open count and suggestion
+	// positions after a user has already started typing the next item.
+	s.recv.with(func(l *Layout) {
+		l.Tiles[0].State = "4"
+		l.Tiles[0].X = json.RawMessage(`{"todo":{"v":1,"f":31,"n":4,"i":[[9,0,"Third"]],"s":["Bread"]}}`)
+	})
+	editKeys(id, "suggest:0")
+	p = s.View(time.Now()).Panel
+	if p == nil || p.Editor == nil || p.Editor.Sent || p.Editor.Value != "B" || len(p.Editor.TaskSuggestions()) != 0 {
+		t.Fatal("stale suggestion or lost input after count change")
+	}
+	editKeys(id, "key:e", "key:e", "save", "save")
+	if len(got()) != 2 || got()[1].Data["a"] != "add" || got()[1].Data["t"] != "Bee" {
+		t.Fatal("wrong second addition")
+	}
+	p = s.View(time.Now()).Panel
+	if p.Editor == nil || len(p.Editor.TaskSuggestions()) != 1 || p.Editor.TaskSuggestions()[0].Label != "Bread" {
+		t.Fatal("next draft missing current offers")
+	}
+	editKeys(id, "key:X", "cancel", "save")
+	p = s.View(time.Now()).Panel
+	if p == nil || p.Editor != nil || len(got()) != 2 {
+		t.Fatal("Back should close only the editor")
+	}
+	PanelNav(0, id, rev1, "panel-close")
+	if PanelOpen() {
+		t.Fatal("list remained open")
+	}
+}
+
+func TestTesseraTaskContinuedAddRequiresCurrentPermission(t *testing.T) {
+	managerPeer(t)
+	for _, tc := range []string{"disabled", "session", "flags", "tile", "unavailable"} {
+		t.Run(tc, func(t *testing.T) {
+			got := taskEvents(t)
+			s := inputFixture(t, true, taskListFixture)
+			const id = "todo.notes"
+			if !OpenPanel(0, id, rev1) {
+				t.Fatal("missing list")
+			}
+			editKeys(id, "start", "key:a", "save", "key:b")
+			switch tc {
+			case "disabled":
+				s.recv.managerEnabled(false)
+			case "session":
+				hello(t, s.recv)
+			case "flags":
+				s.recv.with(func(l *Layout) { l.Tiles[0].X = json.RawMessage(`{"todo":{"v":1,"f":2,"n":3,"i":[]}}`) })
+			case "tile":
+				s.recv.with(func(l *Layout) { l.Tiles[0].Entity = "todo.other" })
+			case "unavailable":
+				s.recv.with(func(l *Layout) { l.Tiles[0].State = "unavailable" })
+			}
+			editKeys(id, "save")
+			p := s.View(time.Now()).Panel
+			if len(got()) != 1 || p != nil && p.Editor != nil {
+				t.Fatal("stale manager allowed another Add")
+			}
+		})
+	}
+}

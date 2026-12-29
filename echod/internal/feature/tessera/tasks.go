@@ -170,10 +170,22 @@ func (e Editor) TaskSuggestions() []Choice {
 	return out
 }
 
+// Never reuse a chip's index for a different title. When an earlier
+// Add changes the offers, discard them for this entry only. An active
+// choice from the old list is discarded along with its draft.
+func (d *draft) acceptSuggestions(now []string) bool {
+	if slices.Equal(d.suggestions, now) {
+		return true
+	}
+	d.suggestions = nil
+	return !d.selected
+}
+
 func (d *draft) selectSuggestion(key string) {
 	for _, c := range d.TaskSuggestions() {
 		if key == c.Value {
-			d.Value, d.Cursor, d.Valid, d.Shifted = c.Label, len(c.Label), true, false
+			d.selected = true
+			d.Value, d.Cursor, d.Valid, d.Shifted, d.Sent = c.Label, len(c.Label), true, false, false
 			return // still needs an explicit save
 		}
 	}

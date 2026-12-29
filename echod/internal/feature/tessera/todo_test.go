@@ -44,7 +44,7 @@ func TestTesseraTodoItemsAreManagerHandles(t *testing.T) {
 	if !PanelOpen() || s.View(time.Now()).Panel.Editor == nil {
 		t.Fatal("add shortcut")
 	}
-	editKeys(p.Entity, "tick:8", "key:X", "key:y", "key:\n", "save", "save", "untick:3", "tick:3", "remove:3", "clear", "rename:8")
+	editKeys(p.Entity, "tick:8", "key:X", "key:y", "key:\n", "save", "save", "cancel", "untick:3", "tick:3", "remove:3", "clear", "rename:8")
 	if len(direct()) != 0 || len(got()) != 3 {
 		t.Fatal("unexpected action count")
 	}

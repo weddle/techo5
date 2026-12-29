@@ -2,7 +2,6 @@ package tessera
 
 import (
 	"encoding/json"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ type Editor struct {
 	Value                   string `json:"-"`
 	Cursor                  int    // UTF-8 byte boundary
 	Shifted, Symbols, Valid bool
+	Sent                    bool `json:"-"` // a local submission, never a manager acknowledgement
 	suggestions             []string
 }
 
@@ -28,6 +28,7 @@ type textRules struct {
 type draft struct {
 	Editor
 	hold              *byte // opaque stamp, valid only for this draft
+	selected          bool  // title came from the current suggestion list
 	original, session string
 	rules             textRules
 }
@@ -77,6 +78,18 @@ func (doc *Document) todoInput() textRules {
 	return rules
 }
 
+func (d *draft) fits(p Placed) bool {
+	if d.rules != p.input {
+		return false
+	}
+	// A task list's state is a count. Acknowledging the last entry
+	// must not erase the next one.
+	if d.rules.todo {
+		return p.Face != nil && p.Face.Document != nil && d.acceptSuggestions(p.Face.Document.suggestions)
+	}
+	return d.original == p.State
+}
+
 func (d *draft) key(key string, accent bool) {
 	switch key {
 	case "edit:shift":
@@ -104,6 +117,7 @@ func (d *draft) key(key string, accent bool) {
 			return
 		}
 		d.Value = d.Value[:d.Cursor] + ch + d.Value[d.Cursor:]
+		d.Sent = false
 		d.Cursor += len(ch)
 		d.Shifted = false
 	}
@@ -163,6 +177,7 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 	var call component.Call
 	var event component.Event
 	var grant uint64
+	var next *draft
 	s.recv.with(func(l *Layout) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -244,7 +259,7 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 			}
 			return
 		}
-		if d.session != r.session || d.original != t.State || d.rules != rules || rules.todo && !slices.Equal(d.suggestions, suggestions) {
+		if d.session != r.session || !rules.todo && d.original != t.State || d.rules != rules || rules.todo && !d.acceptSuggestions(suggestions) {
 			p.draft = nil
 			return
 		}
@@ -264,13 +279,24 @@ func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
 		}
 		if rules.todo {
 			todo("add")["t"] = strings.TrimSpace(d.Value)
-		} else {
-			call = component.Call{Service: domain(entity) + ".set_value", Secret: true, Data: map[string]string{"entity_id": entity, "value": d.Value}}
+			// The title has left the draft. A second tap on Add is now
+			// inert, and a late key callback cannot edit the next item.
+			next = &draft{Editor: Editor{suggestions: suggestions}, rules: rules, session: r.session}
+			p.draft = next
+			return
 		}
+		call = component.Call{Service: domain(entity) + ".set_value", Secret: true, Data: map[string]string{"entity_id": entity, "value": d.Value}}
 		p.draft = nil
 	})
 	if event.Name != "" {
-		s.emitManager(grant, event)
+		sent := s.emitManager(grant, event)
+		if sent && next != nil {
+			s.mu.Lock()
+			if s.panel != nil && s.panel.draft == next && next.Value == "" {
+				next.Sent = true
+			}
+			s.mu.Unlock()
+		}
 	}
 	if call.Service != "" {
 		component.CallService.Emit(call)

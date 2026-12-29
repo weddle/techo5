@@ -33,7 +33,15 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 		}
 	}
 	r.roundFill(field, float64(min(12, field.Dy()/3)), pal.card, pal.card)
-	r.tessEditField(field.Inset(max(4, gap)), e, pal)
+	if todo && e.Value == "" {
+		hint := tr("web_calendar_add")
+		if e.Sent {
+			hint = tr("camera_button_sent")
+		}
+		r.tessLabel(field.Inset(max(5, gap)), hint, min(32, field.Dy()/2), false, pal.sub, false)
+	} else {
+		r.tessEditField(field.Inset(max(4, gap)), e, pal)
+	}
 	at := func(row, col, n int) image.Rectangle {
 		x := left + col*pitch
 		return image.Rect(x, y+row*h, x+n*pitch-gap, y+(row+1)*h-gap)
