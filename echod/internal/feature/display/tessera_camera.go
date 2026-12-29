@@ -129,15 +129,32 @@ func (s *tessCamSet) frame(entity string, size image.Point, whole bool, every ti
 		s.cams[key] = c
 		safe.Go("tessera camera", func() { s.keep(key) })
 	}
-	c.drawn = time.Now()
-	c.every = every
-	if c.size != size {
-		c.size = size // the next snapshot comes at the new size; this one is drawn as it is till then
+	now := time.Now()
+	if c.size != size || now.Sub(c.drawn) > tessCamIdle {
+		// A long refresh interval can outlast the time away from this page.
+		c.shot = nil
 	}
+	c.drawn, c.every, c.size = now, every, size
 	if c.shot == nil || c.shot.Rect.Size() != size {
 		return nil
 	}
 	return c.shot
+}
+
+// forget drops the old picture on a failed refresh or an ended stream.
+// Otherwise continuing to draw the tile could keep it visible indefinitely.
+func (s *tessCamSet) forget(key string) {
+	s.mu.Lock()
+	c := s.cams[key]
+	var wake func()
+	if c != nil && c.shot != nil {
+		c.shot = nil
+		wake = s.wake
+	}
+	s.mu.Unlock()
+	if wake != nil {
+		wake()
+	}
 }
 
 // keep fetches a camera's snapshots while its tile is drawn, or plays its live picture where it has one.
@@ -178,10 +195,15 @@ func (s *tessCamSet) keep(key string) {
 		}
 		wait := every
 		if shot, err := s.snapshot(entity, size, whole); err != nil {
+			s.forget(key)
 			slog.Debug("tessera camera: no snapshot", "entity", entity, "err", err)
 			wait = tessCamRetry
 		} else {
 			s.mu.Lock()
+			if c.size != size || time.Since(c.drawn) > tessCamIdle {
+				s.mu.Unlock()
+				continue
+			}
 			c.shot = shot
 			wake := s.wake
 			s.mu.Unlock()
@@ -211,10 +233,20 @@ func (s *tessCamSet) live(key, addr, user, pass string, size image.Point, whole 
 		return err
 	}
 	defer cam.Close()
+	defer s.forget(key)
+	s.mu.Lock()
+	entity := s.cams[key].entity
+	s.mu.Unlock()
 	for wait := tessLiveStart; ; wait = tessLiveStall {
 		f, err := cam.Next(wait)
 		if err != nil {
 			return err
+		}
+		// A dashboard can stay up all day. Recheck the configured route
+		// off the drawing path before publishing another live picture.
+		a, u, p, ok := tessLiveAddr(entity)
+		if !ok || a != addr || u != user || p != pass {
+			return nil
 		}
 		// A picture of its own each frame, not the decoder's, which the next frame is read into while this
 		// one may still be being drawn.
