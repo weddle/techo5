@@ -249,8 +249,74 @@ func TestGroupCoversRejectUnsafe(t *testing.T) {
 		}
 		coverPress(groupCoverPage(t).Scope, "panel-covers", 0)
 		page := groupCoverPage(t)
-		if len(page.Rows) == 0 || page.Rows[0].Enabled || coverPress(page.Scope, "cover-row:0", 0) {
+		if len(page.Rows) == 0 || page.Rows[0].Enabled || page.Rows[0].PositionKey != "" || coverPress(page.Scope, "cover-row:0", 0) || coverPress(page.Scope, "cover-list:0:position", 55) {
 			t.Fatal("access or untyped group can control members", dc)
 		}
+	}
+}
+
+func TestGroupCoversListActions(t *testing.T) {
+	r := coverFixture(t)
+	got := calls(t)
+	// A button-only shade, a position-capable blind and a tilt-only
+	// member have different grants on the same page.
+	rows := strings.Replace(coverRoster, `"f":15,"p":0`, `"f":11,"p":0`, 1)
+	state := func(seq int, items string) {
+		if r.Receive(packet(seq, rev1, `"op":"state","i":0,`+coverMessage(`"blind"`, "", items))).Status != StatusSynced {
+			t.Fatal("failed to update group")
+		}
+	}
+	state(5, rows)
+	if !OpenPanel(0, "cover.room", rev1) {
+		t.Fatal("no parent")
+	}
+	parent := groupCoverPage(t)
+	if coverPress(parent.Scope, "cover-list:0:position", 30) || !coverPress(parent.Scope, "panel-covers", 0) {
+		t.Fatal("list action on the parent")
+	}
+	list := groupCoverPage(t)
+	const pos = "cover-list:0:position"
+	if list.Rows[0].PositionKey != pos || len(list.Rows[0].Motors) != 0 || list.Rows[1].PositionKey != "" {
+		t.Fatal("position grant disagrees with list")
+	}
+	if keys := list.Rows[1].Motors; len(keys) != 3 || keys[0].ID != "cover-list:1:open" || keys[2].ID != "cover-list:1:close" || !keys[2].Disabled {
+		t.Fatal("lost direction or endpoint", keys)
+	}
+	for i, row := range list.Rows[2:] {
+		if len(row.Motors) != 0 || row.PositionKey != "" {
+			t.Fatal("unexpected primary control", i+2)
+		}
+	}
+	for _, bad := range []string{"open", "position", "slider", "cover-list:-1:open", "cover-list:1:close", "cover-list:1:position", "cover-list:0:open", "cover-list:0:tilt", "cover-list:2:position", "cover-list:3:open", "cover-list:4:open", "cover-list:5:position", "cover-list:6:tilt", "cover-list:6:tilt-open", "cover-list:7:open", "cover-list:1:open:close"} {
+		if coverPress(list.Scope, bad, 50) {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	for _, bad := range []float64{-1, 101, math.NaN(), math.Inf(1)} {
+		if coverPress(list.Scope, pos, bad) {
+			t.Error("invalid value", bad)
+		}
+	}
+	if len(got()) != 0 || !coverPress(list.Scope, pos, 62) || !coverPress(list.Scope, "cover-list:1:open", 0) || !coverPress(list.Scope, "cover-list:1:stop", 0) {
+		t.Fatal("missing or wrong list controls")
+	}
+	c := got()
+	if len(c) != 3 || !c[0].Secret || c[0].Service != "cover.set_cover_position" || c[0].Data["entity_id"] != "cover.east" || c[0].Templates["position"] != "{{ 62 }}" || c[1].Data["entity_id"] != "cover.west" || c[1].Service != "cover.open_cover" || c[2].Service != "cover.stop_cover" {
+		t.Fatal("list targeted wrong member", c)
+	}
+	state(6, strings.Replace(rows, `"p":0`, `"p":100`, 1))
+	if coverPress(list.Scope, "cover-list:1:open", 0) {
+		t.Fatal("stale endpoint")
+	}
+	if !coverPress(list.Scope, "cover-row:0", 0) || coverPress(list.Scope, pos, 21) || coverPress(groupCoverPage(t).Scope, pos, 21) {
+		t.Fatal("member accepted stale list control")
+	}
+	if !coverPress(groupCoverPage(t).Scope, "panel-close", 0) {
+		t.Fatal("member lost Back")
+	}
+	list = groupCoverPage(t)
+	state(7, strings.Replace(rows, "cover.east", "cover.replacement", 1))
+	if coverPress(list.Scope, pos, 44) || len(got()) != 3 {
+		t.Fatal("old row controlled replacement")
 	}
 }

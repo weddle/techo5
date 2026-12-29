@@ -89,12 +89,16 @@ func (t Tile) liveCovers() bool {
 	return t.grant != 0 && t.linked && t.covers != nil && t.covers.link == peerEpoch()
 }
 
+func (m coverItem) positionControl() bool {
+	return m.Position != nil && m.Features&coverPosition != 0
+}
+
 func (m coverItem) enabled() bool {
 	if m.Missing != 0 || !groupShade(m.Kind) {
 		return false
 	}
 	return m.Features&(coverOpen|coverClose|coverStop|coverTiltOpen|coverTiltClose|coverTiltStop) != 0 ||
-		m.Position != nil && m.Features&coverPosition != 0 || m.Tilt != nil && m.Features&coverTiltPosition != 0
+		m.positionControl() || m.Tilt != nil && m.Features&coverTiltPosition != 0
 }
 
 // Reuse the normal cover's eligibility, endpoint and motor controls.
@@ -126,6 +130,8 @@ type CoverRow struct {
 	Name, Icon, State string
 	Position, Tilt    int
 	Gone, Enabled     bool
+	PositionKey       string
+	Motors            []ControlKey
 }
 
 type coverCursor struct {
@@ -150,7 +156,7 @@ func (c coverCursor) show(panel *Panel) bool {
 	switch {
 	case c.member < 0:
 		panel.Page = c.page
-		for _, m := range g.items {
+		for i, m := range g.items {
 			row := CoverRow{Name: strings.TrimSpace(m.Name), Icon: coverIcon(m.Kind, m.State), State: m.State, Position: -1, Tilt: -1, Gone: m.Missing != 0, Enabled: g.permitted && m.enabled()}
 			if row.Gone {
 				row.State = "unavailable"
@@ -160,6 +166,17 @@ func (c coverCursor) show(panel *Panel) bool {
 			}
 			if m.Tilt != nil {
 				row.Tilt = *m.Tilt
+			}
+			if row.Enabled {
+				prefix := "cover-list:" + strconv.Itoa(i) + ":"
+				if m.positionControl() {
+					row.PositionKey = prefix + "position"
+				} else {
+					row.Motors = m.tile(t.I, t.Entity).Keys["buttons"]
+					for j := range row.Motors {
+						row.Motors[j].ID = prefix + row.Motors[j].ID
+					}
+				}
 			}
 			v.Rows = append(v.Rows, row)
 		}
@@ -176,8 +193,23 @@ func (c coverCursor) show(panel *Panel) bool {
 	return true
 }
 
-// CoverControl is exclusively for the current group view. A row opens
-// another card. No tap on a row, page gesture or Back can move a motor.
+// A list can address only a primary control. Additional controls such as
+// tilt require opening that member's detail and obtaining its own scope.
+func (g *coverGroup) listAction(key string) (int, string, bool) {
+	rest, ok := strings.CutPrefix(key, "cover-list:")
+	slot, op, split := strings.Cut(rest, ":")
+	n, err := strconv.Atoi(slot)
+	if !ok || !split || err != nil || n < 0 || n >= len(g.items) || slot != strconv.Itoa(n) {
+		return 0, "", false
+	}
+	if g.items[n].positionControl() {
+		return n, op, op == "position"
+	}
+	return n, op, op == "open" || op == "stop" || op == "close"
+}
+
+// CoverControl is exclusively for the current group view. A row's name
+// opens another card. Navigation never moves a motor.
 func CoverControl(i int, entity, rev string, scope uint64, key string, value float64) bool {
 	s := current.Load()
 	if s == nil || scope == 0 {
@@ -213,8 +245,16 @@ func CoverControl(i int, entity, rev string, scope uint64, key string, value flo
 			return false
 		}
 		c.member = n + 1
-	case c.member > 0 && c.member <= len(g.items) && g.permitted:
-		m := g.items[c.member-1]
+	case c.member != 0 && c.member <= len(g.items) && g.permitted:
+		n := c.member - 1
+		if c.member < 0 {
+			n, key, ok = g.listAction(key)
+			if !ok {
+				s.mu.Unlock()
+				return false
+			}
+		}
+		m := g.items[n]
 		s.mu.Unlock()
 		if !m.enabled() {
 			return false
