@@ -102,3 +102,67 @@ func TestTesseraTextTileValues(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraTemplateReservedCells(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	img := image.NewRGBA(image.Rect(0, 0, 800, 480))
+	r := newRenderer(img)
+	const empty = `{"md":{"v":1,"r":[]}}`
+	const note = `{"md":{"v":1,"r":[["p",[[0,"See you soon"]]]]}}`
+	var first, second image.Rectangle
+	for _, tc := range []struct {
+		x, options    string
+		blank, target bool
+	}{
+		{note, "{}", false, true},
+		{empty, "{}", true, false},
+		{empty, `{"bk":"0","bt":"e"}`, true, false},
+		{empty, `{"tap":"none","background":"blue"}`, true, false},
+		{"", "{}", false, true},
+		{`{"md":{"v":1,"r":null}}`, "{}", false, true},
+		{`{"md":{"v":1,"e":"private"}}`, "{}", false, true},
+		{note, `{"tap":"none"}`, false, false},
+		{note, "{}", false, true},
+	} {
+		l := tessOneControl("screen.text", "ok", "{}", tc.options, tc.x)
+		l.Begin.Tiles++
+		l.Tiles = append(l.Tiles, sheetLayout().Tiles[1])
+		v := tessera.Place(l, 4, 2)
+		r.tesseraLayout(v, true, 0, dashAdjusting{}, time.Time{}, image.Rectangle{})
+		zones, _ := r.dash()
+		if len(zones) < 2 {
+			t.Fatalf("missing reserved regions: %d", len(zones))
+		}
+		z := zones[0]
+		if first.Empty() {
+			first, second = z.r, zones[len(zones)-1].r
+		}
+		if first != z.r || second != zones[len(zones)-1].r || first.Overlaps(second) {
+			t.Fatal("empty document displaced a neighbor")
+		}
+		if (z.tess != 0) != tc.target || z.adjust != nil || z.ctl != "" || !tc.target && (z.entity != "" || z.tessGrant != 0) {
+			t.Errorf("%s %s: unexpected body target %+v", tc.x, tc.options, z)
+		}
+		bg := r.tessPalette().bg
+		blank := true
+		for y := first.Min.Y; y < first.Max.Y; y++ {
+			for x := first.Min.X; x < first.Max.X; x++ {
+				blank = blank && img.RGBAAt(x, y) == bg
+			}
+		}
+		if blank != tc.blank {
+			t.Errorf("%s %s: blank = %t", tc.x, tc.options, blank)
+		}
+		if tc.blank {
+			v.FeedStale = true
+			r.tesseraLayout(v, true, 0, dashAdjusting{}, time.Time{}, image.Rectangle{})
+			keys, _ := r.dash()
+			found := slices.ContainsFunc(keys, func(k dashTile) bool {
+				return k.r == first && k.tess == 0 && k.ctl == ""
+			})
+			if !found || img.RGBAAt(first.Min.X+20, first.Min.Y+20) == bg {
+				t.Error("stale template needs a visible, inert status")
+			}
+		}
+	}
+}

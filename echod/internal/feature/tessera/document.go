@@ -11,6 +11,7 @@ import (
 type Document struct {
 	Rows                 []TextRow
 	Waiting, Failed      bool
+	EmptyTemplate        bool `json:"-"` // only an explicit, successful empty row array
 	OpenTasks, MoreTasks int
 	todoFlags            int
 	completed            int // explicit list-wide total, only exposed through a clear offer
@@ -57,6 +58,9 @@ func document(t Tile) *Document {
 		return d
 	case "todo":
 		return t.taskDocument()
+	}
+	if t.Entity == "screen.text" && t.State != "ok" && (t.State != "" || len(t.X) != 0) {
+		return &Document{Failed: true}
 	}
 	return templateDocument(t.X)
 }
@@ -172,7 +176,7 @@ func templateDocument(x json.RawMessage) *Document {
 	var data struct {
 		MD *struct {
 			V int
-			E string
+			E json.RawMessage
 			R [][]json.RawMessage
 		}
 	}
@@ -188,8 +192,11 @@ func templateDocument(x json.RawMessage) *Document {
 	}
 	// Treat an error as a status. HA exception text may contain the
 	// template, entity names or a value that wasn't meant for the screen.
-	if doc.V != 1 || doc.E != "" {
+	if doc.V != 1 || len(doc.E) != 0 || doc.R == nil {
 		return &Document{Failed: true}
+	}
+	if len(doc.R) == 0 {
+		return &Document{EmptyTemplate: true}
 	}
 	d := &Document{}
 	for _, r := range doc.R[:min(len(doc.R), 24)] {
@@ -208,9 +215,12 @@ func templateDocument(x json.RawMessage) *Document {
 		default:
 			continue
 		}
+		hasText := false
 		for _, cell := range cells {
 			var runs [][]json.RawMessage
 			if json.Unmarshal(cell, &runs) != nil {
+				// Keep a missing table value from shifting the next column.
+				row.Cells = append(row.Cells, nil)
 				continue
 			}
 			var out []TextRun
@@ -218,13 +228,15 @@ func templateDocument(x json.RawMessage) *Document {
 				var v TextRun
 				if len(run) == 2 && json.Unmarshal(run[0], &v.Tone) == nil && json.Unmarshal(run[1], &v.Text) == nil && v.Text != "" {
 					out = append(out, v)
+					hasText = hasText || strings.TrimSpace(v.Text) != ""
 				}
 			}
 			row.Cells = append(row.Cells, out)
 		}
-		if len(row.Cells) > 0 {
+		if hasText {
 			d.Rows = append(d.Rows, row)
 		}
 	}
+	d.Failed = len(d.Rows) == 0
 	return d
 }

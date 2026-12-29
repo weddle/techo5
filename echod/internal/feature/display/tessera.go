@@ -545,6 +545,24 @@ func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusti
 	sections := r.tessSections(grid, p.Sections, pal)
 	places, grounds := r.tessPlaces(grid, p, pal)
 	for j, t := range p.Tiles {
+		if t.Entity == "screen.text" && t.Face != nil && t.Face.Document != nil && t.Face.Document.EmptyTemplate {
+			switch {
+			case v.FeedStale:
+				t.Gone, t.Passive, t.Value = true, true, tr("tessera_unavailable")
+			case t.PressGrant != 0 && t.Taps && !t.Passive:
+				// A separately authorized button still needs a visible name.
+				t.Face, t.Value = nil, ""
+			default:
+				// Keep the cells reserved without a card, a detail target
+				// or a gap that could start a voice turn.
+				box, _ := tessSectionCell(grid, sections, t, pal)
+				if slot, ok := places[j]; ok {
+					box = slot.box
+				}
+				zones = append(zones, dashTile{r: box, tessRev: v.Rev})
+				continue
+			}
+		}
 		if slot, ok := places[j]; ok {
 			zones = append(zones, r.tessPlace(slot, t, v.Rev, adj, now)...)
 			continue
