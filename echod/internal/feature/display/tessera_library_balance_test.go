@@ -138,3 +138,23 @@ func TestTesseraLibraryQueueRows(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraLibraryGridRows(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	albums := libEntries("album", 10)
+	for i := range albums {
+		albums[i].Image = nil
+	}
+	l := libSheetWith(libAlbums, albums, "media_player.den")
+	for _, sz := range []image.Point{{1280, 720}, {720, 480}, {960, 640}, {640, 960}, {600, 1024}, {240, 240}, {240, 1920}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		r.tessLibrary(&libraryView{sheet: l})
+		view := libFind(t, r.libZones, libPartContent, -1).r
+		first := libFind(t, r.libZones, libPartItem, 0).r
+		for _, z := range r.libZones {
+			if z.kind == libPartItem && (!z.r.In(view) || z.r.Size() != first.Size() || z.r.Dy()-z.r.Dx() < 48) {
+				t.Error("album missing part of cover or caption", sz, z.r)
+			}
+		}
+	}
+}

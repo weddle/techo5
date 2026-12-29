@@ -720,21 +720,35 @@ func (r *renderer) libBlocks(l *librarySheet, p *libPage, g libGeom, pal dashPal
 		switch s.show {
 		case libShowGrid:
 			cols := g.cols
+			grid, pitch, inset := g, g.tileH+r.s(10), 0
 			center := g.tessera && !p.loading && !p.more
 			if center {
 				// Balance a completed section without moving entries
 				// while another batch is still on its way.
 				rows := (len(s.entries) + cols - 1) / cols
 				cols = (len(s.entries) + rows - 1) / rows
+				// Start a standalone grid on whole rows. Adjust space
+				// around the covers or trim at most a fifth of their
+				// side, never the caption or the active ring.
+				room := g.view.Dy()
+				if len(p.sections) == 1 && len(blocks) == 0 && rows*pitch > room {
+					visible := max(1, min((room+pitch/2)/pitch, room/(pitch-g.tile/5)))
+					slot := room / visible
+					trim := max(0, pitch-slot)
+					grid.tile -= trim
+					grid.tileH -= trim
+					inset, pitch = max(0, slot-pitch)/2, slot
+					add(room%visible, func(int) {})
+				}
 			}
 			for first := 0; first < len(s.entries); first += cols {
-				add(g.tileH+r.s(10), func(y int) {
+				add(pitch, func(y int) {
 					count, x := min(cols, len(s.entries)-first), g.x0
 					if center {
-						x += (g.inner + g.gap - count*(g.tile+g.gap)) / 2
+						x += (g.inner + g.gap - count*(grid.tile+g.gap)) / 2
 					}
 					for k := range count {
-						r.libTile(l, s, si, first+k, x+k*(g.tile+g.gap), y, g, pal, fc, zone)
+						r.libTile(l, s, si, first+k, x+k*(grid.tile+g.gap), y+inset, grid, pal, fc, zone)
 					}
 				})
 			}
