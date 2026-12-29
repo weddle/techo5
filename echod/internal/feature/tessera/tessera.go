@@ -33,7 +33,7 @@ const firmwareClaim = "0.72.0"
 // camera's tile itself (own_pictures), from Home Assistant with the device's token (display/tessera_camera.go),
 // when the sender permits it. The installed MDI font covers the entire icon table.
 // all_icons is the proposed sender hint in #1267. Older senders ignore it.
-const featuresClaim = "dimmable standby own_pictures all_icons"
+const featuresClaim = "dimmable standby own_pictures own_images all_icons"
 
 // path is where the layout in force is kept. A variable so a test keeps it somewhere harmless.
 var path = filepath.Join(layout.StateDir, "tessera-layout.json")

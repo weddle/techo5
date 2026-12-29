@@ -552,7 +552,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 			return zones
 		}
 	}
-	if tesseraDomain(t.Entity) == "camera" && t.Picture && !t.Gone {
+	if t.Picture && !t.Gone && tessImageEntity.MatchString(t.Entity) {
 		if shot := tessCams.frame(t.Entity, b.Size(), t.Whole, t.Refresh); shot != nil {
 			draw.Draw(r.dst, b, shot, image.Point{}, draw.Src)
 			if !t.Bare {

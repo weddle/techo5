@@ -150,7 +150,7 @@ func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error
 	var err error
 	robot := tesseraDomain(entity) == "image" || tesseraDomain(entity) == "camera"
 	if robot {
-		b, err = fetchTessRobot(ctx, entity, size.X)
+		b, err = fetchTessStill(ctx, entity, size.X)
 	} else {
 		b, err = fetchTessCover(ctx, entity)
 	}

@@ -7,12 +7,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"image/color"
 	_ "image/jpeg" // camera snapshots
 	"log/slog"
 	"math"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,6 +74,20 @@ type tessCam struct {
 // fetchTessCam is a camera's snapshot from Home Assistant, about width wide; a variable for the tests.
 var fetchTessCam = func(ctx context.Context, entity string, width int) ([]byte, error) {
 	return hass.Get().FetchCamera(ctx, entity, width)
+}
+
+var tessImageEntity = regexp.MustCompile("^(image|camera)\\.[a-z0-9_]+$")
+
+// Only the existing Home Assistant still proxies, never an address from the
+// layout, live camera stream, manufacturer query or manager callback.
+var fetchTessStill = func(ctx context.Context, entity string, width int) ([]byte, error) {
+	if !tessImageEntity.MatchString(entity) {
+		return nil, errors.New("invalid picture entity")
+	}
+	if strings.HasPrefix(entity, "camera.") {
+		return fetchTessCam(ctx, entity, width)
+	}
+	return hass.Get().FetchURLContext(ctx, "/api/image_proxy/"+entity)
 }
 
 // tessLive is a camera's live picture being decoded, a frame at a time (video.Camera).
@@ -145,7 +160,12 @@ func (s *tessCamSet) keep(key string) {
 		}
 		// The first snapshot before a live picture: it is there in a second, the stream's first frame in
 		// several.
-		if addr, user, pass, ok := tessLiveAddr(entity); ok && shown && size.X > 0 && size.Y > 0 &&
+		var addr, user, pass string
+		var ok bool
+		if home.CameraEntity(entity) {
+			addr, user, pass, ok = tessLiveAddr(entity)
+		}
+		if ok && shown && size.X > 0 && size.Y > 0 &&
 			time.Since(liveFailed) > tessLiveRetry {
 			if err := s.live(key, addr, user, pass, size, whole); errors.Is(err, errLiveBusy) {
 				slog.Debug("tessera camera: snapshots while other tiles play live", "entity", entity)
@@ -225,14 +245,18 @@ func (s *tessCamSet) snapshot(entity string, size image.Point, whole bool) (*ima
 	if size.X <= 0 || size.Y <= 0 {
 		return nil, errNoTile
 	}
-	if !home.CameraEntity(entity) {
-		return nil, fmt.Errorf("%q is not a camera's entity ID", entity)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	b, err := fetchTessCam(ctx, entity, size.X)
+	b, err := fetchTessStill(ctx, entity, size.X)
 	if err != nil {
 		return nil, err
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > libPicMost/4 {
+		return nil, errCoverLarge
 	}
 	// One at a time, as the camera grid's: a camera's picture can be 4K, tens of megabytes decoded.
 	tessDecoding <- struct{}{}

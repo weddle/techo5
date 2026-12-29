@@ -17,6 +17,29 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraImageTileUsesHAStillOnly(t *testing.T) {
+	l := &tessera.Layout{Pages: []tessera.Page{{}}, Tiles: []tessera.Tile{{Slot: new(int), Entity: "image.snapshot", State: "now", O: json.RawMessage(`{"display":"live","fit":"contain","overlay":"none","refresh":5}`)}}}
+	p := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	if !p.Picture || !p.Whole || !p.Bare || p.Refresh != 5*time.Second {
+		t.Fatal("image options ignored")
+	}
+	old := fetchTessStill
+	t.Cleanup(func() { fetchTessStill = old })
+	fetchTessStill = func(_ context.Context, entity string, w int) ([]byte, error) {
+		if entity != "image.snapshot" || w != 100 {
+			t.Fatal("wrong image request")
+		}
+		var data bytes.Buffer
+		err := jpeg.Encode(&data, image.NewRGBA(image.Rect(0, 0, 40, 10)), nil)
+		return data.Bytes(), err
+	}
+	set := tessCamSet{}
+	img, err := set.snapshot(p.Entity, image.Pt(100, 100), p.Whole)
+	if err != nil || img.Bounds().Size() != image.Pt(100, 100) {
+		t.Fatal("no still image", err)
+	}
+}
+
 // A camera's tile draws the camera's snapshot, filling the tile, once it has come, and takes a tap
 // (which puts the camera up on its own); until then it is drawn as any tile is.
 func TestTesseraCameraTile(t *testing.T) {

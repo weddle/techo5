@@ -291,9 +291,13 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			_ = json.Unmarshal(o.Plugin, &pl.PluginOptions)
 			_ = json.Unmarshal(t.X, &pl.PluginData)
 		}
-		if domain(t.Entity) == "camera" && o.Display == "live" {
+		if (domain(t.Entity) == "camera" || domain(t.Entity) == "image") && o.Display == "live" {
 			pl.Picture, pl.Whole, pl.Bare = true, o.Fit == "contain", o.Overlay == "none"
-			pl.Refresh = time.Duration(max(o.Refresh, 0)) * time.Second
+			refresh := min(30, max(o.Refresh, 0))
+			if domain(t.Entity) == "image" {
+				refresh = max(refresh, 5)
+			}
+			pl.Refresh = time.Duration(refresh) * time.Second
 		}
 		if holding && p.confirm && pl.Taps {
 			pl.Confirm, pl.Value = true, locale.Text(lang, "tessera_tap_again_to_unlock")

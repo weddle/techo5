@@ -3,33 +3,15 @@
 package display
 
 import (
-	"context"
-	"errors"
 	"image"
 	"image/color"
 	"image/draw"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
-	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
 )
-
-var robotImage = regexp.MustCompile("^(image|camera)\\.[a-z0-9_]+$")
-
-// Only the existing Home Assistant still proxies, never an address from the
-// layout, live camera stream, manufacturer query or manager callback.
-var fetchTessRobot = func(ctx context.Context, entity string, width int) ([]byte, error) {
-	if !robotImage.MatchString(entity) {
-		return nil, errors.New("invalid vacuum image entity")
-	}
-	if strings.HasPrefix(entity, "camera.") {
-		return fetchTessCam(ctx, entity, width)
-	}
-	return hass.Get().FetchURLContext(ctx, "/api/image_proxy/"+entity)
-}
 
 func (d *Display) tessRobotSheet(t *dashTile) {
 	if d.openVacuum(t.entity) {

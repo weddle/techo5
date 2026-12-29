@@ -20,7 +20,7 @@ import (
 
 func TestTesseraRobotStillContainsWholeMap(t *testing.T) {
 	for _, invalid := range []string{"image.foo?a", "image.a/b", "camera.demo.url", "camera.a,foo", "image.", "camera.", "https://example.invalid"} {
-		if _, err := fetchTessRobot(context.Background(), invalid, 90); err == nil {
+		if _, err := fetchTessStill(context.Background(), invalid, 90); err == nil {
 			t.Error("invalid entity accepted")
 		}
 	}
@@ -41,10 +41,10 @@ func TestTesseraRobotStillContainsWholeMap(t *testing.T) {
 	if err := png.Encode(&buf, im); err != nil {
 		t.Fatal(err)
 	}
-	old := fetchTessRobot
-	t.Cleanup(func() { fetchTessRobot = old })
-	fetchTessRobot = func(_ context.Context, e string, w int) ([]byte, error) {
-		if !robotImage.MatchString(e) || w != 90 {
+	old := fetchTessStill
+	t.Cleanup(func() { fetchTessStill = old })
+	fetchTessStill = func(_ context.Context, e string, w int) ([]byte, error) {
+		if !tessImageEntity.MatchString(e) || w != 90 {
 			t.Errorf("wrong still or width %s %d", e, w)
 		}
 		return buf.Bytes(), nil
