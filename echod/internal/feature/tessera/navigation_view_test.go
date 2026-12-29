@@ -41,27 +41,26 @@ func TestTesseraNavigationCaptions(t *testing.T) {
 }
 
 func TestTesseraNavigationAlternates(t *testing.T) {
-	l := &Layout{Pages: []Page{{Title: "Hall"}, {Title: "Start"}}}
+	managerPeer(t)
 	for _, c := range []struct {
-		entity, opts string
-		grant        uint64
-		cue, taps    bool
+		entity, opts       string
+		manager, cue, taps bool
 	}{
-		{"screen.settings", `{"bk":"0","bt":"e"}`, 1, false, true},
-		{"screen.settings", `{"bk":"0","bt":"e"}`, 0, false, false},
-		{"screen.settings", `{"bk":"0","bh":"e"}`, 1, true, true},
-		{"screen.settings", `{"tap":"detail"}`, 0, false, false},
-		{"screen.settings", `{"display":"watch"}`, 0, false, true},
-		{"screen.page_2", `{"bk":"0","bt":"home"}`, 1, false, true},
-		{"screen.page_4", `{"bk":"0","bt":"home"}`, 1, false, true},
-		{"screen.page_2", `{"tap":"none","sub":"auto"}`, 0, false, false},
-		{"screen.page_2", `{"tap":"auto","sub":"none"}`, 0, true, true},
-		{"screen.page_2", `{"tap":true}`, 0, false, false},
+		{"screen.settings", `{"bk":"5","bt":"e"}`, true, false, true},
+		{"screen.settings", `{"bk":"5","bt":"e"}`, false, false, false},
+		{"screen.settings", `{"bk":"5","bh":"e"}`, true, true, true},
+		{"screen.settings", `{"tap":"detail"}`, false, false, false},
+		{"screen.settings", `{"display":"watch"}`, false, false, true},
+		{"screen.page_1", `{"bk":"5","bt":"home"}`, true, false, true},
+		{"screen.page_4", `{"bk":"5","bt":"home"}`, true, false, true},
+		{"screen.page_1", `{"tap":"none","sub":"auto"}`, false, false, false},
+		{"screen.page_1", `{"tap":"auto","sub":"none"}`, false, true, true},
+		{"screen.page_1", `{"tap":true}`, false, false, false},
 	} {
-		l.Tiles = []Tile{{Slot: new(0), Entity: c.entity, Name: "My tile", O: json.RawMessage(c.opts), State: "ok"}}
-		p := liveView(l, grid{columns: 2, rows: 2}, time.Now(), nil, c.grant).Pages[0].Tiles[0]
-		if p.Shortcut != c.cue || p.Taps != c.taps || p.TapService != "" || (!c.cue && p.Value != "") {
-			t.Errorf("%s %s grant=%d: shortcut=%t taps=%t line=%q", c.entity, c.opts, c.grant, p.Shortcut, p.Taps, p.Value)
+		s := inputFixture(t, c.manager, `"entity":"`+c.entity+`","name":"My tile","state":"ok","o":`+c.opts)
+		p := s.View(time.Now()).Pages[0].Tiles[0]
+		if p.Shortcut != c.cue || p.Taps != c.taps || p.TapService != "" || (p.PressGrant != 0) != c.manager || (!c.cue && p.Value != "") {
+			t.Errorf("%s %s manager=%t: shortcut=%t taps=%t line=%q", c.entity, c.opts, c.manager, p.Shortcut, p.Taps, p.Value)
 		}
 	}
 }
