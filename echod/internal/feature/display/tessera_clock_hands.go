@@ -72,8 +72,6 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 	if dial {
 		b = r.tessDialDate(b, p, now)
 	}
-	// Without ticks the hands alone tell the time. Stretching them to
-	// opposite edges of a wide or tall tile can make the hour hand longer.
 	rim := newClockRim(b, dial || f.Style == "onedot" || f.Style == "pride")
 	leg := min(b.Dx(), b.Dy())
 	seconds := float64(now.Second()) / 60
@@ -83,19 +81,27 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 	}
 	hour := (float64(now.Hour()%12) + minute) / 12
 	w := rim.w
-	minuteReach, minuteWidth, hourWidth := .89, w*1.25, w*1.54
+	// The minute follows the rim, but a stretched hour hand could be
+	// longer than the minute on a strip. Give it a circular path.
+	hourRim := rim
+	hourRim.round = true
+	hourReach, minuteReach, secondReach := .56, .89, .93
+	hourWidth, minuteWidth := w*1.54, w*1.25
+	labelled := (dial || f.Style == "analog") && leg >= 144
+	if labelled {
+		// Stop inside the numerals even at the quarter hours.
+		hourReach, minuteReach, secondReach = .43, .65, .68
+	}
 	if f.Style == "onedot" {
 		// Keep the minute tip below the dot and both strokes visible
 		// even on a single cell in a dense grid.
 		minuteReach, minuteWidth, hourWidth = .84, max(1.5, w*.64), max(2.6, w*1.08)
 	}
 	hands := func(ink color.RGBA, thick float64) {
-		hand := func(turn, length, width float64) {
-			x, y := rim.point(turn, length)
-			r.aaLine(rim.cx, rim.cy, x, y, width*thick, ink)
-		}
-		hand(minute, minuteReach, minuteWidth)
-		hand(hour, .56, hourWidth)
+		x, y := rim.point(minute, minuteReach)
+		r.aaLine(rim.cx, rim.cy, x, y, minuteWidth*thick, ink)
+		x, y = hourRim.point(hour, hourReach)
+		r.aaLine(rim.cx, rim.cy, x, y, hourWidth*thick, ink)
 	}
 	gold := rgb(0xffc046)
 	ink, secondInk := p.text, tessLegible(p.accent, card, p)
@@ -117,7 +123,6 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 			r.tessSweep(b, minute, lerp(card, p.active, .29))
 			r.roundPicture(b, min(p.rad, float64(leg)/10), card)
 		}
-		labelled := !fan && leg >= 144
 		stride := 5
 		if labelled {
 			stride = 1
@@ -159,7 +164,7 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 	}
 	hands(ink, 1)
 	if f.Seconds {
-		x, y := rim.point(seconds, .93)
+		x, y := rim.point(seconds, secondReach)
 		tx, ty := rim.point(seconds, -.12)
 		r.aaLine(tx, ty, x, y, max(.9, w*.47), secondInk)
 	}

@@ -77,3 +77,35 @@ func TestTesseraClockStackRows(t *testing.T) {
 		}
 	}
 }
+
+// On a strip, the hour hand at three must not grow longer than the
+// minute hand at twelve. A numbered face needs a gap before the 12.
+func TestTesseraClockHandClearance(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	at := time.Date(2026, 12, 29, 3, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		style string
+		size  image.Point
+	}{
+		{"analog", image.Pt(742, 108)}, {"fan", image.Pt(742, 108)},
+		{"analog", image.Pt(454, 454)}, {"dial", image.Pt(454, 454)},
+	} {
+		b := image.Rectangle{Max: tc.size}
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPalette()
+		r.tessClock(b, tessera.Placed{Face: &tessera.Face{Kind: "screen.clock", Style: tc.style}}, p, p.card, at)
+		x, y := b.Dx()/2, b.Dy()/2
+		length := func(dx, dy int) int {
+			// Begin outside the contrasting center pin.
+			i := y / 8
+			for i < y && r.dst.RGBAAt(x+dx*i, y+dy*i) == p.text {
+				i++
+			}
+			return i
+		}
+		hour, minute := length(1, 0), length(0, -1)
+		if hour < y/3 || hour*4 >= minute*3 || minute < y/2 || minute >= y*9/10 || b.Dx() == b.Dy() && minute > y*7/10 {
+			t.Errorf("%s on %v: hour %d, minute %d", tc.style, tc.size, hour, minute)
+		}
+	}
+}
