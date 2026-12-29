@@ -135,3 +135,36 @@ func TestCurrentPageBeforeLayout(t *testing.T) {
 		t.Fatal("empty receiver lost its grid")
 	}
 }
+
+func TestCurrentPageIsolatedAcrossUpdates(t *testing.T) {
+	s, _ := pageViewScreen(t)
+	defer s.recv.Flush()
+	first, _ := CurrentPage(1)
+	old := first.Pages[1]
+	for _, msg := range []string{
+		packet(12, rev1, `"op":"state","i":2,"entity":"switch.lamp","state":"on","a":{}`),
+		packet(13, rev1, `"op":"sums","p":1,"t":["Evening"]`),
+		packet(14, rev1, `"op":"bar_value","targets":[8],"item":{"k":"text","d":5,"t":"47 W"}`),
+		packet(15, rev2, `"op":"appearance","base":"`+rev1+`","pages":[{"p":1,"title":"Room"}],"tiles":[{"i":2,"name":"Desk","background":"mint"}]`),
+	} {
+		if a := s.recv.Receive(msg); a.Status != StatusSynced {
+			t.Fatalf("update: %s", a.Status)
+		}
+	}
+	if first.Rev != rev1 || old.Tiles[0].On || old.Title != "Detail" || old.Sections[0].Summary != "Lit" || old.Bar[2].Text != "32 W" || old.Bar[2].Link.Open(1) {
+		t.Fatal("old page changed or its link survived replacement")
+	}
+	second, _ := CurrentPage(1)
+	p := second.Pages[1]
+	if second.Rev != rev2 || !p.Tiles[0].On || p.Tiles[0].Background != "mint" || p.Title != "Room" || p.Sections[0].Summary != "Evening" || p.Bar[2].Text != "47 W" {
+		t.Fatal("state, section, header and appearance did not advance together")
+	}
+	p.Sections[0].Summary = ""
+	p.Tiles[1].Face.Keys[1].Entity = ""
+	p.Bar[2].Link.Tile = -1
+	fresh, _ := CurrentPage(1)
+	p = fresh.Pages[1]
+	if p.Sections[0].Summary != "Evening" || p.Tiles[1].Face.Keys[1].Entity != "lock.door" || p.Bar[2].Link.Tile != 5 {
+		t.Fatal("a view shared writable content with the receiver")
+	}
+}
