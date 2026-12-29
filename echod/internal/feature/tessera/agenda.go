@@ -15,6 +15,7 @@ type Agenda struct {
 	Year, Month, Day int
 	Events           []Event
 	More             int
+	Compact          bool
 	First, Last      int
 	Sources          []CalendarSource
 	GridOffset       int
@@ -48,6 +49,7 @@ func agendaOf(raw json.RawMessage) *Agenda {
 			C, E [][]json.RawMessage
 			G    []json.RawMessage
 			M    int
+			A    int
 			N    string
 		}
 	}
@@ -58,7 +60,7 @@ func agendaOf(raw json.RawMessage) *Agenda {
 	if d[0] < 1970 || d[0] > 9999 || d[1] < 1 || d[1] > 12 || d[2] < 1 || d[2] > 31 || time.Date(d[0], time.Month(d[1]), d[2], 0, 0, 0, 0, time.UTC).Day() != d[2] {
 		return nil
 	}
-	a := &Agenda{Year: d[0], Month: d[1], Day: d[2], More: max(0, x.Cal.M)}
+	a := &Agenda{Year: d[0], Month: d[1], Day: d[2], More: max(0, x.Cal.M), Compact: x.Cal.A == 1}
 	if r := x.Cal.R; len(r) == 2 && r[0] >= -31 && r[0] <= 0 && r[1] >= 0 && r[1] <= 31 {
 		a.First, a.Last = r[0], r[1]
 	}
@@ -115,10 +117,12 @@ func (a *Agenda) EventKey(i int) string {
 }
 
 type CalendarCursor struct {
-	Day            int
-	Selected, Menu bool
-	Hidden         uint8
-	Event          string
+	Day              int
+	Selected, Menu   bool
+	Hidden           uint8
+	Event            string
+	Detail           *Event `json:"-"`
+	Loading, Missing bool
 }
 
 // This is entirely local navigation. No key requests unfiltered data
@@ -129,6 +133,7 @@ func (p *panelRef) calendarNav(what string) {
 		return
 	}
 	c := &p.calendar
+	p.event = nil
 	tag, param, _ := strings.Cut(cmd, ":")
 	switch tag {
 	case "menu":

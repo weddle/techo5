@@ -273,6 +273,7 @@ type Receiver struct {
 	applied     func(*Layout)
 	drawn       func()
 	history     func([]byte, uint64) bool
+	calendar    func([]byte, uint64, uint64) bool
 	historyView uint32
 	browse      *Browser
 	browseView  uint32
@@ -648,6 +649,11 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			r.shown = r.browseReply(raw)
 		}
 		return r.status, false
+	case "calendar_event":
+		if r.calendar != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil {
+			r.shown = r.calendar(raw, r.managerGrant(time.Now()), r.managerLink())
+		}
+		return r.status, false
 	case "history":
 		// A late auxiliary reply must not invalidate the current layout
 		// or interrupt one that is still being transferred.
@@ -945,7 +951,7 @@ func (r *Receiver) answer(status string) Answer {
 		features = append(features, "button", "tile_press")
 	}
 	if r.managerLink() != 0 {
-		features = append(features, "media_library")
+		features = append(features, "media_library", "calendar_detail")
 	}
 	if r.groupLink("cover") != 0 {
 		features = append(features, "group_covers")

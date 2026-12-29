@@ -97,9 +97,10 @@ type Screen struct {
 	recv *Receiver
 	grid grid
 
-	mu    sync.Mutex
-	held  map[int]pending
-	panel *panelRef
+	mu        sync.Mutex
+	held      map[int]pending
+	panel     *panelRef
+	eventView uint32
 }
 
 // current is the screen, while the Tessera screen switch is on.
@@ -110,6 +111,7 @@ func newScreen(recv *Receiver, g grid) *Screen {
 	s := &Screen{recv: recv, grid: g, held: map[int]pending{}}
 	recv.mu.Lock()
 	recv.history = s.receiveHistory
+	recv.calendar = s.receiveEvent
 	recv.mu.Unlock()
 	return s
 }

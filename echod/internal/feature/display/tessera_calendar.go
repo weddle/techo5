@@ -50,6 +50,14 @@ func (c *tessInfo) calendarCard(now time.Time) {
 		b := c.header(c.p.Tile.Name)
 		for i, e := range a.Events {
 			if !g.hidden(e) && a.EventKey(i) == pos.Event {
+				switch {
+				case pos.Detail != nil:
+					e = *pos.Detail
+				case pos.Loading:
+					e.Note = tr("ui_loading")
+				case pos.Missing:
+					e.Note = tr("tessera_unavailable")
+				}
 				g.details(b, e)
 				return
 			}

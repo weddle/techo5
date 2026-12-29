@@ -21,6 +21,7 @@ type panelRef struct {
 	page        int
 	mode        string
 	calendar    CalendarCursor
+	event       *eventRequest
 	grant       uint64
 	draft       *draft
 	view        uint32
@@ -197,6 +198,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							p.input = p.Face.Document.todoInput()
 						}
 						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, Calendar: ref.calendar, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						ref.showEvent(v.Panel, now)
 						if !ref.cover.show(v.Panel) {
 							v.Panel, s.panel = nil, nil
 							return
@@ -224,8 +226,8 @@ func (s *Screen) panelView(v *View, now time.Time) {
 	s.panel = nil
 }
 
-// PanelNav navigates the local panel. Only explicit history ranges can
-// request additional data from the opted-in manager.
+// PanelNav navigates a local panel. A history range or a compact calendar
+// event can request additional data from the opted-in manager.
 func PanelNav(i int, entity, rev, what string) {
 	s := current.Load()
 	if s == nil {
@@ -242,6 +244,7 @@ func PanelNav(i int, entity, rev, what string) {
 		s.requestHistory(i, entity, rev, 168)
 		return
 	}
+	var selected *panelRef
 	s.mu.Lock()
 	if p := s.panel; p != nil && p.index == i && p.entity == entity && p.rev == rev {
 		switch what {
@@ -271,9 +274,15 @@ func PanelNav(i int, entity, rev, what string) {
 		default:
 			if domain(entity) == "calendar" {
 				p.calendarNav(what)
+				if p.calendar.Event != "" && p.calendar.Event == what {
+					selected = p
+				}
 			}
 		}
 	}
 	s.mu.Unlock()
+	if selected != nil {
+		s.requestEvent(selected, what)
+	}
 	Changed.Emit(struct{}{})
 }
