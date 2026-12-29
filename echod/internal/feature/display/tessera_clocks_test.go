@@ -5,6 +5,7 @@ package display
 import (
 	"hash/crc32"
 	"image"
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,6 +88,69 @@ func TestTesseraClockLocalFormat(t *testing.T) {
 		v := tessera.Place(&tessera.Layout{Begin: tessera.Begin{Clock24h: tt.h24}, Pages: []tessera.Page{{Items: []byte(`[{"k":"clock"}]`)}}, Tiles: []tessera.Tile{{Slot: new(int), Entity: "screen.clock", State: "ok"}}}, 4, 3)
 		if barText(v.Pages[0].Bar[0], at) != tt.expect || v.Pages[0].Tiles[0].Clock24h != tt.h24 || clock24.Load() != was {
 			t.Fatal("clock format escaped the page")
+		}
+	}
+}
+
+// TestTesseraClockAngles verifies that hours keep their position on a
+// stretched card. A screen-space ellipse would point to the wrong hour.
+func TestTesseraClockAngles(t *testing.T) {
+	for _, size := range []image.Point{{98, 64}, {100, 590}, {870, 101}, {260, 260}} {
+		box := image.Rectangle{Max: size}.Add(image.Pt(30, 30))
+		for _, round := range []bool{false, true} {
+			rim := newClockRim(box, round)
+			for i := range 120 {
+				turn := float64(i) / 120
+				x, y := rim.point(turn, 1)
+				if !image.Pt(int(x), int(y)).In(box) {
+					t.Fatalf("tick %d outside %v", i, box)
+				}
+				theta := math.Atan2(x-rim.cx, rim.cy-y)
+				if math.Abs(math.Remainder(theta-turn*math.Pi*2, math.Pi*2)) > 1e-6 {
+					t.Fatalf("angle %d skewed at %v", i, size)
+				}
+				if round && math.Abs(math.Hypot(x-rim.cx, y-rim.cy)-min(rim.rx, rim.ry)) > .01 {
+					t.Fatalf("circular dial stretched at %v", size)
+				}
+			}
+		}
+	}
+}
+
+func TestTesseraClockObservesFrameOnly(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 340, 270)))
+	p := r.tessPalette()
+	now := time.Date(2026, 12, 29, 12, 5, 4, 0, time.UTC)
+	for _, style := range strings.Fields("standard analog digital dial flip stack corner ring fan sun lcd wander onedot pride") {
+		f := &tessera.Face{Kind: "screen.clock", Style: style, Rise: "07:30", Set: "16:52"}
+		tile := tessera.Placed{Face: f}
+		draw := func(at time.Time) uint32 {
+			clear(r.dst.Pix)
+			if len(r.tessClock(r.dst.Rect.Inset(15), tile, p, p.card, at)) != 0 {
+				t.Fatal("unexpected target", style)
+			}
+			return crc32.ChecksumIEEE(r.dst.Pix)
+		}
+		a := draw(now)
+		if a == draw(now.Add(time.Minute)) {
+			t.Fatal("missing minute change", style)
+		}
+		if a != draw(now.Add(11*time.Second)) {
+			t.Fatal("seconds changed disabled face", style)
+		}
+		f.Seconds = true
+		eligible := strings.Contains(" analog dial fan onedot pride stack lcd ", " "+style+" ")
+		if (draw(now) != draw(now.Add(11*time.Second))) != eligible {
+			t.Fatal("seconds eligibility", style)
+		}
+		if style == "sun" {
+			f.Rise = ""
+			unknown := draw(now)
+			f.Set = "garbage"
+			if unknown != draw(now) || unknown == a {
+				t.Fatal("missing or invalid sun times")
+			}
 		}
 	}
 }

@@ -74,177 +74,82 @@ func (r *paint) tessSaidTime(b image.Rectangle, words locale.SaidTime, p dashPal
 	return false
 }
 
-func (r *paint) tessLibrary(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) bool {
+func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {
 	f := t.Face
+	if f.Kind == "screen.nightstand" {
+		return r.tessNightstand(b, t, p, card, now)
+	}
 	hm, suffix, _ := strings.Cut(tessTime(now, t.Clock24h), " ")
-	hour, minute, _ := strings.Cut(hm, ":")
-	date := locale.ShortDate(now, screenLang())
-	if suffix != "" {
-		date = suffix + "  " + date
-	}
-	leg := min(b.Dx(), b.Dy())
-	mid := float64(b.Min.X) + float64(b.Dx())/2
-	cy := float64(b.Min.Y) + float64(b.Dy())/2
-	w := math.Max(1, float64(leg)/48)
-	// The axis through each mark meets a gently rounded rectangular rim.
-	rim := func(turn float64) (float64, float64) {
-		x, y := math.Sincos(2 * math.Pi * turn)
-		y = -y
-		a, c := float64(b.Dx())/2-w*2, float64(b.Dy())/2-w*2
-		rad := 1 / math.Pow(math.Pow(x/a, 8)+math.Pow(y/c, 8), .125)
-		return x * rad, y * rad
-	}
-	hand := func(turn, span, thick float64, c color.RGBA) {
-		x, y := rim(turn)
-		r.aaLine(mid, cy, mid+span*x, cy+span*y, w*thick, c)
-	}
-	sec := float64(now.Second()) / 60
-	pos := float64(now.Minute()) / 60
-	if f.Seconds {
-		pos += sec / 60
-	}
-	gold := color.RGBA{255, 192, 70, 255}
 	switch f.Style {
-	case "analog", "onedot", "pride":
-		ink := p.text
-		switch f.Style {
-		case "pride":
-			r.tessPride(b)
-			ink = color.RGBA{255, 255, 255, 255}
-			hand(pos, .90, 1.8, walnut)
-			hand((float64(now.Hour()%12)+pos)/12, .60, 2.2, walnut)
-		case "onedot":
-			r.aaDisc(mid, float64(b.Min.Y)+w*2, w*1.6, gold)
-		default:
-			for i := range 60 {
-				x, y := rim(float64(i) / 60)
-				k, c := w*.56, p.sub
-				if i%5 == 0 {
-					k, c = w*1.18, p.text
-				}
-				q := 1 - 2.5*k/math.Hypot(x, y)
-				r.aaLine(mid+q*x, cy+q*y, mid+x, cy+y, k, c)
-			}
-		}
-		hand(pos, .89, .95, ink)
-		hand((float64(now.Hour()%12)+pos)/12, .59, 1.54, ink)
-		if f.Seconds {
-			hand(sec, .96, .5, p.accent)
-		}
-		r.aaDisc(mid, cy, w*1.2, ink)
-		r.aaDisc(mid, cy, w*.55, gold)
+	case "analog", "dial", "onedot", "pride", "fan":
+		r.tessClockHands(b, t, p, card, now)
+		return nil
 	case "digital":
-		r.tessDots(b, hm, p)
+		r.tessDots(b, hm, p, card)
+		return nil
+	}
+	// A very dense grid can leave too little room for a date or a
+	// decorative surround. Keep complete digits ahead of decoration.
+	if b.Dx() < 76 || b.Dy() < 58 {
+		r.tessCompactTime(b, hm, suffix, (f.Style == "stack" || f.Style == "lcd") && f.Seconds, p, now)
+		return nil
+	}
+	switch f.Style {
+	case "flip":
+		r.tessFlip(b, hm, suffix, p, card, now)
 	case "lcd":
-		bg, ink := color.RGBA{173, 188, 162, 255}, color.RGBA{29, 48, 40, 255}
-		r.roundFill(b, w*3, bg, bg)
-		header := tessBand(b, 1, 29)
-		if f.Seconds {
-			// A narrow tile may truncate the date. Reserve the seconds.
-			sec := header
-			sec.Min.X = header.Max.X - max(28, header.Dx()/4)
-			header.Max.X = sec.Min.X
-			r.tessLine(sec, ":"+now.Format("05"), leg/5, true, ink)
-			if header.Dx() < 94 {
-				date = suffix
-			}
-		}
-		r.tessLine(header, date, leg/5, true, ink)
-		a := tessBand(b, 32, 91)
-		h := min(a.Dy(), a.Dx()*100/280)
-		dz, gap, thick := h/2, max(2, h/10), max(2, h/10)
-		x, top := a.Min.X+(a.Dx()-4*dz-5*gap)/2, a.Min.Y+(a.Dy()-h)/2
-		for i, d := range digitsForTime(hm) {
-			if i == 2 {
-				for _, k := range []float64{.3, .7} {
-					r.aaDisc(mid, float64(top)+k*float64(h), float64(thick)*.56, ink)
-				}
-				x += 2 * gap
-			}
-			r.segmentIn(x, top, dz, h, thick, d, ink, lerp(bg, ink, .11))
-			x += dz + gap
-		}
+		r.tessLCD(b, hm, suffix, f.Seconds, now)
+	case "stack", "corner":
+		r.tessCornerClock(b, hm, suffix, f, p, now)
 	case "words":
 		if !r.tessSaidTime(b, clockWords(now), p) {
-			r.tessLine(b, tessTime(now, t.Clock24h), leg, true, p.accent)
+			r.tessLine(b, tessTime(now, t.Clock24h), min(b.Dx(), b.Dy()), true, p.accent)
 		}
-	case "stack":
-		tail := suffix
-		if f.Seconds {
-			tail = strings.TrimSpace(now.Format("05") + " " + suffix)
-		}
-		if b.Dx() > 2*b.Dy() {
-			if f.Seconds {
-				minute += ":" + now.Format("05")
-			}
-			r.tessLine(tessBand(b, 0, 76), hour+":"+minute, leg, true, p.text)
-			r.tessLine(tessBand(b, 73, 100), date, leg/5, false, p.sub)
-			break
-		}
-		if tail != "" {
-			r.tessLine(tessBand(b, 76, 100), tail, leg/5, true, p.sub)
-			b = tessBand(b, 0, 77)
-		}
-		r.tessLine(tessBand(b, 0, 51), hour, leg, true, p.text)
-		r.tessLine(tessBand(b, 49, 100), minute, leg, true, p.accent)
-	case "corner":
-		r.tessLine(tessBand(b, 28, 58), date, leg/4, false, p.sub)
-		r.tessLine(tessBand(b, 56, 100), hm, leg/2, true, p.text)
 	case "wander":
-		margin := min(b.Dx()/4, leg/3)
-		start, span := b.Min.X+margin, b.Dx()-2*margin
-		for i := range 60 {
-			x := float64(start) + float64(i*span)/59
-			y := float64(b.Max.Y) - w*2
-			h, c := 3*w, p.sub
-			if i%5 == 0 {
-				h, c = 6*w, p.text
-			}
-			if i == now.Minute() {
-				h, c = 9*w, p.accent
-			}
-			r.aaLine(x, y-h, x, y, max(1, min(float64(span)/115, w*.6)), c)
-		}
-		x := start + span*now.Minute()/59
-		r.tessLine(image.Rect(x-margin, b.Min.Y, x+margin, b.Min.Y+b.Dy()*74/100), hour, leg, true, p.text)
-	case "ring", "sun", "fan":
-		if f.Style == "fan" {
-			// Fill one wedge in horizontal runs. No full-frame image or mask.
-			r.tessSweep(b, pos, lerp(card, p.accent, .26))
-			mark := func(v float64, ink color.RGBA) {
-				x, y := rim(v)
-				r.aaLine(mid+.87*x, cy+.87*y, mid+x, cy+y, w, ink)
-			}
-			mark(pos, p.accent)
-			if f.Seconds {
-				mark(sec, p.sub)
-			}
-		} else {
-			rise, set, known := tessDaylight(f)
-			for i := range 120 {
-				q := float64(i) / 120
-				ink := lerp(card, p.sub, .24)
-				if f.Style == "ring" && q < pos {
-					ink = p.accent
-				}
-				if f.Style == "sun" && known && tessIsDay((i*12+720)%1440, rise, set) {
-					ink = gold
-				}
-				x, y := rim(q)
-				xx, yy := rim(q + 1.0/120)
-				r.aaLine(mid+x, cy+y, mid+xx, cy+yy, w, ink)
-			}
-			if f.Style == "sun" && known {
-				x, y := rim(float64(now.Hour()*60+now.Minute())/1440 - .5)
-				r.aaDisc(mid+x, cy+y, w*1.8, gold)
-			}
-		}
-		r.tessLine(tessBand(b.Inset(int(4*w)), 10, 67), hm, leg/2, true, p.text)
-		r.tessLine(tessBand(b.Inset(int(4*w)), 64, 96), date, leg/5, false, p.sub)
+		hour, _, _ := strings.Cut(hm, ":")
+		r.tessWander(b, hour, p, now)
+	case "ring", "sun":
+		r.tessRimTime(b, hm, suffix, t, p, card, now)
 	default:
-		return false
+		// Older managers also send a standard time and date tile.
+		date := tessClockDate(now, b.Dx(), true)
+		r.tessLine(tessBand(b, 6, 70), tessTime(now, t.Clock24h), min(180, b.Dy()*2/5), true, p.text)
+		r.tessLine(tessBand(b, 70, 100), date, min(42, max(14, b.Dy()/8)), false, p.sub)
 	}
-	return true
+	return nil
+}
+
+func (r *paint) tessCompactTime(b image.Rectangle, hm, suffix string, seconds bool, p dashPal, now time.Time) {
+	if seconds {
+		suffix = strings.TrimSpace(now.Format("05") + " " + suffix)
+	}
+	clock := b
+	if suffix != "" {
+		clock.Max.Y -= min(26, max(12, b.Dy()/4))
+	}
+	if r.tessDigits(clock, hm, 120, true, p.text).Empty() {
+		h, m, _ := strings.Cut(hm, ":")
+		r.tessDigits(tessBand(clock, 0, 48), h, 96, true, p.text)
+		r.tessDigits(tessBand(clock, 52, 100), m, 96, true, p.text)
+	}
+	if suffix != "" {
+		tail := image.Rect(b.Min.X, clock.Max.Y, b.Max.X, b.Max.Y)
+		if r.tessDigits(tail, suffix, 22, true, p.sub).Empty() && seconds {
+			r.tessDigits(tail, now.Format("05"), 18, true, p.sub)
+		}
+	}
+}
+
+func tessClockDate(now time.Time, width int, long bool) string {
+	lang := screenLang()
+	switch {
+	case long && width >= 244:
+		return locale.LongDate(now, lang)
+	case width >= 184:
+		return locale.ShortDate(now, lang)
+	default:
+		return locale.DayAndNumber(now, lang)
+	}
 }
 
 func tessDaylight(f *tessera.Face) (int, int, bool) {
@@ -313,26 +218,61 @@ func (r *paint) tessPride(b image.Rectangle) {
 	}
 }
 
-// Three by five digit patterns, highest bit first.
-func (r *paint) tessDots(b image.Rectangle, hm string, p dashPal) {
-	dots := [10]int{0o75557, 0o26227, 0o71747, 0o71717, 0o55711, 0o74717, 0o74757, 0o71111, 0o75757, 0o75717}
-	step := min(float64(b.Dx())/17, float64(b.Dy())/5)
-	x, y := float64(b.Min.X)+(float64(b.Dx())-17*step)/2, float64(b.Min.Y)+(float64(b.Dy())-5*step)/2
-	dot := func(i, j int, c color.RGBA) { r.aaDisc(x+(float64(i)+.5)*step, y+(float64(j)+.5)*step, .40*step, c) }
-	for i, d := range digitsForTime(hm) {
-		if d < 0 {
-			continue
-		}
-		left := i * 4
-		if i >= 2 {
-			left += 2
-		}
-		for k := range 15 {
-			if dots[d]&(1<<(14-k)) != 0 {
-				dot(left+k%3, k/3, p.text)
+// A sparse matrix of softly lit dots. Reading order is left to right,
+// then top to bottom when the card can use two rows. A dim field of
+// unused dots gives the clock a steady footprint as the digits change.
+func (r *paint) tessDots(b image.Rectangle, hm string, p dashPal, card color.RGBA) {
+	font := [10][7]uint8{
+		{14, 17, 17, 17, 17, 17, 14},
+		{4, 12, 4, 4, 4, 4, 14},
+		{14, 17, 1, 2, 4, 8, 31},
+		{30, 1, 1, 14, 1, 1, 30},
+		{2, 6, 10, 18, 31, 2, 2},
+		{31, 16, 16, 30, 1, 1, 30},
+		{14, 16, 16, 30, 17, 17, 14},
+		{31, 1, 2, 4, 8, 8, 8},
+		{14, 17, 17, 14, 17, 17, 14},
+		{14, 17, 17, 15, 1, 1, 14},
+	}
+	stacked := b.Dy() >= b.Dx() || b.Dx() >= 194 && b.Dy()*10 >= b.Dx()*7
+	cols, rows := 25, 7
+	if stacked {
+		cols, rows = 11, 15
+	}
+	pitch := min(float64(b.Dx())/float64(cols), float64(b.Dy())/float64(rows))
+	x := float64(b.Min.X) + (float64(b.Dx())-float64(cols-1)*pitch)/2
+	y := float64(b.Min.Y) + (float64(b.Dy())-float64(rows-1)*pitch)/2
+	dot := func(i, j int, sz float64, ink color.RGBA) {
+		r.aaDisc(x+float64(i)*pitch, y+float64(j)*pitch, pitch*sz, ink)
+	}
+	if pitch >= 4 {
+		faint := lerp(card, p.sub, .18)
+		mx, my := min(8, (int(float64(b.Dx())/pitch)-cols)/2), min(12, (int(float64(b.Dy())/pitch)-rows)/2)
+		for i := -mx; i < cols+mx; i++ {
+			for j := -my; j < rows+my; j++ {
+				dot(i, j, .15, faint)
 			}
 		}
 	}
-	dot(8, 1, p.accent)
-	dot(8, 3, p.accent)
+	for i, d := range digitsForTime(hm) {
+		x, y := i*6, 0
+		if i >= 2 {
+			if stacked {
+				x, y = x-12, 8
+			} else {
+				x += 2
+			}
+		}
+		for row, mask := range font[max(0, d)] {
+			for col := 0; col < 5; col++ {
+				if mask&(1<<(4-col)) != 0 {
+					dot(x+col, y+row, .39, p.text)
+				}
+			}
+		}
+	}
+	if !stacked {
+		dot(12, 2, .39, p.text)
+		dot(12, 4, .39, p.text)
+	}
 }

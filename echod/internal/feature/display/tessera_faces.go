@@ -8,11 +8,9 @@ import (
 	"image/color"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
-	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
 // Use a bounded set of sizes across all grids. The usual sheet faces alone
@@ -147,54 +145,6 @@ func tessCountdown(f *tessera.Face, now time.Time) (int, string) {
 		return left, fmt.Sprintf("%d:%02d:%02d", left/3600, left/60%60, left%60)
 	}
 	return left, fmt.Sprintf("%d:%02d", left/60, left%60)
-}
-
-func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {
-	f := t.Face
-	if f.Kind == "screen.nightstand" {
-		return r.tessNightstand(b, t, p, card, now)
-	}
-	clock := b
-	if r.tessLibrary(clock, t, p, card, now) {
-		return nil
-	}
-	switch f.Style {
-	case "dial":
-		dial := min(clock.Dx(), clock.Dy())
-		r.wcDial(float64(clock.Min.X+clock.Dx()/2), float64(clock.Min.Y+clock.Dy()/2), dial, true, f.Seconds, now, p, card)
-	default:
-		digits := clock
-		text, suffix, _ := strings.Cut(tessTime(now, t.Clock24h), " ")
-		if clock.Dy() >= 100 {
-			digits = tessBand(clock, 3, 73)
-			date := locale.ShortDate(now, screenLang())
-			if f.Style == "flip" && suffix != "" {
-				date = suffix + " · " + date
-			}
-			r.tessLine(tessBand(clock, 73, 98), date, r.s(28), false, p.sub)
-		} else if f.Style == "flip" && suffix != "" {
-			digits = tessBand(clock, 0, 73)
-			r.tessLine(tessBand(clock, 73, 100), suffix, r.s(22), false, p.sub)
-		}
-		if f.Style == "flip" {
-			left, right, _ := strings.Cut(text, ":")
-			size := min(256, (digits.Dx()/2-8)*4/5)
-			for i, part := range []string{left, right} {
-				cell := image.Rect(digits.Min.X+digits.Dx()*i/2, digits.Min.Y, digits.Min.X+digits.Dx()*(i+1)/2, digits.Max.Y).Inset(max(2, r.s(2)))
-				fill := lerp(card, p.sub, .18)
-				r.roundFill(cell, float64(min(cell.Dy(), cell.Dx()))/9, fill, fill)
-				r.tessLine(cell.Inset(3), part, size, true, p.text)
-				y := cell.Min.Y + cell.Dy()/2
-				r.aaLine(float64(cell.Min.X), float64(y), float64(cell.Max.X), float64(y), 1.5, card)
-			}
-		} else {
-			if suffix != "" {
-				text += " " + suffix
-			}
-			r.tessLine(digits, text, 320, true, p.text)
-		}
-	}
-	return nil
 }
 
 func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
