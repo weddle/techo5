@@ -106,8 +106,7 @@ func vacuumLayout() *tessera.Layout {
 }
 
 // A tap on a vacuum's tile opens its sheet and calls nothing; on the sheet start and dock call their
-// actions on the vacuum, the sheet shows what start asked until Home Assistant says (dock asks a docked
-// vacuum for nothing it would show), and Done puts it away.
+// actions on the vacuum when Home Assistant reports the corresponding states. Done puts it away.
 func TestATapOnAVacuumOpensItsSheet(t *testing.T) {
 	if !slices.Contains(dashboard.Modes(), config.DashboardTessera) {
 		t.Skip("no Tessera on this device: the dashboard is Off in that mode")
@@ -116,7 +115,8 @@ func TestATapOnAVacuumOpensItsSheet(t *testing.T) {
 	if err := config.Set().Dashboard().Mode(config.DashboardTessera); err != nil {
 		t.Fatal(err)
 	}
-	tessera.Preview(vacuumLayout(), 4, 2)
+	l := vacuumLayout()
+	tessera.Preview(l, 4, 2)
 	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
 	got := tessCalls(t)
 
@@ -163,9 +163,11 @@ func TestATapOnAVacuumOpensItsSheet(t *testing.T) {
 	if c := got(); len(c) != 1 || c[0].Service != "vacuum.start" || c[0].Data["entity_id"] != "vacuum.robot" {
 		t.Fatalf("start called %+v", c)
 	}
-	if v := d.vacuumViewNow(); v == nil || v.now.State != "cleaning" {
-		t.Fatalf("after start the sheet shows %+v", v)
+	if v := d.vacuumViewNow(); v == nil || v.now.State != "docked" || v.now.canDock() {
+		t.Fatalf("unconfirmed start enabled dock: %+v", v)
 	}
+	l.Tiles[0].State = "cleaning"
+	tessera.Preview(l, 4, 2)
 	if _, _, ok := tessera.Entity("vacuum.robot"); !ok {
 		t.Fatal("the vacuum's tile went")
 	}
@@ -175,8 +177,10 @@ func TestATapOnAVacuumOpensItsSheet(t *testing.T) {
 	if c := got(); len(c) != 2 || c[1].Service != "vacuum.return_to_base" || c[1].Data["entity_id"] != "vacuum.robot" {
 		t.Fatalf("dock called %+v", c)
 	}
-	if v := d.vacuumViewNow(); v == nil || v.now.State != "docked" {
-		t.Fatalf("after dock the docked vacuum's sheet shows %+v", v)
+	l.Tiles[0].State = "returning"
+	tessera.Preview(l, 4, 2)
+	if v := d.vacuumViewNow(); v == nil || v.now.State != "returning" || v.now.canDock() {
+		t.Fatalf("returning robot: %+v", v)
 	}
 
 	p = part(vacuumPartDone)

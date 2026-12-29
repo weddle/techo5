@@ -146,7 +146,14 @@ func (s *vacuumSheet) robotNow() (vacuumNow, bool) {
 	if !ok {
 		return vacuumNow{}, false
 	}
-	return vacuumOf(s.entity, state, a), true
+	v := vacuumOf(s.entity, state, a)
+	v.fromTile = true
+	v.Features, v.run, v.other = tessera.VacuumTransport(state, a)
+	// A room selection must never turn into a whole-house Start.
+	if len(s.picks) != 0 && (v.run == "vacuum.start" || v.run == "vacuum.turn_on") {
+		v.run = ""
+	}
+	return v, true
 }
 
 // tessSheets is the Tessera page's side of the sheets: what an entity is doing, from the tile that

@@ -24,7 +24,8 @@ import (
 // has them, it also offers Spot and Locate, its suction speeds, and the rooms Home Assistant has linked
 // to its segments, tapped in the order they are to be cleaned and cleaned with one key (#1026).
 // Each part is there only when the vacuum takes it, as its supported features say; one that says
-// nothing of them gets start and dock alone. Done, or a tap beside the sheet, puts it away.
+// nothing of them gets start and dock alone on a native dashboard. Tessera
+// uses only the current tile's explicit commands. Done or a tap outside closes the sheet.
 
 // hasVacuumSheet is whether a vacuum's tile is something to press on by itself (vacuum_spot.go).
 const hasVacuumSheet = true
@@ -34,7 +35,7 @@ const (
 	vacuumPartNone = iota + 300 // apart from the other sheets' parts
 	vacuumPartDone
 	vacuumPartRun       // start, or pause (or stop) while it cleans
-	vacuumPartDock      // back to the dock
+	vacuumPartDock      // back to the dock, or a separate Stop on Tessera
 	vacuumPartSpot      // clean the spot it is on
 	vacuumPartLocate    // make it say where it is
 	vacuumPartSpeed     // a suction speed, by its index, carrying the speed
@@ -67,7 +68,10 @@ type vacuumRoom struct {
 // vacuumNow is a vacuum as its sheet shows it, from what Home Assistant last said.
 type vacuumNow struct {
 	Entity, Name, State string
-	Features            int // its supported features; -1 where it says none, which offers start and dock
+	Features            int // -1 only on a native sheet whose vacuum says nothing about its features
+	// Tessera assigns both keys from the tile's transport policy.
+	fromTile   bool
+	run, other string
 	// Speed is its suction speed, Speeds the ones it offers and SpeedWords their words, as the add-on
 	// names them (empty where it names none).
 	Speed              string
@@ -98,11 +102,30 @@ func (v vacuumNow) live() bool {
 
 // canDock is whether the dock key is on the sheet: the vacuum is there to ask, and takes it.
 func (v vacuumNow) canDock() bool {
+	if v.fromTile {
+		return v.other == "vacuum.return_to_base"
+	}
 	return v.live() && v.has(vacuumReturnHome)
 }
 
+func (v vacuumNow) secondService() string {
+	if v.canDock() {
+		return "vacuum.return_to_base"
+	}
+	if v.fromTile && v.other == "vacuum.stop" {
+		return "vacuum.stop"
+	}
+	return ""
+}
+
+// Starting a separate job while returning, paused or in error would
+// bypass the room and transport gates on the originating tile.
+func (v vacuumNow) canStartJob() bool {
+	return v.live() && (!v.fromTile || v.State == "idle" || v.State == "docked")
+}
+
 // spot, locate, speeds and rooms are the parts the sheet offers beyond start and dock.
-func (v vacuumNow) spot() bool   { return v.live() && v.offers(vacuumCleanSpot) }
+func (v vacuumNow) spot() bool   { return v.canStartJob() && v.offers(vacuumCleanSpot) }
 func (v vacuumNow) locate() bool { return v.live() && v.offers(vacuumLocate) }
 func (v vacuumNow) speeds() []string {
 	if !v.live() || !v.offers(vacuumFanSpeed) {
@@ -111,7 +134,7 @@ func (v vacuumNow) speeds() []string {
 	return v.Speeds
 }
 func (v vacuumNow) rooms() []vacuumRoom {
-	if !v.live() || !v.offers(vacuumCleanArea) {
+	if !v.canStartJob() || !v.offers(vacuumCleanArea) {
 		return nil
 	}
 	return v.Rooms
@@ -140,6 +163,17 @@ func (v vacuumNow) cleaning() bool {
 // cannot pause), else start. False when the vacuum takes neither, or is unavailable.
 func (v vacuumNow) runService() (service, word, icon string, ok bool) {
 	if !v.live() {
+		return "", "", "", false
+	}
+	if v.fromTile {
+		switch v.run {
+		case "vacuum.start", "vacuum.turn_on":
+			return v.run, "start", "play", true
+		case "vacuum.stop", "vacuum.turn_off":
+			return v.run, "stop", "stop", true
+		case "vacuum.pause":
+			return v.run, "pause", "pause", true
+		}
 		return "", "", "", false
 	}
 	if v.cleaning() {
@@ -243,7 +277,8 @@ type vacuumView struct {
 // over is now with what a key asked for put over it, while Home Assistant still says what it said
 // when the key was tapped, and for vacuumHold at most.
 func (s vacuumSheet) over(now vacuumNow) vacuumNow {
-	if s.asked != "" && now.State == s.from && time.Since(s.at) < vacuumHold {
+	// Never let an optimistic label authorize another action on a tile.
+	if !now.fromTile && s.asked != "" && now.State == s.from && time.Since(s.at) < vacuumHold {
 		now.State = s.asked
 	}
 	if s.speed != "" && now.Speed == s.speedFrom && time.Since(s.speedAt) < vacuumHold {
@@ -444,8 +479,13 @@ func (d *Display) vacuumTap(x, y int) bool {
 			d.mu.Lock()
 			current := d.dashVacuum == s
 			d.mu.Unlock()
-			if _, ok := s.robotNow(); !ok || !current {
+			latest, ok := s.robotNow()
+			if !ok || !current {
 				d.closeVacuum(s)
+				return
+			}
+			if latest.State != raw.State || latest.Features != raw.Features ||
+				!slices.Equal(latest.Rooms, raw.Rooms) || !slices.Equal(latest.Speeds, raw.Speeds) {
 				return
 			}
 		}
@@ -466,12 +506,21 @@ func (d *Display) vacuumTap(x, y int) bool {
 			switch service {
 			case "vacuum.pause":
 				asked = "paused"
-			case "vacuum.stop":
+			case "vacuum.stop", "vacuum.turn_off":
 				asked = "idle"
 			}
 			call(service, nil, asked)
 		}
-	case z.kind == vacuumPartDock && now.canDock():
+	case z.kind == vacuumPartDock:
+		// Stop can replace Dock in this slot. A stale touch must do neither.
+		service := now.secondService()
+		if service == "" || (now.fromTile && service != z.id) {
+			break
+		}
+		if service == "vacuum.stop" {
+			call(service, nil, "idle")
+			break
+		}
 		asked := "returning"
 		if raw.State == "docked" {
 			asked = "" // it is where the key sends it
@@ -505,7 +554,7 @@ func (d *Display) vacuumTap(x, y int) bool {
 	case z.kind == vacuumPartSpeedMore:
 		d.editVacuum(s.entity, func(n *vacuumSheet) { n.speedPage++ })
 	case z.kind == vacuumPartClean && len(now.rooms()) > 0:
-		if picks := s.picked(raw); len(picks) > 0 {
+		if picks := s.picked(raw); len(picks) > 0 && (!raw.fromTile || len(picks) == len(s.picks)) {
 			call("vacuum.clean_area", map[string]any{"cleaning_area_id": picks}, "cleaning")
 			d.editVacuum(s.entity, func(n *vacuumSheet) { n.picks = nil })
 		}
@@ -607,7 +656,7 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 	pad, gap := r.s(18), r.s(10)
 	titleH, subH, rowH, chipH, btnH, headH := r.s(34), r.s(28), r.s(64), r.s(44), r.s(46), r.s(26)
 	service, runWord, runIcon, canRun := c.runService()
-	canDock := c.canDock()
+	second := c.secondService()
 	spot, locate, speeds, rooms := c.spot(), c.locate(), c.speeds(), c.rooms()
 	w := min(r.w-2*r.s(24), r.s(560))
 	if len(rooms) > 0 {
@@ -629,7 +678,7 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 		hint = r.wrapWords(fc.sub, vacuumWord("unlinked"), leftW, 3)
 	}
 	left := titleH + subH + gap
-	if canRun || canDock {
+	if canRun || second != "" {
 		left += rowH + gap
 	}
 	if spot || locate {
@@ -768,19 +817,24 @@ func (r *renderer) vacuumSheet(v *vacuumView, th dashboard.Theme) {
 	if canRun {
 		keys++
 	}
-	if canDock {
+	if second != "" {
 		keys++
 	}
 	if keys > 0 {
 		kw := (leftW - gap*(keys-1)) / keys
 		kx := x
 		if canRun {
-			key(image.Rect(kx, y, kx+kw, y+rowH), runIcon, vacuumWord(runWord), service != "vacuum.start", vacuumPartRun)
+			key(image.Rect(kx, y, kx+kw, y+rowH), runIcon, vacuumWord(runWord), runWord != "start", vacuumPartRun)
 			zones[len(zones)-1].id = service // what the key says it does, checked again at the tap
 			kx += kw + gap
 		}
-		if canDock {
-			key(image.Rect(kx, y, kx+kw, y+rowH), "home-import-outline", vacuumWord("dock"), c.State == "returning", vacuumPartDock)
+		if second != "" {
+			icon, word := "home-import-outline", "dock"
+			if second == "vacuum.stop" {
+				icon, word = "stop", "stop"
+			}
+			key(image.Rect(kx, y, kx+kw, y+rowH), icon, vacuumWord(word), c.State == "returning", vacuumPartDock)
+			zones[len(zones)-1].id = second
 		}
 		y += rowH + gap
 	}

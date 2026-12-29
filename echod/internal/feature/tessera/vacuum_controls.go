@@ -19,7 +19,8 @@ func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
 		p.robotTile(t, o, a, x, vc)
 	}
 	rooms, _ := vc["rooms"].([]any)
-	canPick := len(rooms) > 0 && feature(a, 16384, false)
+	flags, _, _ := VacuumTransport(t.State, a)
+	canPick := len(rooms) > 0 && flags&16384 != 0 && (t.State == "idle" || t.State == "docked")
 	if t.grant != 0 && t.linked && (t.State == "idle" || t.State == "docked") {
 		p.VacuumSettings = vacuumSettings(t, x)
 		list, _ := vc["rt"].([]any)

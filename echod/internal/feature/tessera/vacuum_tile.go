@@ -36,32 +36,55 @@ func vacuumBattery(a, x map[string]any) int {
 	return -1
 }
 
-// Use the same state and feature checks for a button strip and a larger
-// robot. Rebuild them when dispatching too. A return trip never starts a
-// new run, and unavailable, unknown or failed robots cannot start one.
+// VacuumTransport is shared by the inline keys and the robot sheet. No
+// capabilities can be inferred from missing or malformed flags. The second
+// key is Dock, or Stop when the robot can stop but cannot return to base.
+func VacuumTransport(state string, a map[string]any) (features int, run, other string) {
+	f, ok := presetInt(a, "supported_features", 0, 1<<24)
+	if !ok {
+		return 0, "", ""
+	}
+	switch state {
+	case "cleaning", "returning":
+		switch {
+		case state == "cleaning" && f&vacuumCanPause != 0:
+			run = "vacuum.pause"
+		case f&vacuumCanStop != 0:
+			run = "vacuum.stop"
+		case f&vacuumTurnOff != 0:
+			run = "vacuum.turn_off"
+		}
+	case "idle", "docked", "paused":
+		if f&vacuumCanStart != 0 {
+			run = "vacuum.start"
+		} else if f&vacuumTurnOn != 0 {
+			run = "vacuum.turn_on"
+		}
+	case "error": // may still offer Dock
+	default:
+		return 0, "", ""
+	}
+	if state != "docked" && state != "returning" && f&vacuumReturn != 0 {
+		other = "vacuum.return_to_base"
+	} else if (state == "cleaning" || state == "paused") && f&vacuumCanStop != 0 && run != "vacuum.stop" {
+		other = "vacuum.stop"
+	}
+	return f, run, other
+}
+
 func (p *Placed) vacuumKeys(t Tile, a map[string]any) {
-	if _, ok := presetInt(a, "supported_features", 0, 1<<24); !ok {
-		return
-	}
-	if t.State == "cleaning" && feature(a, vacuumCanPause, false) {
-		p.addKey("buttons", "pause", "pause", "vacuum.pause", "", true)
-	} else if t.State == "cleaning" || t.State == "returning" {
-		if feature(a, vacuumCanStop, false) {
-			p.addKey("buttons", "stop", "stop", "vacuum.stop", "", false)
-		} else if feature(a, vacuumTurnOff, false) {
-			p.addKey("buttons", "stop", "stop", "vacuum.turn_off", "", false)
+	_, run, other := VacuumTransport(t.State, a)
+	for _, service := range [...]string{run, other} {
+		switch service {
+		case "vacuum.pause":
+			p.addKey("buttons", "pause", "pause", service, "", true)
+		case "vacuum.stop", "vacuum.turn_off":
+			p.addKey("buttons", "stop", "stop", service, "", false)
+		case "vacuum.start", "vacuum.turn_on":
+			p.addKey("buttons", "start", "play", service, "", false)
+		case "vacuum.return_to_base":
+			p.addKey("buttons", "dock", "home", service, "", false)
 		}
-	} else if t.State == "idle" || t.State == "docked" || t.State == "paused" {
-		if feature(a, vacuumCanStart, false) {
-			p.addKey("buttons", "start", "play", "vacuum.start", "", false)
-		} else if feature(a, vacuumTurnOn, false) {
-			p.addKey("buttons", "start", "play", "vacuum.turn_on", "", false)
-		}
-	}
-	if (t.State == "idle" || t.State == "cleaning" || t.State == "paused" || t.State == "error") && feature(a, vacuumReturn, false) {
-		p.addKey("buttons", "dock", "home", "vacuum.return_to_base", "", false)
-	} else if (t.State == "cleaning" || t.State == "paused") && feature(a, vacuumCanStop, false) && !slices.ContainsFunc(p.Keys["buttons"], func(k ControlKey) bool { return k.ID == "stop" }) {
-		p.addKey("buttons", "stop", "stop", "vacuum.stop", "", false)
 	}
 }
 
