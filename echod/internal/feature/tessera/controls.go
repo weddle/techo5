@@ -134,6 +134,10 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	switch d {
 	case "text", "input_text":
 		p.input = editableText(t, o)
+	case "todo":
+		if canInput(t, o) {
+			p.linkGrant = t.grant
+		}
 	case "light":
 		p.Presets = lightPresets(t, a)
 	case "select", "input_select":

@@ -1048,6 +1048,9 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
+	case t.tess > 0 && strings.HasPrefix(t.ctl, "edit:"):
+		tessera.Task(t.tess-1, t.entity, t.tessRev, t.ctl, t.tessGrant)
+		d.wake()
 	case t.tess > 0 && t.ctl == tessMore:
 		d.tessDetail(t)
 	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":

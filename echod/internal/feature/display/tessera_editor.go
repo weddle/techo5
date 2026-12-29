@@ -11,7 +11,7 @@ import (
 
 // Reuse the screen's key rows but keep all hits local to the Tessera
 // panel. The native Wi-Fi and streamed dashboards have separate inputs.
-func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, key func(image.Rectangle, string, string, string, bool)) {
+func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, key func(image.Rectangle, string, string, string, bool)) {
 	width := min(r.w, 1080)
 	gap := min(8, max(0, (width-240)/22), r.h/70)
 	pitch := (width - gap) / 10
@@ -37,7 +37,11 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, key func(ima
 		}
 		start := (10 - len(word)) / 2
 		for i, c := range word {
-			key(at(row, start+i, 1), "edit:key:"+string(c), "", string(c), false)
+			box := at(row, start+i, 1)
+			if row == 1 {
+				box = box.Add(image.Pt(pitch/2, 0))
+			}
+			key(box, "edit:key:"+string(c), "", string(c), false)
 		}
 		if row == 2 {
 			if !e.Symbols {
@@ -50,8 +54,12 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, key func(ima
 	key(at(3, 2, 1), "edit:left", "arrow-left", "", false)
 	key(at(3, 3, 3), "edit:key: ", "keyboard-space", "", false)
 	key(at(3, 6, 1), "edit:right", "arrow-right", "", false)
-	key(at(3, 7, 1), "edit:key:\n", "keyboard-return", "", false)
-	key(at(3, 8, 2), "edit:save", "check", "", e.Valid)
+	if todo {
+		key(at(3, 7, 3), "edit:save", "plus", "", e.Valid)
+	} else {
+		key(at(3, 7, 1), "edit:key:\n", "keyboard-return", "", false)
+		key(at(3, 8, 2), "edit:save", "check", "", e.Valid)
+	}
 }
 
 // Wrap without trimming whitespace and keep the insertion point visible.

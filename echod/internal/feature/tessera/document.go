@@ -2,21 +2,23 @@ package tessera
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
-// Document is display-only. A template arrives as rows already rendered by HA.
-// It never executes on the screen. A task number isn't a Home Assistant UID,
-// so no task actions are inferred from it.
+// A template arrives as rows already rendered by HA. It never executes on
+// the screen. Task numbers are opaque manager handles, never HA UIDs.
 type Document struct {
 	Rows            []TextRow
 	Waiting, Failed bool
+	todoFlags       int
 }
 
 type TextRow struct {
 	Kind  string
 	Cells [][]TextRun
 	Due   *int // days relative to the date supplied by HA
+	item  int
 }
 
 type TextRun struct {
@@ -53,11 +55,26 @@ func document(t Tile) *Document {
 	return templateDocument(t.X)
 }
 
+// TaskKey binds the requested state to the actual item. A new task at the
+// same position, or a changed state on the same item, cannot take this tap.
+func (r TextRow) TaskKey() string {
+	if r.item == 0 {
+		return ""
+	}
+	switch r.Kind {
+	case "done":
+		return "edit:untick:" + strconv.Itoa(r.item)
+	case "late", "task":
+		return "edit:tick:" + strconv.Itoa(r.item)
+	}
+	return ""
+}
+
 func todoDocument(x json.RawMessage) *Document {
 	var data struct {
 		Todo *struct {
-			V, W int
-			I    [][]json.RawMessage
+			V, W, F int
+			I       [][]json.RawMessage
 		}
 	}
 	if len(x) == 0 {
@@ -70,14 +87,24 @@ func todoDocument(x json.RawMessage) *Document {
 		return &Document{Waiting: true}
 	}
 	d := &Document{}
+	if data.Todo.F > 0 && data.Todo.F <= 31 {
+		d.todoFlags = data.Todo.F
+	}
+	seen := make(map[int]bool)
 	for _, item := range data.Todo.I {
 		var n, flags int
 		var name string
 		if len(item) < 3 || json.Unmarshal(item[0], &n) != nil || n <= 0 || json.Unmarshal(item[1], &flags) != nil ||
 			json.Unmarshal(item[2], &name) != nil || name == "" {
+			d.todoFlags = 0
 			continue
 		}
+		if n > 2_000_000_000 || seen[n] || flags < 0 || flags > 2 || string(item[1]) == "null" {
+			d.todoFlags = 0
+		}
+		seen[n] = true
 		row := plainRow("task", name)
+		row.item = n
 		switch {
 		case flags&1 != 0:
 			row.Kind = "done"

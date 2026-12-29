@@ -69,7 +69,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	domain := tesseraDomain(t.Entity)
 	pad, gap := r.s(20), r.s(10)
 	picker := domain == "select" || domain == "input_select"
-	entry := picker || domain == "input_text" || domain == "text"
+	entry := picker || domain == "input_text" || domain == "text" || domain == "todo"
 	header := r.s(64)
 	width := r.s(740)
 	if entry {
@@ -89,7 +89,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			bg, ink = pal.accent, pal.bg
 		}
 		bg = r.pressTinted(r.press.on && r.press.at.In(at), bg, ink)
-		r.roundFill(at, float64(min(at.Dy()/2, r.s(16))), bg, bg)
+		fill := at
+		if p.Editor != nil && r.w < 270 {
+			fill = fill.Inset(1)
+		}
+		r.roundFill(fill, float64(min(at.Dy()/2, r.s(16))), bg, bg)
 		text, mark := at, at
 		if icon != "" {
 			if label != "" {
@@ -127,7 +131,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		titleEnd -= header + 2*gap
 	}
 	if p.CanEdit && p.Editor == nil {
-		key(image.Rect(right-header, pad, right, pad+header), "edit:start", "pencil", "", true)
+		icon := "pencil"
+		if domain == "todo" {
+			icon = "plus"
+		}
+		key(image.Rect(right-header, pad, right, pad+header), "edit:start", icon, "", true)
 		titleEnd -= header + 2*gap
 	}
 	title, subtitle := t.Name, t.Value
@@ -153,14 +161,20 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 
 	if p.Editor != nil {
-		r.tessEditor(p.Editor, pad+header+gap, pal, key)
+		r.tessEditor(p.Editor, pad+header+gap, pal, domain == "todo", key)
 		r.setDash(zones, r.h)
 		return
 	}
 	if t.Face != nil && t.Face.Document != nil {
 		h := min(header, r.h/6)
 		base := r.h - pad - h
-		page, pages := r.tessDocument(image.Rect(left, pad+header+gap, right, base-gap), t, pal, time.Now(), p.Page)
+		var task func(image.Rectangle, string)
+		if p.CanTick {
+			task = func(at image.Rectangle, key string) {
+				zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: key, tessPanel: true, tessRev: rev})
+			}
+		}
+		page, pages := r.tessDocument(image.Rect(left, pad+header+gap, right, base-gap), t, pal, time.Now(), p.Page, task)
 		if pages > 1 {
 			if page > 0 {
 				key(image.Rect(left, base, left+2*h, base+h), "panel-prev", "chevron-left", "", false)

@@ -2,6 +2,7 @@ package tessera
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,7 +19,8 @@ type Editor struct {
 }
 
 type textRules struct {
-	min, max int
+	min, max   int
+	todo, tick bool
 }
 
 type draft struct {
@@ -27,9 +29,12 @@ type draft struct {
 	rules             textRules
 }
 
+func canInput(t Tile, o options) bool {
+	return t.linked && t.Slot != nil && *t.Slot >= 0 && t.In == nil && t.Bar == 0 && o.Display != "watch" && plan(t, o).detail && t.State != "unknown" && validTileEntity(t.Entity)
+}
+
 func editableText(t Tile, o options) textRules {
-	if !t.linked || t.Slot == nil || *t.Slot < 0 || t.In != nil || t.Bar != 0 ||
-		o.Display == "watch" || !plan(t, o).detail || t.State == "unknown" || !validTileEntity(t.Entity) {
+	if !canInput(t, o) {
 		return textRules{}
 	}
 	var a struct {
@@ -56,6 +61,19 @@ func editableText(t Tile, o options) textRules {
 	return rules
 }
 
+// todo_feed.card sets bit 1 for Add and bit 2 for Tick. The remaining
+// bits allow destructive changes or renaming, which aren't offered here.
+func (doc *Document) todoInput() textRules {
+	if doc == nil || doc.Waiting || doc.Failed {
+		return textRules{}
+	}
+	rules := textRules{todo: true, tick: doc.todoFlags&2 != 0}
+	if doc.todoFlags&1 != 0 {
+		rules.min, rules.max = 1, 120
+	}
+	return rules
+}
+
 func (d *draft) key(key string) {
 	switch key {
 	case "edit:shift":
@@ -74,7 +92,7 @@ func (d *draft) key(key string) {
 		d.Cursor += size
 	default:
 		ch, ok := strings.CutPrefix(key, "edit:key:")
-		if !ok || len(ch) != 1 || (ch[0] < ' ' || ch[0] > '~') && ch != "\n" || utf8.RuneCountInString(d.Value) >= d.rules.max {
+		if !ok || len(ch) != 1 || (ch[0] < ' ' || ch[0] > '~') && (ch != "\n" || d.rules.todo) || utf8.RuneCountInString(d.Value) >= d.rules.max {
 			return
 		}
 		d.Value = d.Value[:d.Cursor] + ch + d.Value[d.Cursor:]
@@ -82,21 +100,50 @@ func (d *draft) key(key string) {
 		d.Shifted = false
 	}
 	d.Valid = d.Value != d.original && utf8.RuneCountInString(d.Value) >= d.rules.min && literalText(d.Value)
+	if d.rules.todo {
+		d.Valid = strings.TrimSpace(d.Value) != "" && len(d.Value) <= d.rules.max && literalText(d.Value)
+	}
 }
 
 // Edit accepts only the current panel's controls. Recheck the committed
 // target and the original value on every key including Save. A newer state,
 // changed permissions or a new sender session invalidates the draft.
-func Edit(i int, entity, rev, key string) {
+func Edit(i int, entity, rev, key string) { edit(i, entity, rev, key, 0) }
+
+// TaskAccess returns only the capabilities of the committed to-do tile.
+func (p Placed) TaskAccess() (grant uint64, add, tick bool) {
+	if p.linkGrant != 0 && domain(p.Entity) == "todo" && p.Face != nil {
+		rules := p.Face.Document.todoInput()
+		return p.linkGrant, rules.max > 0, rules.tick
+	}
+	return 0, false, false
+}
+
+// Task is an explicit, in-tile check or Add shortcut. Never accept text or
+// a save through this path; those require a focused panel.
+func Task(i int, entity, rev, key string, grant uint64) {
+	if grant != 0 && domain(entity) == "todo" && (key == "edit:start" || strings.HasPrefix(key, "edit:tick:") || strings.HasPrefix(key, "edit:untick:")) {
+		edit(i, entity, rev, key, grant)
+	}
+}
+
+func edit(i int, entity, rev, key string, inline uint64) {
 	s := current.Load()
 	if s == nil {
 		return
 	}
 	var call component.Call
+	var event component.Event
 	s.recv.with(func(l *Layout) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		p := s.panel
+		if inline != 0 {
+			if p != nil {
+				return
+			}
+			p = &panelRef{index: i, entity: entity, rev: rev, grant: inline}
+		}
 		if p == nil || p.index != i || p.entity != entity || p.rev != rev {
 			return
 		}
@@ -111,15 +158,48 @@ func Edit(i int, entity, rev, key string) {
 		}
 		t := l.Tiles[i]
 		t.grant = r.managerGrant(time.Now())
-		rules := editableText(t, tileOptions(t))
-		if t.I != i || t.Entity != entity || rules.max == 0 {
+		o := tileOptions(t)
+		if t.I != i || t.Entity != entity || !canInput(t, o) {
+			p.draft = nil
+			return
+		}
+		rules := editableText(t, o)
+		value := t.State
+		todo := func(action string) map[string]string {
+			event = component.Event{Name: "esphome.screen_todo", Data: map[string]string{
+				"inbox": l.Begin.Inbox, "session": r.session, "rev": rev, "entity": entity, "i": strconv.Itoa(i), "a": action,
+			}}
+			return event.Data
+		}
+		if domain(entity) == "todo" {
+			if t.grant == 0 || t.grant != p.grant {
+				p.draft = nil
+				return
+			}
+			doc := todoDocument(t.X)
+			rules, value = doc.todoInput(), ""
+			if rules.tick && p.draft == nil && key != "" {
+				for _, row := range doc.Rows {
+					if key == row.TaskKey() {
+						action := "tick"
+						if row.Kind == "done" {
+							action = "untick"
+						}
+						todo(action)["n"] = strconv.Itoa(row.item)
+						return
+					}
+				}
+			}
+		}
+		if rules.max == 0 {
 			p.draft = nil
 			return
 		}
 		d := p.draft
 		if d == nil {
 			if key == "edit:start" {
-				p.draft = &draft{Editor: Editor{Value: t.State, Cursor: len(t.State)}, original: t.State, session: r.session, rules: rules}
+				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value)}, original: t.State, session: r.session, rules: rules}
+				s.panel = p
 			}
 			return
 		}
@@ -134,9 +214,16 @@ func Edit(i int, entity, rev, key string) {
 		if !d.Valid {
 			return
 		}
-		call = component.Call{Service: domain(entity) + ".set_value", Secret: true, Data: map[string]string{"entity_id": entity, "value": d.Value}}
+		if rules.todo {
+			todo("add")["t"] = strings.TrimSpace(d.Value)
+		} else {
+			call = component.Call{Service: domain(entity) + ".set_value", Secret: true, Data: map[string]string{"entity_id": entity, "value": d.Value}}
+		}
 		p.draft = nil
 	})
+	if event.Name != "" {
+		component.Fire.Emit(event)
+	}
 	if call.Service != "" {
 		component.CallService.Emit(call)
 	}
