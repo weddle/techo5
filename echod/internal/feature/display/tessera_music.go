@@ -178,6 +178,8 @@ func (r *paint) tessTransport(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	return zones
 }
 
+const tessTrackPairHeight = 40
+
 func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, center bool) {
 	m := t.Media
 	if m == nil || b.Empty() {
@@ -215,7 +217,7 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 			return
 		}
 	}
-	if artist != "" && b.Dy() >= 40 {
+	if artist != "" && b.Dy() >= tessTrackPairHeight {
 		height := min(b.Dy(), max(42, px*9/4))
 		b.Min.Y += (b.Dy() - height) / 2
 		b.Max.Y = b.Min.Y + height
@@ -343,7 +345,8 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 	}
 	text := b
 	if !beside && b.Dy() >= 115 {
-		text.Min.Y = text.Max.Y - min(108, b.Dy()*34/100)
+		// Keep both lines when rounding the space below the sleeve.
+		text.Min.Y = text.Max.Y - min(108, max(tessTrackPairHeight, b.Dy()*34/100))
 		art := b
 		art.Max.Y = text.Min.Y - max(4, h/36)
 		r.tessSleeve(art, t, p, card)

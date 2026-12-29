@@ -252,6 +252,27 @@ func TestTesseraPlayerVolumeDoesNotChangeTrack(t *testing.T) {
 	t.Fatal("no volume track")
 }
 
+func TestTesseraCompactPlaybackByline(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, width := range []int{240, 320, 360} {
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, width, 240)))
+		l := tessOneControl("media_player.den", "playing", tessTrackFixture,
+			`{"controls":"playback","size":"full"}`, `{"artist":"Three"}`)
+		v := tessera.Place(l, max(2, width/120), 2)
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+		first := bytes.Clone(r.dst.Pix)
+		keys, _ := r.dash()
+		v.Pages[0].Tiles[0].Media.Artist = "Four"
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+		if bytes.Equal(first, r.dst.Pix) {
+			t.Errorf("%dpx: no artist below the title", width)
+		}
+		if next, _ := r.dash(); !reflect.DeepEqual(keys, next) {
+			t.Errorf("%dpx: artist changed playback controls", width)
+		}
+	}
+}
+
 func TestTesseraCompactFaderReading(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	at := image.Rect(0, 0, 74, 187)
