@@ -41,3 +41,27 @@ func TestTesseraTodoPanelTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraListBackgroundOpensOnlyDetails(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	d := &Display{r: r}
+	for _, id := range []string{"todo.demo", "vacuum.demo", "light.hall"} {
+		for _, tc := range []struct {
+			detail bool
+			grant  uint64
+		}{{true, 0}, {false, 0}, {true, 7}} {
+			p := tessera.Placed{Entity: id, Taps: true, Detail: tc.detail, PressGrant: tc.grant}
+			z := tessZone(image.Rect(0, 0, 800, 480), p, "revision")
+			r.setDash([]dashTile{
+				{r: image.Rect(0, 0, 150, 100), tess: 1, ctl: "first"},
+				{r: image.Rect(500, 200, 800, 480), tess: 1, ctl: "second"}, z,
+			}, 480)
+			mid := d.tileAt(280, 140)
+			want := tc.detail && tc.grant == 0 && id != "light.hall"
+			if mid == nil || (mid.tess == 1) != want || mid.ctl != "" || d.tileAt(60, 60).ctl != "first" {
+				t.Errorf("wrong blank hit for %s %#v", id, tc)
+			}
+		}
+	}
+}

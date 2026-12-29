@@ -17,6 +17,10 @@ func tessZone(box image.Rectangle, t tessera.Placed, rev string) dashTile {
 		return z
 	}
 	z.entity, z.tess, z.tessGrant = t.Entity, t.I+1, t.PressGrant
+	if t.Detail && t.PressGrant == 0 {
+		d := tesseraDomain(t.Entity)
+		z.tessDetails = d == "todo" || d == "vacuum"
+	}
 	if l := t.Level; l != nil && !t.NoInline {
 		z.adjust = &dashboard.Adjust{Entity: t.Entity, Kind: l.Kind, Value: l.Value, Min: l.Min, Max: l.Max, Step: l.Step}
 	}
@@ -36,7 +40,7 @@ func (t *dashTile) tessCanHold() bool {
 func (t *dashTile) sameTessZone(other *dashTile) bool {
 	return t != nil && other != nil && t.tessRev == other.tessRev && t.entity == other.entity &&
 		t.tessVertical == other.tessVertical && t.tessReverse == other.tessReverse && t.tessTrack == other.tessTrack &&
-		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel &&
+		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel && t.tessDetails == other.tessDetails &&
 		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)
 }
 
