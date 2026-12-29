@@ -1062,7 +1062,11 @@ func (r *Receiver) answer(status string) Answer {
 		return 0
 	}
 	features := slices.Clone(r.caps.Features)
-	if r.managerLink() != 0 {
+	// Screen Manager 0.4.135 can learn about bar cards after its first send.
+	// Its appearance-only comparison omits the extra tiles. A full transaction
+	// on revision changes lets the second pass add or remove them safely.
+	barCards := r.managerLink() != 0
+	if barCards {
 		features = append(features, "button", "tile_press", "media_library", "calendar_detail", "bar_cards")
 	}
 	if r.groupLink("cover") != 0 {
@@ -1081,7 +1085,7 @@ func (r *Receiver) answer(status string) Answer {
 		Applied:  r.pending == nil && r.active != nil,
 
 		BarValues:         flag(r.caps.BarValues),
-		AppearanceUpdates: flag(r.caps.AppearanceUpdates),
+		AppearanceUpdates: flag(r.caps.AppearanceUpdates && !barCards),
 		GroupLamps:        flag(r.groupLink("light") != 0),
 		TileKeys:          flag(r.caps.TileKeys),
 		TileRepeats:       flag(r.caps.TileRepeats),

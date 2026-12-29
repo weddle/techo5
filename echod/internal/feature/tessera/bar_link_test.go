@@ -209,3 +209,26 @@ func TestHeaderTextUsesLinkedTilePrivacy(t *testing.T) {
 	send(`"op":"bar_value","targets":[3],"item":{"k":"text","d":2,"t":"Public"}`)
 	check("••••", "", "", "Public")
 }
+
+func TestHeaderCardsNeedLayoutForAppearanceChanges(t *testing.T) {
+	caps := testCaps()
+	caps.AppearanceUpdates, caps.BarValues = true, true
+	r := NewReceiver(caps, nil)
+	check := func(wantCards bool, wantAppearance int) {
+		t.Helper()
+		a := hello(t, r)
+		if slices.Contains(a.Features, "bar_cards") != wantCards || a.AppearanceUpdates != wantAppearance || a.BarValues != 1 {
+			t.Fatalf("cards %v, appearance %d, bar values %d", a.Features, a.AppearanceUpdates, a.BarValues)
+		}
+	}
+	r.managerEnabled(true)
+	check(false, 1)
+	leave := managerPeer(t)
+	check(true, 0)
+	r.managerEnabled(false)
+	check(false, 1)
+	r.managerEnabled(true)
+	check(true, 0)
+	leave()
+	check(false, 1)
+}
