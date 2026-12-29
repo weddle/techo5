@@ -44,3 +44,19 @@ func TestTesseraLampKeepsColorSeparateFromBrightness(t *testing.T) {
 		t.Fatal("changing just the color must preserve the brightness and clear white")
 	}
 }
+
+func TestTesseraLampExplicitIconAndLevel(t *testing.T) {
+	tile := Tile{Entity: "light.desk", State: "on", A: json.RawMessage(`{"brightness":300,"supported_color_modes":["brightness"]}`)}
+	opts := options{Icon: json.RawMessage(`"none"`)}
+	if p := describe(tile, opts, ""); p.Icon != "" || p.Value != "On" || p.Lamp.Brightness != -1 {
+		t.Errorf("hidden icon or invalid level became visible: %q %q", p.Icon, p.Value)
+	}
+	tile.Icon = json.RawMessage(`""`)
+	if got := describe(tile, opts, "").Icon; got != "lightbulb" {
+		t.Errorf("automatic fallback is %q", got)
+	}
+	tile.Icon = json.RawMessage(`"desk-lamp"`)
+	if got := describe(tile, opts, "").Icon; got != "desk-lamp" {
+		t.Errorf("custom glyph became %q", got)
+	}
+}

@@ -841,7 +841,7 @@ func describe(t Tile, o options, lang string) Placed {
 	if !ok {
 		name = defaultIcon(d, state, a)
 		switch {
-		case (d == "alarm_control_panel" || d == "timer") && string(icon) == `"none"`:
+		case (d == "alarm_control_panel" || d == "timer" || d == "light") && string(icon) == `"none"`:
 			name = ""
 		case t.Entity == "screen.settings":
 			name = "cog"
@@ -926,7 +926,7 @@ func (n NumberFormat) tileWords(lang, domain, state string, a map[string]any, su
 		}
 		return n.Label(state, unit)
 	case "light":
-		if b, ok := num(a, "brightness"); ok && state == "on" {
+		if b, ok := num(a, "brightness"); ok && state == "on" && b >= 0 && b <= 255 {
 			return say("tessera_on") + " · " + n.Percent(int(b/255*100+0.5))
 		}
 	case "cover":
