@@ -140,17 +140,9 @@ func (r *paint) tessSummary(b image.Rectangle, t tessera.Placed, p dashPal, card
 	// A short page link reads across to a chevron. Taller shortcuts
 	// stack the destination and caption under the badge. Both remain
 	// a single tile with one hit area.
-	if t.Shortcut && !t.Confirm {
-		if body.Dy() >= 84 && (t.Rows > 1 || t.FullPage || body.Dx() < 145 || body.Dy() > body.Dx()*3/2) {
-			r.tessFullSummary(body, t, p, card)
-			return
-		}
-		if t.Entity != "screen.settings" && body.Dx() >= 180 {
-			end := body
-			end.Min.X = end.Max.X - min(44, max(20, r.s(24)), body.Dy()/2)
-			r.tessKeyIcon("chevron-right", end, end.Dx(), p.sub)
-			body.Max.X = end.Min.X - pad/2
-		}
+	if t.Shortcut && !t.Confirm && body.Dy() >= 84 && (t.Rows > 1 || t.FullPage || body.Dx() < 145 || body.Dy() > body.Dx()*3/2) {
+		r.tessFullSummary(body, t, p, card)
+		return
 	}
 	if !t.Gone && len(t.Graph) != 0 && !t.Confirm && adj.entity != t.Entity && b.Dx() >= r.s(128) && b.Dy() >= r.s(86) {
 		graph := body
@@ -270,6 +262,11 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	show := t.Icon != "" && side >= 18 && (w >= 85 || center)
 	if center {
 		side = min(144, h*43/100, w/2)
+	} else if t.Shortcut && !t.Confirm && t.Entity != "screen.settings" && w >= 145 {
+		end := b
+		end.Min.X = end.Max.X - min(44, max(20, r.s(24)), h/2)
+		r.tessKeyIcon("chevron-right", end, end.Dx(), p.sub)
+		b.Max.X = end.Min.X
 	}
 	if show {
 		x, y := b.Min.X, b.Min.Y+(h-side)/2

@@ -12,7 +12,8 @@ import (
 
 func TestTesseraNavigationTiles(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
-	b := image.Rect(12, 12, 428, 206)
+	// A single cell on a five-column 1024×600 grid still reads across.
+	b := image.Rect(12, 12, 203, 184)
 	for _, c := range []struct {
 		entity, opts string
 		cue, active  bool
@@ -30,7 +31,7 @@ func TestTesseraNavigationTiles(t *testing.T) {
 		if z.r != b || (z.tess != 0) != c.active || z.ctl != "" || z.tessService != "" || z.tessGrant != 0 {
 			t.Fatalf("%s %s: body %+v", c.entity, c.opts, z)
 		}
-		ink := inkBounds(454, 232, func(r *renderer) {
+		ink := inkBounds(215, 196, func(r *renderer) {
 			p := r.tessPalette()
 			r.tessSummary(b, tile, p, p.card, dashAdjusting{})
 		})
