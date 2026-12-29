@@ -198,6 +198,7 @@ type options struct {
 	// How a camera's tile shows its picture: display live (else its icon), fit contain (the whole
 	// picture, else it fills the tile), overlay none (no name on it), refresh (seconds between pictures).
 	Display   string `json:"display"`
+	Flow      string `json:"flow"`
 	Seconds   bool   `json:"seconds"`
 	CoverLook string `json:"cover_look"`
 	CoverKind string `json:"cover_kind"`

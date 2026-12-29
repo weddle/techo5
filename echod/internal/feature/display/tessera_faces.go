@@ -117,7 +117,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			r.mdiIconIn("pause", image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dy()/5, b.Min.Y+b.Dy()/5), 16, p.sub)
 		}
 	case "screen.energy":
-		return r.tessEnergy(b, t, p, card), true
+		return r.tessEnergy(b, t, p, card, now), true
 	case "screen.energy_today", "screen.solar_today":
 		r.tessEnergyDay(b, t, p, card)
 	case "watch":

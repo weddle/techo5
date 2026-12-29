@@ -80,6 +80,7 @@ type Power struct {
 	Equipment []PowerLoad `json:"d"`
 	Sources   int         `json:"h"`
 	Watts     []float64   `json:"p"` // solar, grid in/out, battery out/in, household
+	Flows     []*float64  `json:"f"` // solar to home/grid/battery, grid to home/battery, battery to home/grid
 	Charge    *float64    `json:"c"`
 }
 
@@ -151,7 +152,7 @@ func faceOf(t Tile, o options) *Face {
 		return &Face{Kind: t.Entity, Style: o.Display, Seconds: o.Seconds, Rise: x.Rise, Set: x.Set}
 	case "screen.energy":
 		var p Power
-		f := &Face{Kind: t.Entity}
+		f := &Face{Kind: t.Entity, Style: o.Flow}
 		if json.Unmarshal(t.X, &p) == nil && p.Sources > 0 && len(p.Watts) == 6 {
 			f.Power = &p
 		}

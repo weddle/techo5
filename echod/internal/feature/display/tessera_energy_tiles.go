@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
@@ -57,7 +58,7 @@ func energyPart(b image.Rectangle, i, n, gap int) image.Rectangle {
 
 // Keep source icons large enough to be useful at one cell. Additional
 // room gets a strip of individual loads from the power diagram.
-func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) []dashTile {
+func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {
 	q := t.Face.Power
 	if t.Name == t.Entity {
 		t.Name = energyWord("home")
@@ -72,6 +73,9 @@ func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card 
 		if grant := t.EnergyLink(); grant != 0 && a.Dx() >= 32 && a.Dy() >= 30 {
 			zones = append(zones, dashTile{r: a, tess: t.I + 1, entity: t.Entity, tessGrant: grant, ctl: "energy:" + key})
 		}
+	}
+	if r.tessPowerDiagram(b, t, p, card, now, hit) {
+		return zones
 	}
 	if b.Dx() >= 225 && b.Dy() >= 156 && len(q.Equipment) > 0 {
 		line := tessBand(b, 73, 100)
