@@ -271,8 +271,10 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 		// Scale a crowded briefing down within a readable range. The
 		// larger local detail keeps the user's full reading size.
 		if !detail && need > b.Dx() {
-			px = max(12, px*2/3, px*b.Dx()/need)
-			gap, mf = max(3, px/3), faces(px)
+			// Tighten the column gap too. A pixel on either side can
+			// retain the last unit when the type is already at its floor.
+			px = max(12, px*3/5, px*b.Dx()/need)
+			gap, mf = max(3, px/4), faces(px)
 			if mf.body == nil || mf.bold == nil {
 				return 0, 1
 			}

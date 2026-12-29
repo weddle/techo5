@@ -274,6 +274,21 @@ func TestTesseraTemplateTable(t *testing.T) {
 			t.Errorf("row %d: label at %d, values end at %d/%d, want 0 and %d/%d", i, first, now, peak, edge, end)
 		}
 	}
+	// A single cell on a short, wide Panel. A clipped unit would
+	// make both versions of the reading look the same.
+	small := image.NewRGBA(image.Rect(0, 0, 113, 102))
+	card := newRenderer(small).tessPaint(480)
+	render := func(unit string) []byte {
+		payload := strings.Replace(x, `[0,"1234"],[0," W"]`, `[0,"1234 `+unit+`"]`, 1)
+		l := tessOneControl("screen.text", "ok", "{}", "{}", payload)
+		v := tessera.Place(l, 5, 2)
+		clear(small.Pix)
+		card.tessTile(small.Bounds(), v.Pages[0].Tiles[0], card.tessPalette(), dashAdjusting{}, time.Time{})
+		return slices.Clone(small.Pix)
+	}
+	if bytes.Equal(render("W"), render("V")) {
+		t.Error("compact table lost the unit of the final reading")
+	}
 }
 
 func TestTesseraTemplateNarrowColumns(t *testing.T) {
