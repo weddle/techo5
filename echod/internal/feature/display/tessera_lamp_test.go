@@ -233,3 +233,34 @@ func TestTesseraLampVisualHeading(t *testing.T) {
 		t.Fatalf("expected a large centered bulb above the power key, got %v", bulb)
 	}
 }
+
+func TestTesseraLampVisualTrack(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 640, 160)))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "light.desk", On: true,
+		Level: &tessera.Level{Kind: "brightness", Max: 100, Step: 1},
+		Lamp:  &tessera.Lamp{Dim: true, Auto: true}}
+	for _, tc := range []struct{ row, travel image.Rectangle }{
+		// Short rows have the number to the right. Tall ones stack it.
+		{image.Rect(9, 15, 219, 61), image.Rect(32, 15, 125, 61)},
+		{image.Rect(9, 15, 579, 110), image.Rect(29, 70, 560, 110)},
+	} {
+		for _, pct := range []int{-1, 0, 50, 100} {
+			clear(r.dst.Pix)
+			tile.Lamp.Brightness = pct
+			keys := r.tessControl("brightness", tc.row, tile, p, p.card, dashAdjusting{}, 1)
+			if len(keys) != 1 || keys[0].r != tc.row || keys[0].tessTrack != tc.travel {
+				t.Fatalf("reading %d has wrong target or travel in %v", pct, tc.row)
+			}
+			if pct < 0 {
+				continue
+			}
+			x := tc.travel.Min.X + (tc.travel.Dx()-1)*pct/100
+			y := tc.travel.Min.Y + tc.travel.Dy()/2
+			if keys[0].tessSlide(image.Point{}, x, y) != float64(pct) || r.dst.RGBAAt(x, y) != p.active {
+				t.Errorf("thumb and mapped reading disagree at %d%% in %v", pct, tc.row)
+			}
+		}
+	}
+}

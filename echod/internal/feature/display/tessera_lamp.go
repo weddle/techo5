@@ -204,7 +204,7 @@ func (r *paint) tessLampHeading(b image.Rectangle, t tessera.Placed, p dashPal, 
 
 // Paint the reading outside the track so that even a one-percent fill
 // has room for a thumb. A dimmer with no measured level is still usable.
-func (r *paint) tessBrightnessBar(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
+func (r *paint) tessBrightnessBar(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) image.Rectangle {
 	level, moving := lampLevel(t, adj)
 	known := level >= 0 && (t.On || moving)
 	text := "—"
@@ -223,17 +223,21 @@ func (r *paint) tessBrightnessBar(b image.Rectangle, t tessera.Placed, p dashPal
 	r.tessOptionText(label, text, min(60, label.Dy()*3/4), true, p.text)
 	thumb := float64(min(23, track.Dy()/2-1, track.Dx()/5))
 	if thumb < 2 {
-		return
+		return image.Rectangle{}
 	}
 	y := float64(track.Min.Y+track.Max.Y) / 2
 	left, right := float64(track.Min.X)+thumb+1, float64(track.Max.X)-thumb-1
 	r.aaLine(left, y, right, y, thumb*1.5, lerp(card, p.text, .22))
+	// Keep the entire row as a target, but use the actual centers of
+	// the handle at 0% and 100% for its inclusive travel.
+	travel := image.Rect(int(left), track.Min.Y, int(right)+1, track.Max.Y)
 	if !known {
-		return
+		return travel
 	}
 	x := left + (right-left)*float64(level)/100
 	r.aaLine(left, y, x, y, thumb*1.5, p.active)
 	r.aaDisc(x, y, thumb, rgb(0x181a1d))
 	r.aaDisc(x, y, thumb*.86, rgb(0xffffff))
 	r.aaDisc(x, y, thumb*.61, p.active)
+	return travel
 }
