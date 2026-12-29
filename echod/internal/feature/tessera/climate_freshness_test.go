@@ -114,6 +114,9 @@ func TestClimateRangePanelOnly(t *testing.T) {
 		t.Fatal("missing detail-only card")
 	}
 	s.recv.feed.until = time.Now()
+	if c := s.View(time.Now()).Panel.Tile.Comfort; c.Low == nil || c.High == nil || c.Range != nil {
+		t.Fatal("expired pair should be read-only")
+	}
 	PanelNav(0, id, rev1, "panel-high")
 	Control(0, id, "range:high:down")
 	if len(got()) != 0 {

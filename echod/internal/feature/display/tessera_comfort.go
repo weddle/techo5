@@ -201,8 +201,14 @@ func (c *tessInfo) comfortTarget(b image.Rectangle, keyH int, adj dashAdjusting)
 	}
 	x := (b.Min.X + b.Max.X - w) / 2
 	y := (b.Min.Y + b.Max.Y - keyH) / 2
-	c.button(image.Rect(b.Min.X, y, x-c.gap, y+keyH), infoKey{id: down, icon: "minus"})
-	c.button(image.Rect(x+w+c.gap, y, b.Max.X, y+keyH), infoKey{id: up, icon: "plus"})
+	// A stale pair stays readable. Only a live pair owns +/- hit zones,
+	// each tied to both of the targets shown when the finger landed.
+	if f.Low == nil || f.Range != nil {
+		c.button(image.Rect(b.Min.X, y, x-c.gap, y+keyH), infoKey{id: down, icon: "minus"})
+		c.zones[len(c.zones)-1].tessRange = f.Range
+		c.button(image.Rect(x+w+c.gap, y, b.Max.X, y+keyH), infoKey{id: up, icon: "plus"})
+		c.zones[len(c.zones)-1].tessRange = f.Range
+	}
 	center := image.Rect(x, b.Min.Y, x+w, b.Max.Y)
 	if t.Level != nil && t.Level.Kind == "humidity" {
 		c.humidityDial(center, adj)

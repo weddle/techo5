@@ -1,6 +1,7 @@
 package tessera
 
 import (
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -184,13 +185,13 @@ func (s *Screen) bindRanges(v *View, session uint64, now time.Time) {
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
-			if p.Comfort == nil || p.Comfort.Stepper == nil {
+			if p.Comfort == nil || p.Comfort.Range == nil {
 				continue
 			}
 			t := &s.recv.active.Tiles[p.I]
-			q := p.Comfort.Stepper
+			q := p.Comfort.Range
 			if v.FeedStale || !s.rangeCurrent(t, q.values(), now) {
-				p.Comfort.Stepper = nil
+				p.Comfort.Range, p.Comfort.Stepper = nil, nil
 				continue
 			}
 			q.source = s.recv.feed.lifetime
@@ -207,8 +208,8 @@ func (s *Screen) showRanges(v *View) {
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
-			if p.Comfort != nil && p.Comfort.Stepper != nil {
-				p.Comfort.Stepper.Cooling = s.highSelected(p.I, p.Entity, v.Rev)
+			if p.Comfort != nil && p.Comfort.Range != nil {
+				p.Comfort.Range.Cooling = s.highSelected(p.I, p.Entity, v.Rev)
 			}
 		}
 	}
@@ -225,10 +226,14 @@ func (q *ClimateStep) Press(i int, entity, rev, key string) {
 		return
 	}
 	p := describe(t, tileOptions(t), screenLang())
-	if p.Comfort == nil || p.Comfort.Stepper == nil {
+	if p.Comfort == nil || p.Comfort.Range == nil {
 		return
 	}
-	shown := p.Comfort.Stepper
+	panel := strings.HasPrefix(key, "range:")
+	if !panel && p.Comfort.Stepper == nil {
+		return
+	}
+	shown := p.Comfort.Range
 	r := s.recv
 	r.mu.Lock()
 	fresh := s.preview || !r.feedStale(now)
@@ -237,6 +242,12 @@ func (q *ClimateStep) Press(i int, entity, rev, key string) {
 	shown.session = r.touchSession.Load()
 	r.mu.Unlock()
 	if !fresh {
+		return
+	}
+	if panel {
+		if s.panelControls(&p, i, rev) && q.Same(shown) {
+			s.requestRange(i, raw, rev, *q, key, now)
+		}
 		return
 	}
 	s.mu.Lock()
@@ -253,11 +264,16 @@ func (q *ClimateStep) Press(i int, entity, rev, key string) {
 	}
 	s.mu.Unlock()
 	if key == "range-up" || key == "range-down" {
-		s.requestRange(i, raw, rev, *q, key == "range-up", now)
+		s.requestRange(i, raw, rev, *q, key, now)
 	}
 }
 
-func (s *Screen) requestRange(i int, raw Tile, rev string, q ClimateStep, up bool, now time.Time) {
+func (s *Screen) requestRange(i int, raw Tile, rev string, q ClimateStep, key string, now time.Time) {
+	side := "range:" + q.Target().Kind + ":"
+	up := key == "range-up" || key == side+"up"
+	if !up && key != "range-down" && key != side+"down" {
+		return
+	}
 	values, ok := q.next(up)
 	if !ok {
 		return

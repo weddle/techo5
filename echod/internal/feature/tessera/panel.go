@@ -189,6 +189,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	s.mu.Lock()
 	ref := s.panel
 	inGroup := ref != nil && ref.cover.member != 0
+	high := ref != nil && ref.mode == "high"
 	s.mu.Unlock()
 	if inGroup {
 		// A touch on the parent must not survive opening a member.
@@ -204,8 +205,8 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 		return false
 	}
 	p.Controls = panelRows(*p)
-	if p.Comfort != nil {
-		p.Comfort.highSelected = ref.mode == "high"
+	if p.Comfort != nil && p.Comfort.Range != nil {
+		p.Comfort.Range.Cooling = high
 	}
 	return true
 }

@@ -112,3 +112,43 @@ func TestTesseraRangeFit(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraPopupRangeIdentity(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	const id = "climate.room"
+	got := tessCalls(t)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	plus := func(attrs string) dashTile {
+		t.Helper()
+		l := tessOneControl(id, "heat_cool", attrs, `{"tap":"detail","inline":"none"}`, "")
+		tessera.Preview(l, 4, 3)
+		if !tessera.OpenPanel(0, id, l.Rev) {
+			t.Fatal("missing detail card")
+		}
+		v, _ := tessera.Current()
+		if v.Panel.Tile.Comfort.Stepper != nil {
+			t.Fatal("unexpected inline stepper")
+		}
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+		zones, _ := r.dash()
+		for _, z := range zones {
+			if z.ctl == "range:low:up" {
+				return z
+			}
+		}
+		t.Fatal("missing low plus")
+		return dashTile{}
+	}
+	before := plus(tessRangeData)
+	after := plus(strings.Replace(tessRangeData, "24.5", "26.5", 1))
+	d.tessTapZone(&before)
+	if before.sameTessZone(&after) || len(got()) != 0 {
+		t.Fatal("popup tap survived a change to the other target")
+	}
+	d.tessTapZone(&after)
+	if len(got()) != 1 || got()[0].Templates["target_temp_low"] != "{{ 19 }}" || got()[0].Templates["target_temp_high"] != "{{ 26.5 }}" {
+		t.Fatal("current detail-only range did not step")
+	}
+}

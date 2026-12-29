@@ -15,8 +15,8 @@ type ComfortCard struct {
 	Current, Humidity   *float64
 	Low, High           *Level
 	Rows                []ComfortRow
-	Stepper             *ClimateStep
-	highSelected        bool
+	Range               *ClimateStep // live panel controls, including detail-only tiles
+	Stepper             *ClimateStep // same pair when also enabled on the grid
 }
 
 type ComfortRow struct {
@@ -109,8 +109,11 @@ func (p *Placed) climateData(a map[string]any) {
 	c.Low, c.High, paired = climateTargets(a, p.State, bits, p.Level)
 	if paired {
 		p.Level = nil
-		if c.Low != nil && bits&climateRange != 0 && p.Detail && !p.NoInline && slices.Contains(p.Controls, "setpoint") {
-			c.Stepper = &ClimateStep{Low: *c.Low, High: *c.High, state: p.State, unit: c.Unit}
+		if c.Low != nil {
+			c.Range = &ClimateStep{Low: *c.Low, High: *c.High, state: p.State, unit: c.Unit}
+			if bits&climateRange != 0 && p.Detail && !p.NoInline && slices.Contains(p.Controls, "setpoint") {
+				c.Stepper = c.Range
+			}
 		}
 	} else if explicit && bits&climateTarget == 0 || !validTarget(a, p.Level) {
 		p.Level = nil
@@ -162,15 +165,8 @@ func (s *Screen) comfortControl(i int, raw, t Tile, rev string, p Placed, key st
 				s.setLevel(i, raw, t, rev, v, now)
 			}
 		}
-	case strings.HasPrefix(key, "range:") && c.Low != nil && c.High != nil:
-		side := "low"
-		if c.highSelected {
-			side = "high"
-		}
-		if key == "range:"+side+":up" || key == "range:"+side+":down" {
-			q := ClimateStep{Low: *c.Low, High: *c.High, Cooling: c.highSelected, state: p.State}
-			s.requestRange(i, raw, rev, q, strings.HasSuffix(key, ":up"), now)
-		}
+	case strings.HasPrefix(key, "range:") && c.Range != nil:
+		s.requestRange(i, raw, rev, *c.Range, key, now)
 	default:
 		kind, value, ok := strings.Cut(key, ":")
 		if !ok {

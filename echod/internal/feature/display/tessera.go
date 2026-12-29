@@ -967,6 +967,8 @@ func (d *Display) tessTapZone(t *dashTile) {
 				} else {
 					tessera.Edit(t.tess-1, t.entity, t.tessRev, t.ctl)
 				}
+			} else if t.tessRange != nil {
+				t.tessRange.Press(t.tess-1, t.entity, t.tessRev, t.ctl)
 			} else if strings.HasPrefix(t.ctl, "panel-") {
 				tessera.PanelNav(t.tess-1, t.entity, t.tessRev, t.ctl)
 			} else {
