@@ -161,6 +161,9 @@ func capabilities(g grid) Capabilities {
 			"plugins", "vacuum_card", "vacuum_tile", "short_values", "weather_hours", "media_rows", "energy_history",
 			"text_card", "todo_card", "clock_library", "light_presets",
 			"light_glow", "weather_sky", "cover_window", "cover_rows", "sections", "places",
+			// Editor hints for screens outside the board catalogue. The Dock is
+			// local, and only eligible plain-text helpers can be edited.
+			"dock", "text_edit",
 		},
 		PluginAPI: pluginAPI,
 		Plugins:   slices.Clone(builtInPlugins),
