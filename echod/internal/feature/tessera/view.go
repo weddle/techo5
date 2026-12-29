@@ -37,6 +37,7 @@ type View struct {
 // tiles where they sit, and its top bar.
 type PageView struct {
 	ID          string
+	Icon        string
 	HomeControl bool
 	Title       string
 	Excluded    bool
@@ -236,7 +237,8 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 	}
 	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home}
 	for _, p := range l.Pages {
-		v.Pages = append(v.Pages, PageView{ID: p.ID, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: barItems(p.Items)})
+		icon, _ := iconName(p.Icon)
+		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: barItems(p.Items)})
 	}
 	cells := cols * rows
 	lang := screenLang()
@@ -537,9 +539,10 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 
-	// The icon: the one the state message worked out, else the tile's own, else its domain's.
+	// The initial o.icon is already resolved by the sender. Once a state
+	// message clears it explicitly, never resurrect the old glyph.
 	name, ok := iconName(t.Icon)
-	if !ok {
+	if len(t.Icon) == 0 {
 		name, ok = iconName(o.Icon)
 	}
 	if t.Entity == "screen.button" {
@@ -1044,6 +1047,16 @@ func defaultIcon(domain, state string, a map[string]any) string {
 		return "lock-open-variant"
 	case "climate":
 		return "thermostat"
+	case "water_heater":
+		return "water-boiler"
+	case "todo":
+		return "format-list-checks"
+	case "text", "input_text":
+		return "form-textbox"
+	case "image":
+		return "image"
+	case "remote":
+		return "remote"
 	case "media_player":
 		return "speaker"
 	case "weather":

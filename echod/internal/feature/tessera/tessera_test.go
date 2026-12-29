@@ -94,7 +94,8 @@ func TestEntitiesFollowTheSwitch(t *testing.T) {
 	// The add-on reads the Screen features by that name, as words it takes (core.FEATURES_TEXT); own_pictures is what
 	// lets a layout have camera tiles.
 	words := regexp.MustCompile(`^[a-z][a-z0-9_]{0,15}(?: [a-z][a-z0-9_]{0,15}){0,7}$`)
-	if f := tt.features.Get(); tt.features.Name != "Screen features" || !words.MatchString(f) || !slices.Contains(strings.Fields(f), "own_pictures") {
+	if f := tt.features.Get(); tt.features.Name != "Screen features" || !words.MatchString(f) ||
+		!slices.Contains(strings.Fields(f), "own_pictures") || !slices.Contains(strings.Fields(f), "all_icons") {
 		t.Errorf("features %q named %q", f, tt.features.Name)
 	}
 	acts := tt.Actions()

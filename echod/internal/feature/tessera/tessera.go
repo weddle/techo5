@@ -23,7 +23,7 @@ func init() {
 
 // firmwareClaim is the Tessera firmware version the screen reports. The add-on turns some of what it
 // offers on by this number rather than by the hello, and speaks the second protocol only to 0.3.0 and
-// later, so a screen that says nothing, or something low, is sent nothing it can use. It is the release
+// later, so a screen that says nothing, or something low, is sent nothing it can use. It is the
 // compatibility level for the catalogue (including text, lists and water heaters).
 // Modules are negotiated separately in the hello. This is not a TECHO5 version.
 const firmwareClaim = "0.72.0"
@@ -31,8 +31,9 @@ const firmwareClaim = "0.72.0"
 // featuresClaim is what the screen says it can do, in the add-on's Screen features words: its backlight dims and
 // goes dark, as the add-on takes a screen of no board of its own to, and it draws a camera's picture on the
 // camera's tile itself (own_pictures), from Home Assistant with the device's token (display/tessera_camera.go),
-// so the add-on lets a layout have camera tiles while it sends the screen no pictures.
-const featuresClaim = "dimmable standby own_pictures"
+// when the sender permits it. The installed MDI font covers the entire icon table.
+// all_icons is the proposed sender hint in #1267. Older senders ignore it.
+const featuresClaim = "dimmable standby own_pictures all_icons"
 
 // path is where the layout in force is kept. A variable so a test keeps it somewhere harmless.
 var path = filepath.Join(layout.StateDir, "tessera-layout.json")

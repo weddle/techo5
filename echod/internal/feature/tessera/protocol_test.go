@@ -673,6 +673,36 @@ func TestBarAddressesAndValuesAreExplicit(t *testing.T) {
 	}
 }
 
+func TestTesseraValueCanCarryOrClearAnIcon(t *testing.T) {
+	r, _, seq := committed(t)
+	for _, c := range []struct{ tail, want string }{
+		{`,"icon":"F12D3"`, "garage-variant"},
+		{"", "garage-variant"},
+		{`,"icon":""`, ""},
+	} {
+		seq++
+		a := r.Receive(packet(seq, rev1, `"op":"value","i":1,"entity":"sensor.outside","state":"15"`+c.tail))
+		if a.Status != StatusSynced {
+			t.Fatal(a.Status)
+		}
+		tile := r.Layout().Tiles[1]
+		if icon, _ := iconName(tile.Icon); icon != c.want || !bytes.Contains(tile.A, []byte("°C")) {
+			t.Fatalf("icon %q, want %q with units preserved", icon, c.want)
+		}
+	}
+}
+
+func TestTesseraPartialTextUpdateMustConfirmMode(t *testing.T) {
+	r, _, seq := committed(t)
+	l := r.Layout()
+	l.Tiles[1] = Tile{I: 1, Entity: "text.note", State: "safe", A: json.RawMessage(`{"mode":"text"}`)}
+	r.Restore(l)
+	r.Receive(packet(seq+1, rev1, `"op":"state","i":1,"state":"private"`))
+	if got := r.Layout().Tiles[1].State; got != "••••" {
+		t.Fatal("text without a fresh mode visible")
+	}
+}
+
 func TestReceiverCapabilitiesAreSnapshots(t *testing.T) {
 	c := testCaps()
 	c.Plugins = []Plugin{{ID: "test", Tiles: []string{"clock"}}}

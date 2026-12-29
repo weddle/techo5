@@ -704,7 +704,9 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		return r.refuse(errInvalid)
 	}
 	if short {
-		if !strings.HasPrefix(t.Entity, "sensor.") || t.A != nil || t.X != nil || t.Name != "" || t.History != nil || t.Icon != nil {
+		// A sensor's resolved icon can change with the reading. The sender
+		// includes it only when changed, including "" to clear it.
+		if !strings.HasPrefix(t.Entity, "sensor.") || t.A != nil || t.X != nil || t.Name != "" || t.History != nil {
 			return r.refuse(errInvalid)
 		}
 	} else if t.Entity != "" && t.A != nil {
@@ -717,7 +719,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		old.Name = t.Name
 	}
 	old.State = t.State
-	if t.A != nil {
+	if t.A != nil || domain(old.Entity) == "text" || domain(old.Entity) == "input_text" {
 		old.A = t.A
 	}
 	if t.X != nil {

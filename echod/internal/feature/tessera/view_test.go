@@ -133,6 +133,10 @@ func TestTheStatesIconWinsOverTheTiles(t *testing.T) {
 	if p.Icon != "lightbulb-outline" {
 		t.Errorf("icon %q, want the state's", p.Icon)
 	}
+	p = describe(Tile{Entity: "fan.a", State: "on", Icon: json.RawMessage(`""`)}, options{Icon: json.RawMessage(`"F0335"`)}, "")
+	if p.Icon != "fan" {
+		t.Fatalf("cleared glyph resurrected as %q", p.Icon)
+	}
 }
 
 func TestBarItems(t *testing.T) {

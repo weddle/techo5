@@ -289,6 +289,10 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	if title == "" {
 		title = v.Title
 	}
+	if p.Icon != "" {
+		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+r.s(36), bar.Max.Y), 32, pal.accent)
+		x += r.s(44)
+	}
 	right := r.w - side
 	clock := true
 	for _, it := range p.Bar {
