@@ -258,7 +258,12 @@ func (r *paint) standingDimmer(b image.Rectangle, row lampRow, p dashPal, number
 	if row.value > 0 {
 		fill := track
 		fill.Min.Y = track.Max.Y - max(2, track.Dy()*int(row.value)/100)
-		r.roundFill(fill, min(rad, float64(fill.Dy())/2), p.active, lerp(p.active, p.card, .2))
+		// Clip the same rounded track at the level. A short rounded
+		// rectangle of its own would protrude past the bottom corners.
+		dst := r.dst
+		r.dst = dst.SubImage(fill).(*image.RGBA)
+		r.roundFill(track, rad, p.active, lerp(p.active, p.card, .2))
+		r.dst = dst
 	}
 	if row.value < 0 {
 		return track

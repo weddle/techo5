@@ -296,3 +296,20 @@ func TestTesseraGlowColorRange(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraLampVisualStandingCorners(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 640, 600)
+	img := image.NewRGBA(b)
+	r := newRenderer(img)
+	p := r.tessPalette()
+	at := r.standingDimmer(b, lampRow{value: 1}, p, tessera.NumberFormat{})
+	for _, x := range []int{at.Min.X + 4, at.Max.X - 5} {
+		if img.RGBAAt(x, at.Max.Y-2).A != 0 {
+			t.Fatal("a low level extends beyond the rounded track")
+		}
+	}
+	if r.dst != img || img.RGBAAt(at.Min.X+at.Dx()/2, at.Max.Y-2) != lerp(p.active, p.card, .2) {
+		t.Fatal("lost the low fill or retained its clip")
+	}
+}
