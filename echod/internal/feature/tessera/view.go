@@ -168,6 +168,10 @@ type options struct {
 	Display   string `json:"display"`
 	Seconds   bool   `json:"seconds"`
 	CoverLook string `json:"cover_look"`
+	CoverKind string `json:"cover_kind"`
+	Closes    string `json:"closes"`
+	Fabric    string `json:"fabric"`
+	TiltOpen  string `json:"tilt_open"`
 	Fit       string `json:"fit"`
 	Overlay   string `json:"overlay"`
 	Refresh   int    `json:"refresh"`

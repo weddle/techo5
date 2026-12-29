@@ -15,6 +15,7 @@ type Face struct {
 	Kind, Style         string
 	Seconds             bool
 	Air                 *Air
+	Window              *Window
 	Meter               *Meter
 	Agenda              *Agenda
 	Power               *Power
@@ -30,6 +31,47 @@ type Air struct {
 	Cloud *float64 `json:"c"`
 	Rain  *float64 `json:"r"`
 	Wind  *float64 `json:"w"`
+}
+
+// Window holds visual state only. In particular an access cover may have
+// a reported position but must never acquire a slider on that account.
+type Window struct {
+	Kind, Closes, Fabric string
+	Position, Tilt       float64
+}
+
+func coverWindow(t Tile, o options) *Face {
+	a := attrs(t.A)
+	position, hasPosition := num(a, "current_position")
+	tilt, hasTilt := num(a, "current_tilt_position")
+	if !hasPosition && !hasTilt {
+		return nil
+	}
+	if !hasPosition {
+		position = 0
+	}
+	if !hasTilt {
+		tilt = -1
+	} else if o.TiltOpen == "50" {
+		tilt = 100 - math.Abs(2*tilt-100)
+	}
+	kind, closes := o.CoverKind, o.Closes
+	if kind == "" || kind == "auto" {
+		kind = str(a, "device_class")
+	}
+	if closes == "" || closes == "auto" {
+		switch kind {
+		case "curtain":
+			closes = "sides"
+		case "gate":
+			closes = "left"
+		default:
+			closes = "top"
+		}
+	}
+	var x struct{ Rise, Set string }
+	_ = json.Unmarshal(t.X, &x)
+	return &Face{Kind: "window", Style: o.CoverLook, Rise: x.Rise, Set: x.Set, Window: &Window{Kind: kind, Closes: closes, Fabric: o.Fabric, Position: position, Tilt: tilt}}
 }
 
 type Meter struct {
@@ -190,11 +232,7 @@ func faceOf(t Tile, o options) *Face {
 			return &Face{Kind: "glow"}
 		}
 	case "cover":
-		if o.CoverLook == "window" {
-			var x struct{ Rise, Set string }
-			_ = json.Unmarshal(t.X, &x)
-			return &Face{Kind: "window", Rise: x.Rise, Set: x.Set}
-		}
+		return coverWindow(t, o)
 	case "sensor":
 		if o.Display == "meter" {
 			var opts struct{ Meter string }

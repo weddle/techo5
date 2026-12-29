@@ -65,6 +65,8 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	switch f.Kind {
 	case "document":
 		r.tessDocument(b, t, p, now, -1)
+	case "sky":
+		r.tessSky(box, t, p, now)
 	case "screen.clock", "screen.nightstand":
 		return r.tessClock(b, t, p, card, now), true
 	case "meter":
@@ -78,14 +80,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		if len(t.Controls) > 0 {
 			return nil, false
 		}
-		left := f.Remaining
-		if f.End > 0 {
-			left = int(max(0, min(int64(35999999), f.End-now.Unix())))
-		}
-		s := fmt.Sprintf("%d:%02d", left/60, left%60)
-		if left >= 3600 {
-			s = fmt.Sprintf("%d:%02d:%02d", left/3600, left/60%60, left%60)
-		}
+		left, s := tessCountdown(f, now)
 		r.tessLine(tessBand(b, 0, 30), t.Name, r.s(25), false, p.sub)
 		r.tessLine(tessBand(b, 29, 82), s, r.s(72), true, p.text)
 		ink := p.accent
@@ -120,6 +115,17 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		return nil, false
 	}
 	return nil, true
+}
+
+func tessCountdown(f *tessera.Face, now time.Time) (int, string) {
+	left := f.Remaining
+	if f.End > 0 {
+		left = int(max(0, min(int64(35999999), f.End-now.Unix())))
+	}
+	if left >= 3600 {
+		return left, fmt.Sprintf("%d:%02d:%02d", left/3600, left/60%60, left%60)
+	}
+	return left, fmt.Sprintf("%d:%02d", left/60, left%60)
 }
 
 func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {

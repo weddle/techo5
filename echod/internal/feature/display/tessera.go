@@ -575,6 +575,15 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	value := t.Value
 	sliding := t.Level != nil && adj.entity == t.Entity && adj.kind == t.Level.Kind
 	controls := tessControlRows(t)
+	scene := t.Face != nil && !t.Confirm && !t.Gone && (t.Face.Kind == "glow" || t.Face.Kind == "window")
+	if scene {
+		r.tessBackdrop(b, t, pal, card, now, adj)
+		if t.Face.Kind == "glow" {
+			pal.sub = pal.text
+		}
+	} else if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
+		_, value = tessCountdown(t.Face, now)
+	}
 	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls); ok {
 		return compact
 	}
@@ -587,7 +596,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		a := dashboard.Adjust{Kind: l.Kind}
 		if sliding && len(controls) == 0 {
 			fill := image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(float64(b.Dx())*frac), b.Max.Y)
-			if fill.Dx() > 0 {
+			if fill.Dx() > 0 && !scene {
 				c := lerp(card, pal.active, 0.35)
 				r.roundFill(fill, pal.rad, c, c)
 			}
