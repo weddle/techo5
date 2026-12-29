@@ -917,18 +917,26 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		return nil
 	}
 	frac := tessFrac(v, l.Min, l.Max)
-	r.roundFill(a, float64(a.Dy())/2, key, key)
-	r.roundFillClip(a, float64(a.Dy())/2, a.Min.X+int(float64(a.Dx())*frac), lerp(card, pal.active, 0.55))
-	pad := max(2, min(a.Dy()/6, a.Dx()/12))
-	text := a
-	text.Min.X += pad
-	text.Max.X -= pad
-	if a.Dx() >= 76 {
-		side := min(a.Dy(), a.Dx()/3)
-		r.tessKeyIcon(icon, image.Rect(text.Min.X, a.Min.Y, text.Min.X+side, a.Max.Y), side/2, pal.text)
-		text.Min.X += side
+	if l.Kind == "value" || l.Kind == "humidity" || l.Kind == "percentage" {
+		label := tessLevelLabel(t, l, v)
+		if l.Kind == "percentage" && t.Fan != nil && !t.On && !(adj.entity == t.Entity && adj.kind == l.Kind) {
+			icon, label = "fan-off", fanWord("off")
+		}
+		r.tessLevelBar(a, t, l.Kind, icon, label, frac, pal, card)
+	} else {
+		r.roundFill(a, float64(a.Dy())/2, key, key)
+		r.roundFillClip(a, float64(a.Dy())/2, a.Min.X+int(float64(a.Dx())*frac), lerp(card, pal.active, 0.55))
+		pad := max(2, min(a.Dy()/6, a.Dx()/12))
+		text := a
+		text.Min.X += pad
+		text.Max.X -= pad
+		if a.Dx() >= 76 {
+			side := min(a.Dy(), a.Dx()/3)
+			r.tessKeyIcon(icon, image.Rect(text.Min.X, a.Min.Y, text.Min.X+side, a.Max.Y), side/2, pal.text)
+			text.Min.X += side
+		}
+		r.tessLine(text, tessLevelLabel(t, l, v), min(32, a.Dy()/2), true, pal.text)
 	}
-	r.tessLine(text, tessLevelLabel(t, l, v), min(32, a.Dy()/2), true, pal.text)
 	z := zone(a, "slider")
 	z.adjust = &l
 	return []dashTile{z}

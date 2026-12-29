@@ -397,10 +397,10 @@ func (c *tessInfo) humidityDial(b image.Rectangle, adj dashAdjusting) {
 	start, sweep := .75*math.Pi, 1.5*math.Pi
 	at := func(n float64) float64 { return start + sweep*tessFrac(n, l.Min, l.Max) }
 	rail := lerp(c.pal.card, c.pal.sub, .2)
-	blue := tessLegible(swatches["blue"], rail, c.pal)
+	accent := tessLevelColor(t, "humidity", c.pal, rail)
 	c.aaRing(cx, cy, radius, wide, start, start+sweep, rail)
 	if v > l.Min {
-		c.aaRing(cx, cy, radius, wide, start, at(v), blue)
+		c.aaRing(cx, cy, radius, wide, start, at(v), accent)
 	}
 	if h := t.Comfort.Humidity; h != nil && *h >= l.Min && *h <= l.Max {
 		a := at(*h)

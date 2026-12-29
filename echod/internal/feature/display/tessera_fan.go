@@ -16,6 +16,7 @@ func (r *paint) tessFanCard(p *tessera.Panel, rev string, adj dashAdjusting, pal
 	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(20, min(r.w, r.h)/52))}
 	t := p.Tile
 	f := t.Fan
+	c.pal.accent = tessLevelColor(t, "percentage", pal, pal.card)
 	var top []infoKey
 	if f.Power != "" {
 		top = append(top, infoKey{id: f.Power, icon: "power", active: t.On})
@@ -41,24 +42,31 @@ func (r *paint) tessFanCard(p *tessera.Panel, rev string, adj dashAdjusting, pal
 	b.Max.Y = label.Min.Y
 	c.card(b, min(float64(c.gap*2), pal.rad), pal.card)
 	speed := f.Percentage
+	adjusting := t.Level != nil && adj.entity == t.Entity && adj.kind == "percentage"
 	if t.Level != nil {
-		if adj.entity == t.Entity && adj.kind == "percentage" {
+		if adjusting {
 			speed = int(math.Round(max(0, min(100, adj.value))))
 		}
 		c.fanSlider(b.Inset(c.gap), speed)
 	} else {
 		icon, ink := "fan-off", pal.sub
 		if t.On {
-			icon, ink = "fan", pal.accent
+			icon, ink = "fan", c.pal.accent
 		}
 		c.tessKeyIcon(icon, b, min(104, min(b.Dx(), b.Dy())/2), ink)
 	}
-	status := fanWord(t.State)
-	if speed >= 0 {
-		status = t.Numbers.Percent(speed)
-	}
+	status := tessFanStatus(t, speed, adjusting)
 	c.tessLine(label, status, min(52, label.Dy()*2/3), true, pal.text)
 	r.setDash(c.zones, r.h)
+}
+
+// A stopped fan can retain its previous percentage. The reported
+// power state takes precedence until the user previews a new speed.
+func tessFanStatus(t tessera.Placed, speed int, adjusting bool) string {
+	if speed >= 0 && (t.On || adjusting) {
+		return t.Numbers.Percent(speed)
+	}
+	return fanWord(t.State)
 }
 
 func (c *tessInfo) fanSlider(b image.Rectangle, speed int) {

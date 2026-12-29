@@ -481,6 +481,9 @@ func tessControlReading(t tessera.Placed, rows []string) (status, reading string
 		return t.Value, ""
 	}
 	if t.Fan != nil && slices.Contains(rows, "speed") {
+		if !t.On {
+			return "", ""
+		}
 		return fanWord(t.State), ""
 	}
 	f := t.Comfort

@@ -4,6 +4,7 @@ package display
 
 import (
 	"image"
+	"image/color"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -82,4 +83,41 @@ func (t *dashTile) tessSlide(at image.Point, x, y int) float64 {
 		delta = -delta
 	}
 	return a.Snap(a.Value + float64(delta)/float64(max(1, length))*(a.Max-a.Min))
+}
+
+// Match the badge on fan and number helpers. Humidity has a blue target
+// in its detail dial. Keep a sender's explicit tint on either surface.
+func tessLevelColor(t tessera.Placed, kind string, pal dashPal, card color.RGBA) color.RGBA {
+	if c, ok := swatches[t.Background]; ok {
+		return tessLegible(c, card, pal)
+	}
+	if kind == "humidity" {
+		return tessLegible(swatches["blue"], card, pal)
+	}
+	return tessSignal(t, pal, card)
+}
+
+// The track and the fill share one foreground. Keeping both readable
+// avoids a half-lit label when the fill boundary crosses the numerals.
+func (r *paint) tessLevelBar(b image.Rectangle, t tessera.Placed, kind, icon, label string, frac float64, pal dashPal, card color.RGBA) {
+	accent := tessLevelColor(t, kind, pal, card)
+	rail, fill := lerp(card, accent, .16), lerp(card, accent, .70)
+	for i := 0; i < 8 && colorContrast(fill, pal.text) < 4.5; i++ {
+		fill = lerp(fill, card, .12)
+	}
+	radius := float64(min(b.Dy(), b.Dx())) / 3
+	edge := b.Min.X + int(float64(b.Dx())*frac)
+	r.roundFill(b, radius, rail, rail)
+	r.roundFillClip(b, radius, edge, fill)
+	pad := max(2, min(b.Dy()/6, b.Dx()/14))
+	text := b
+	text.Min.X += pad
+	text.Max.X -= pad
+	side := min(b.Dy(), b.Dx()/4)
+	if b.Dx() >= 82 && text.Dx()-side >= r.width(r.textFacePx(true, 14), label) {
+		area := image.Rect(text.Min.X, b.Min.Y, text.Min.X+side, b.Max.Y)
+		r.tessKeyIcon(icon, area, side*3/5, pal.text)
+		text.Min.X += side
+	}
+	r.tessOptionText(text, label, min(72, b.Dy()*3/5), true, pal.text)
 }
