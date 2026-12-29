@@ -65,9 +65,11 @@ var fetchTessCover = func(ctx context.Context, entity string) ([]byte, error) {
 	return hass.Get().FetchURLContext(ctx, "/api/media_player_proxy/"+url.PathEscape(entity))
 }
 
-// tessCoverBig is whether a player's tile is big enough for its cover: more than one cell.
+// A control-only card leaves its right edge free for a fader. The full
+// player requests a separate square image. Honor explicit cover style
+// even at one cell, and keep large legacy tiles with implicit artwork.
 func tessCoverBig(t tessera.Placed) bool {
-	return t.Cols >= 2 || t.Rows >= 2
+	return t.Display == "cover" || (t.Cols >= 2 || t.Rows >= 2) && len(t.Controls) == 0 && (t.Media == nil || !t.Media.Full)
 }
 
 // frame is entity's cover named mark at size, nil until there is one; the first ask for a cover at

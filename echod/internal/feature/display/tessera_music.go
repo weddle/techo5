@@ -1,0 +1,271 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+// Media controls have two distinct grips. The tall fader runs up the
+// right edge of an inline card. The full player's volume runs across the
+// bottom. The bars are never buttons on the surrounding tile.
+func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, vertical bool) dashTile {
+	level := dashboard.Adjust{Entity: t.Entity, Kind: "volume", Value: math.Round(t.Volume * 100), Max: 100, Step: 1}
+	v := level.Value
+	if adj.entity == t.Entity && adj.kind == "volume" {
+		v = adj.value
+	}
+	f := clamp01(v / 100)
+	track := at
+	trackFill := lerp(card, p.accent, .2)
+	if vertical {
+		rad := float64(at.Dx()) * .29
+		r.roundFill(at, rad, trackFill, trackFill)
+		h := int(f*float64(at.Dy()) + .5)
+		if h > 0 {
+			lit := at
+			lit.Min.Y = at.Max.Y - h
+			r.roundFill(lit, min(rad, float64(h)/2), p.accent, p.accent)
+			if h > at.Dx()/2 {
+				size := max(2, at.Dx()/23)
+				y := lit.Min.Y + size*3
+				line := image.Rect(at.Min.X+at.Dx()/4, y, at.Max.X-at.Dx()/4, y+size)
+				r.roundFill(line, float64(size)/2, p.bg, p.bg)
+			}
+		}
+		if adj.entity == t.Entity && adj.kind == "volume" {
+			label := tessBand(at, 33, 67)
+			y := label.Min.Y + label.Dy()/2
+			label.Min.Y, label.Max.Y = y-at.Dx()/3, y+at.Dx()/3
+			r.roundFill(label, rad, card, card)
+			r.tessLine(label, strconv.Itoa(int(v))+"%", at.Dx()/3, true, p.text)
+		}
+	} else {
+		side := min(at.Dy(), at.Dx()/6)
+		icon := at
+		icon.Max.X = icon.Min.X + side
+		r.tessKeyIcon("volume-high", icon, side*2/3, p.text)
+		label := at
+		label.Min.X = label.Max.X - min(at.Dx()/4, side*3/2)
+		r.tessLine(label, strconv.Itoa(int(v))+"%", min(28, side/2), true, p.text)
+		track.Min.X, track.Max.X = icon.Max.X+side/4, label.Min.X-side/4
+		mid := at.Min.Y + at.Dy()/2
+		thick := max(2, side/7)
+		bar := image.Rect(track.Min.X, mid-thick, track.Max.X, mid+thick)
+		x := bar.Min.X + int(f*float64(max(0, bar.Dx()-1)))
+		r.roundFill(bar, float64(thick), trackFill, trackFill)
+		r.roundFillClip(bar, float64(thick), x, p.accent)
+		handle := min(side/4, thick*2)
+		r.roundFill(image.Rect(x-handle, mid-handle, x+handle, mid+handle), float64(handle), p.text, p.text)
+		at = track
+	}
+	return dashTile{r: at, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: &level, tessVertical: vertical, tessTrack: track}
+}
+
+func (r *paint) tessTransport(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, center bool) []dashTile {
+	d := min(b.Dy(), (b.Dx()-6)*10/33)
+	if d < 16 {
+		return nil
+	}
+	gap := min(max(3, d/8), (b.Dx()-3*d)/2)
+	w := 3*d + 2*gap
+	x := b.Min.X
+	if center {
+		x += (b.Dx() - w) / 2
+	}
+	mid := b.Min.Y + b.Dy()/2
+	var zones []dashTile
+	for _, k := range newInlineRow(t, "playback").keys {
+		id := k.ID
+		ink, fill := p.text, lerp(card, p.sub, .15)
+		side := d
+		if k.Disabled {
+			id = "disabled:" + id
+			ink = lerp(fill, p.sub, .5)
+		} else if id == "play" {
+			fill, ink = p.accent, p.bg
+		}
+		if center && k.ID != "play" {
+			side = d * 3 / 4
+		}
+		key := image.Rect(x+(d-side)/2, mid-side/2, x+(d-side)/2+side, mid-side/2+side)
+		r.roundFill(key, float64(side)/2, fill, fill)
+		r.tessKeyIcon(k.Icon, key, side*3/5, ink)
+		zones = append(zones, dashTile{r: image.Rect(x, mid-d/2, x+d, mid-d/2+d), entity: t.Entity, tess: t.I + 1, ctl: id})
+		x += d + gap
+	}
+	return zones
+}
+
+func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, center bool) {
+	m := t.Media
+	if m == nil || b.Empty() {
+		return
+	}
+	title, artist := m.Title, m.Artist
+	if title == "" {
+		title, artist = m.State, ""
+	}
+	if center && m.Album != "" && m.Album != title && m.Album != artist {
+		if artist != "" {
+			artist += " · "
+		}
+		artist += m.Album
+	}
+	px := min(54, max(18, b.Dx()/10), b.Dy()*2/3)
+	if center {
+		px = min(px, 40)
+	}
+	if artist != "" && b.Dy() >= 40 {
+		r.tessLabel(tessBand(b, 55, 100), artist, min(32, px*2/3), false, p.sub, center)
+		b = tessBand(b, 0, 55)
+	}
+	r.tessLabel(b, title, px, true, p.text, center)
+}
+
+// If no progress pair was sent, leave the whole row to the other controls.
+// The timeline is read-only. A library and transport need different permissions.
+func (r *paint) tessTimeline(b image.Rectangle, m *tessera.Playback, elapsed int, p dashPal, card color.RGBA) {
+	left := libDuration(elapsed)
+	if elapsed == 0 {
+		left = "0:00"
+	}
+	w := min(b.Dx()/5, max(48, b.Dy()*3))
+	r.tessLine(image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y), left, 22, false, p.sub)
+	r.tessLine(image.Rect(b.Max.X-w, b.Min.Y, b.Max.X, b.Max.Y), libDuration(m.Duration), 22, false, p.sub)
+	y := b.Min.Y + b.Dy()/2
+	bar := image.Rect(b.Min.X+w+4, y-2, b.Max.X-w-4, y+2)
+	dimmed := lerp(card, p.sub, .36)
+	r.roundFill(bar, 2, dimmed, dimmed)
+	r.roundFillClip(bar, 2, bar.Min.X+int(int64(bar.Dx())*int64(elapsed)/int64(m.Duration)), p.accent)
+}
+
+func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	d := min(b.Dx(), b.Dy())
+	if d < 24 {
+		return
+	}
+	x, y := b.Min.X+(b.Dx()-d)/2, b.Min.Y+(b.Dy()-d)/2
+	art := image.Rect(x, y, x+d, y+d)
+	rad := float64(d) / 11
+	if img := tessCovers.frame(t.Entity, t.Cover, art.Size()); img != nil {
+		draw.Draw(r.dst, art, img, image.Point{}, draw.Src)
+		r.roundPicture(art, rad, card)
+		return
+	}
+	r.roundFill(art, rad, lerp(card, p.accent, .25), lerp(card, p.accent, .08))
+	r.tessKeyIcon("music-note", art, d/2, p.accent)
+}
+
+func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) []dashTile {
+	var zones []dashTile
+	h := b.Dy()
+	if t.Volume >= 0 && slices.Contains(t.Controls, "volume") {
+		height := min(68, max(25, h*11/100), h/4)
+		at := b
+		at.Min.Y = at.Max.Y - height
+		zones = append(zones, r.tessVolume(at, t, p, card, adj, false))
+		b.Max.Y = at.Min.Y - max(2, h/48)
+	}
+	if slices.Contains(t.Controls, "playback") {
+		height := min(104, max(35, h*15/100), b.Dy()/2)
+		at := b
+		at.Min.Y = at.Max.Y - height
+		zones = append(zones, r.tessTransport(at, t, p, card, true)...)
+		b.Max.Y = at.Min.Y - max(2, h/48)
+	}
+	if elapsed, ok := t.Media.Elapsed(now, t.On); ok && b.Dy() > 128 && b.Dx() > 210 {
+		row := b
+		row.Min.Y = row.Max.Y - min(40, h/10)
+		r.tessTimeline(row, t.Media, elapsed, p, card)
+		b.Max.Y = row.Min.Y
+	}
+	text := b
+	if b.Dy() >= 115 {
+		text.Min.Y = text.Max.Y - min(108, b.Dy()*34/100)
+		art := b
+		art.Max.Y = text.Min.Y - max(4, h/36)
+		r.tessSleeve(art, t, p, card)
+	} else if b.Dx() >= 205 && b.Dy() >= 38 {
+		art := b
+		art.Max.X = art.Min.X + min(b.Dy(), b.Dx()/4)
+		r.tessSleeve(art, t, p, card)
+		text.Min.X = art.Max.X + 6
+	}
+	r.tessTrackWords(text, t, p, true)
+	return zones
+}
+
+func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) ([]dashTile, bool) {
+	m := t.Media
+	if m == nil || t.Confirm || t.Gone {
+		return nil, false
+	}
+	pad := max(4, min(r.s(11), min(box.Dx(), box.Dy())/14))
+	b := box.Inset(pad)
+	if b.Dx() < 120 || b.Dy() < 108 {
+		return nil, false
+	}
+	head := t
+	if m.Auto {
+		head.Value = m.State
+	}
+	if m.Full && t.Display != "cover" && b.Dy() >= 173 {
+		label := b
+		label.Max.Y = label.Min.Y + min(72, b.Dy()/6)
+		r.tessEntityRow(label, head, p, card)
+		b.Min.Y = label.Max.Y + pad/2
+		size := min(b.Dx(), max(b.Dx()*3/4, b.Dy()))
+		b.Min.X += (b.Dx() - size) / 2
+		b.Max.X = b.Min.X + size
+		return r.tessPlayerBody(b, t, p, card, adj, now), true
+	}
+	volume, play := slices.Contains(t.Controls, "volume") && t.Volume >= 0, slices.Contains(t.Controls, "playback")
+	if !volume && !play && t.Display != "cover" && t.Cols < 2 && t.Rows < 2 {
+		return nil, false
+	}
+	if t.Rows < 2 && (volume || play) {
+		return nil, false
+	}
+	var zones []dashTile
+	if volume {
+		w := min(128, max(35, b.Dx()/6), b.Dx()/4)
+		if b.Dx()-w-pad < 105 {
+			return nil, false
+		}
+		at := b
+		at.Min.X = at.Max.X - w
+		zones = append(zones, r.tessVolume(at, t, p, card, adj, true))
+		b.Max.X = at.Min.X - pad
+	}
+	if play {
+		h := min(max(tessMinKey, r.s(64)), b.Dy()/4, b.Dx()*10/33)
+		keys := b
+		keys.Min.Y = keys.Max.Y - h
+		zones = append(zones, r.tessTransport(keys, t, p, card, false)...)
+		b.Max.Y = keys.Min.Y - pad/2
+	}
+	label := b
+	label.Max.Y = label.Min.Y + min(r.s(48), b.Dy()*39/100)
+	if play && volume && m.Auto {
+		head.Value = ""
+	}
+	r.tessEntityRow(label, head, p, card)
+	b.Min.Y = label.Max.Y + pad/2
+	height := min(114, b.Dy())
+	b.Min.Y += (b.Dy() - height) / 2
+	b.Max.Y = b.Min.Y + height
+	if m.Title != "" {
+		r.tessTrackWords(b, t, p, false)
+	}
+	return zones, true
+}

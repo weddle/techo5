@@ -578,6 +578,14 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if over, c, ok := r.tessCoverTile(b, t, pal); ok {
 		pal, card = over, c
 	}
+	if t.Media != nil {
+		if zones, ok := r.tessMediaTile(b, t, pal, card, adj, now); ok {
+			return zones
+		}
+		if t.Media.Auto && len(t.Controls) == 0 {
+			t.Value = t.Media.State
+		}
+	}
 
 	if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
 		_, t.Value = tessCountdown(t.Face, now)
