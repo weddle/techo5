@@ -180,11 +180,7 @@ func (r *paint) tessTransport(b image.Rectangle, t tessera.Placed, p dashPal, ca
 
 const tessTrackPairHeight = 40
 
-func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, center bool) {
-	m := t.Media
-	if m == nil || b.Empty() {
-		return
-	}
+func tessTrackText(m *tessera.Playback) (string, string) {
 	title, artist := m.Title, m.Artist
 	if title == "" {
 		switch {
@@ -202,6 +198,14 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 		}
 		artist += m.Album
 	}
+	return title, artist
+}
+
+func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, center bool) {
+	if t.Media == nil || b.Empty() {
+		return
+	}
+	title, artist := tessTrackText(t.Media)
 	px := min(54, max(18, b.Dx()/10), b.Dy()*2/3)
 	if center && b.Dy() <= 116 {
 		px = min(px, 40)
@@ -360,6 +364,20 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 	return zones
 }
 
+// A stacked placeholder leaves one third of the height for metadata.
+// On a shorter card keep that space for wrapping if either line is long.
+func (r *paint) tessPlaceholderFits(b image.Rectangle, m *tessera.Playback) bool {
+	if b.Dy() >= 150 {
+		return true
+	}
+	if b.Dy()/3 < tessTrackPairHeight {
+		return false
+	}
+	title, artist := tessTrackText(m)
+	name, sub := r.textFacePx(true, 18), r.textFacePx(false, 14)
+	return name != nil && sub != nil && r.width(name, title) <= b.Dx() && r.width(sub, artist) <= b.Dx()
+}
+
 func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time, covered bool) ([]dashTile, bool) {
 	m := t.Media
 	if m == nil || t.Confirm || t.Gone {
@@ -470,7 +488,7 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 	// waiting or if there is none, reuse the player's placeholder without
 	// requesting a second size. Leave small tiles room for both lines.
 	center := false
-	if t.Display == "cover" && !covered && m.Title != "" && b.Dy() >= 150 {
+	if t.Display == "cover" && !covered && m.Title != "" && r.tessPlaceholderFits(b, m) {
 		art := b
 		if b.Dx() >= 320 && b.Dx() >= b.Dy()*3/2 {
 			art.Max.X = art.Min.X + min(b.Dy(), b.Dx()*2/5)

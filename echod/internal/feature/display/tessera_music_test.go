@@ -289,3 +289,31 @@ func TestTesseraCompactFaderReading(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraCompactCoverPlaceholder(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 320)))
+	l := tessOneControl("media_player.den", "playing", tessTrackFixture,
+		`{"display":"cover","size":"square","controls":"volume"}`, `{"artist":"Three"}`)
+	v := tessera.Place(l, 2, 2)
+	tile := v.Pages[0].Tiles[0]
+	p := r.tessPalette()
+	foot, _ := r.tessFooter(v, 0, p, nil)
+	box := r.tessGrid(v.Columns, v.Rows, foot).box(0, 0, tile.Cols, tile.Rows)
+	cell := r.tessPaint(r.tessScale(box))
+	draw := func(covered bool) []byte {
+		clear(r.dst.Pix)
+		keys, ok := cell.tessMediaTile(box, tile, p, p.card, dashAdjusting{}, time.Time{}, covered)
+		if !ok || len(keys) != 1 || keys[0].ctl != "slider" {
+			t.Fatal("lost volume control")
+		}
+		return bytes.Clone(r.dst.Pix)
+	}
+	if bytes.Equal(draw(false), draw(true)) {
+		t.Error("missing placeholder above short track labels")
+	}
+	tile.Media.Album = "A long album title that needs the space for wrapping"
+	if !bytes.Equal(draw(false), draw(true)) {
+		t.Error("placeholder displaced wrapped metadata")
+	}
+}
