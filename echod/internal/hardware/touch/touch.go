@@ -117,7 +117,7 @@ type Contact struct {
 func (g Gesture) String() string { return fmt.Sprintf("%s at %d,%d", g.Kind, g.X, g.Y) }
 
 type Screen struct {
-	// Gestures fires as they happen, on the reader's goroutine: listeners must not block.
+	// Gestures fires serially on the reader's goroutine or the hold timer's: listeners must not block.
 	Gestures hook.Hook[Gesture]
 
 	// Contacts fires every calibrated down, move, up and cancel of the followed finger, on the
@@ -306,13 +306,21 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 		}
 		return -1
 	}
+	// Only a timed hold comes from another goroutine. Finish delivering
+	// it before the reader can drag, lift or start the next finger. Keep
+	// the blocking read outside this gate and s.mu free for listeners.
+	dispatch := make(chan struct{}, 1)
 	startFollow := func(sl int, track int32, cid int, rx int, seenX bool, ry int, seenY bool) {
 		f = &finger{slot: sl, contactID: cid, id: track, at: time.Now(), sx: -1, x: rx, seenX: seenX, y: ry, seenY: seenY}
 		s.following(f)
 		if s.holding() {
 			nf := f
 			s.mu.Lock()
-			nf.holdTimer = time.AfterFunc(holdAfter, func() { s.holdFired(nf) })
+			nf.holdTimer = time.AfterFunc(holdAfter, func() {
+				dispatch <- struct{}{}
+				s.holdFired(nf)
+				<-dispatch
+			})
 			s.mu.Unlock()
 		}
 	}
@@ -368,14 +376,7 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 	// as the evdev documentation says to.
 	dropping := false
 
-	for {
-		e, err := read()
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return fmt.Errorf("touch: reading %s: %w", path, err)
-		}
+	handle := func(e input.Event) {
 		if e.Type == input.EvSyn && e.Code == synDropped {
 			// Lost events leave the remembered positions out of step with the kernel's, and a finger
 			// seeded from them could land somewhere it never was, or swipe where it never moved. So
@@ -400,13 +401,13 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 				s.Contacts.Emit(cc)
 			}
 			dropping = true
-			continue
+			return
 		}
 		if dropping {
 			if e.Type == input.EvSyn && e.Code == synReport {
 				dropping = false
 			}
-			continue
+			return
 		}
 		switch e.Type {
 		case input.EvAbs:
@@ -419,7 +420,7 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 				paTrack = e.Value
 			}
 			if seenSynMT {
-				continue
+				return
 			}
 			p := slots[slot]
 			if p == nil {
@@ -514,7 +515,7 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 			// protocol A, with no slots and no tracking id of -1. On the Show it arrives beside the
 			// tracking id and whichever comes second finds nothing to do.
 			if e.Code != btnTouch {
-				continue
+				return
 			}
 			switch {
 			case e.Value == 1:
@@ -570,10 +571,10 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 				}
 				paTrack = -1
 				paSeenX, paSeenY = false, false
-				continue
+				return
 			}
 			if e.Code != synReport {
-				continue
+				return
 			}
 			if seenSynMT {
 				present := [MaxContacts]bool{}
@@ -643,11 +644,11 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 					s.setDown(false)
 				}
 				paPoints = paPoints[:0]
-				continue
+				return
 			}
 			// Protocol B frame report.
 			if activeCount() == 0 && f == nil {
-				continue
+				return
 			}
 			for i := range contacts {
 				c := &contacts[i]
@@ -702,6 +703,21 @@ func (s *Screen) track(ctx context.Context, path string, read func() (input.Even
 				}
 			}
 		}
+	}
+	for {
+		e, err := read()
+		dispatch <- struct{}{}
+		if err != nil {
+			// A disconnected controller also loses the current contact.
+			handle(input.Event{Type: input.EvSyn, Code: synDropped})
+			<-dispatch
+			if ctx.Err() != nil {
+				return nil
+			}
+			return fmt.Errorf("touch: reading %s: %w", path, err)
+		}
+		handle(e)
+		<-dispatch
 	}
 }
 
