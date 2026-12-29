@@ -13,7 +13,7 @@ import (
 // The footer owns its whole strip, including the quiet space around an
 // arrow. A detail page reserves the same height and offers a way back.
 func (r *paint) tessFooter(v tessera.View, page int, pal dashPal, zones []dashTile) (int, []dashTile) {
-	if len(v.Pages) < 2 {
+	if len(v.Pages) < 2 || v.Navigation.HideButtons {
 		return r.s(tessSide), zones
 	}
 	foot := max(24, r.s(tessDotsH))

@@ -68,6 +68,10 @@ func (d *Display) tessScene(s *scene) {
 	v, on := tessera.Current()
 	d.mu.Lock()
 	d.tessSyncLocked(v)
+	returned := d.tessIdleHomeLocked(v, s)
+	if returned {
+		v.Panel = nil
+	}
 	s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.dashColor = v, on, d.tessPage, d.dashAdjust, d.dashColor
 	if s.contextSeq != 0 {
 		if e := d.contexts.find(s.contextSeq); e != nil {
@@ -99,6 +103,9 @@ func (d *Display) tessScene(s *scene) {
 	}
 	d.mu.Unlock()
 	retired.clear()
+	if returned {
+		tessera.CancelPending()
+	}
 }
 
 func (src *sheetOrigin) matches(v tessera.View, page int, entity string) bool {
@@ -346,7 +353,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	header := r.tessBarFace(true, 24)
 	base := bar.Min.Y + bar.Dy()/2
 	x := side
-	if p.Excluded && len(v.Pages) == 1 || !p.Excluded && p.HomeControl && page != v.Home {
+	if p.Excluded && (len(v.Pages) == 1 || v.Navigation.HideButtons) || !p.Excluded && p.HomeControl && !v.Navigation.HideHome && page != v.Home {
 		back := image.Rect(0, 0, side+r.s(48), bar.Max.Y)
 		icon, ctl := "home", "page-home"
 		if p.Excluded {
@@ -1070,7 +1077,7 @@ func (d *Display) tessRelease(x, y int) {
 		}
 	case dr.scrolling && !tessera.PanelOpen() && abs(x-dr.at.X) > d.r.s(tessSwipe):
 		v, _ := tessera.Pages()
-		if page < 0 || page >= len(v.Pages) || v.Pages[page].Excluded || dr.tile != nil && dr.tile.tessRev != v.Rev {
+		if v.Navigation.NoSwipes || page < 0 || page >= len(v.Pages) || v.Pages[page].Excluded || dr.tile != nil && dr.tile.tessRev != v.Rev {
 			break
 		}
 		step := 1
@@ -1086,7 +1093,7 @@ func (d *Display) tessRelease(x, y int) {
 	d.wake()
 }
 
-// turnPage is the page step pages on from page among those the dots show, and false past either end. A
+// turnPage steps among the pages shown by the dots, optionally looping at either end. A
 // detail page turns to the home page's neighbors as if it were the home page.
 func turnPage(v tessera.View, page, step int) (int, bool) {
 	var shown []int
@@ -1101,6 +1108,9 @@ func turnPage(v tessera.View, page, step int) (int, bool) {
 		shown = append(shown, i)
 	}
 	next := at + step
+	if v.Navigation.Loop && at >= 0 && len(shown) > 1 {
+		next = (next + len(shown)) % len(shown)
+	}
 	if at < 0 || next < 0 || next >= len(shown) {
 		return 0, false
 	}

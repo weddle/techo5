@@ -26,6 +26,7 @@ import (
 
 // View is the layout as the screen shows it.
 type View struct {
+	Navigation    config.TesseraNavigation
 	Clock24h      bool
 	Rev           string
 	Title         string

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hook"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/mdi"
 )
@@ -125,7 +126,9 @@ func Current() (View, bool) {
 	if s == nil {
 		return View{}, false
 	}
-	return s.View(time.Now()), true
+	v := s.View(time.Now())
+	v.Navigation = config.Get().Tessera.Navigation
+	return v, true
 }
 
 // Pages returns navigation metadata from the committed revision only.
@@ -135,6 +138,7 @@ func Pages() (v View, on bool) {
 	if s == nil {
 		return View{}, false
 	}
+	v.Navigation = config.Get().Tessera.Navigation
 	s.recv.with(func(l *Layout) {
 		if l == nil {
 			return

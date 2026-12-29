@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
@@ -137,6 +138,9 @@ func (d *Display) tessShowPage(ref string) error {
 	d.tessSyncLocked(v)
 	page, back := d.pageReferenceLocked(v, d.tessPage, ref)
 	ok := d.tessOpenLocked(v, page, back)
+	if ok {
+		d.dashTouched = time.Now()
+	}
 	d.mu.Unlock()
 	if !ok {
 		return errTessPage
