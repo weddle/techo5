@@ -126,3 +126,21 @@ func TestTesseraClockMiniDial(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraClockMiniFlip(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, size := range []image.Point{{102, 198}, {100, 197}, {99, 195}} {
+		b := image.Rectangle{Max: size}
+		for _, h24 := range []bool{true, false} {
+			minute := clockChanges(t, b, "flip", h24, time.Minute)
+			date := clockChanges(t, b, "flip", h24, 24*time.Hour)
+			if !date.In(b) || date.Min.Y <= minute.Max.Y || date.Dy() < 8 || minute.Dy() < b.Dx()/3 {
+				t.Errorf("want legible minutes and a separate date at %v (24h=%t), got %v and %v", size, h24, minute, date)
+			}
+		}
+		period := clockChanges(t, b, "flip", false, -12*time.Hour)
+		if !period.In(b) || period.Dy() < 8 || period.Min.Y < b.Dy()*3/4 {
+			t.Errorf("missing AM/PM in the footer at %v, got %v", size, period)
+		}
+	}
+}

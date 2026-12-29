@@ -22,11 +22,14 @@ func (r *paint) tessFlip(b image.Rectangle, hm, suffix string, p dashPal, card c
 	// Keep both panels the same size. A short strip has spare width for
 	// the calendar, while a larger square has space below the panels.
 	date, footer, extra := "", 0, 0
+	dateHeight := min(92, max(20, leg/5))
+	// Round up so both stacked 4:3 panels can still use the full width.
+	pairHeight := (3*b.Dx()+1)/2 + gap
 	side := b.Dx() > b.Dy()*12/5 && b.Dx() >= 300 && leg >= 76
 	switch {
 	case side:
 		extra = min(b.Dx()/3, leg*4/3)
-	case b.Dy() > b.Dx()*2 && leg >= 80,
+	case vertical && leg >= 80 && b.Dy() >= pairHeight+dateHeight,
 		!vertical && leg >= 146 && (b.Dx() >= 300 || b.Dy() >= b.Dx()*5/6):
 		date = tessClockDate(now, b.Dx(), true)
 	}
@@ -38,7 +41,7 @@ func (r *paint) tessFlip(b image.Rectangle, hm, suffix string, p dashPal, card c
 		}
 	}
 	if date != "" {
-		footer = min(92, max(20, leg/5))
+		footer = dateHeight
 	}
 	width := min((b.Dx()-extra-gap)/2, (b.Dy()-footer)*4/3)
 	if vertical {
