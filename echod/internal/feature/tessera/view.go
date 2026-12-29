@@ -629,7 +629,7 @@ func describe(t Tile, o options, lang string) Placed {
 			}
 		}
 	}
-	p.Value = numbers.words(lang, d, state, a)
+	p.Value = numbers.tileWords(lang, d, state, a, o.Sub)
 	if d == "vacuum" && !p.Gone && state != "unknown" && state != "" && (o.Sub == "" || o.Sub == "auto") {
 		if n := vacuumBattery(a, attrs(t.X)); n >= 0 {
 			p.Value += " · " + numbers.Percent(n)
@@ -785,8 +785,13 @@ func screenLang() string {
 	return ""
 }
 
-// words is what a tile says it is doing, in lang (locale.Text, which falls back to English).
+// words uses the automatic second line.
 func (n NumberFormat) words(lang, domain, state string, a map[string]any) string {
+	return n.tileWords(lang, domain, state, a, "")
+}
+
+// tileWords is what a tile says it is doing, in the screen's language.
+func (n NumberFormat) tileWords(lang, domain, state string, a map[string]any, sub string) string {
 	say := func(key string) string { return locale.Text(lang, key) }
 	// What a scene, a script or a button says is what a tap does: its state is when it last ran.
 	if state != "unavailable" {
@@ -839,18 +844,14 @@ func (n NumberFormat) words(lang, domain, state string, a map[string]any) string
 		// state that happens to be spelled the same ("dry", "away").
 		return human(state)
 	case "climate", "water_heater":
-		// The mode in the thermostat sheet's own words, as its button says it.
-		w, ok := locale.Climate(lang, state)
-		if !ok {
-			w = human(state)
+		return n.thermostatLine(lang, domain, state, a, sub)
+	case "humidifier":
+		// The slider and stepper have their own target. A missing measurement
+		// must never turn that target into a room reading.
+		if h := comfortNumber(a, "current_humidity", 0, 100); h != nil && (state == "on" || state == "off") {
+			now, _ := locale.Climate(lang, "now")
+			return stateWords(lang, domain, state) + " · " + now + " " + n.Label(trimNumber(*h), "%")
 		}
-		if t, ok := num(a, "temperature"); ok && state != "off" {
-			w += " · " + n.Label(trimNumber(t), "°")
-		}
-		if c, ok := num(a, "current_temperature"); ok {
-			w = n.Label(trimNumber(c), "°") + " · " + w
-		}
-		return w
 	case "media_player":
 		if title := str(a, "media_title"); title != "" && (state == "playing" || state == "paused") {
 			if artist := str(a, "media_artist"); artist != "" {
@@ -865,6 +866,72 @@ func (n NumberFormat) words(lang, domain, state string, a map[string]any) string
 		return locale.Sky(state, lang)
 	}
 	return stateWords(lang, domain, state)
+}
+
+// A thermostat's automatic line is its mode, its setpoint and the measured
+// temperature. Tessera's show: option can select just part of that line.
+func (n NumberFormat) thermostatLine(lang, domain, state string, a map[string]any, sub string) string {
+	parts := []string{"mode", "target", "now"}
+	if fields, ok := strings.CutPrefix(sub, "show:"); ok {
+		parts = strings.Split(fields, ",")
+	}
+	var line []string
+	if state == "off" || slices.Contains(parts, "mode") {
+		mode, ok := locale.Climate(lang, state)
+		if !ok {
+			mode = human(state)
+		}
+		line = append(line, mode)
+	}
+	if state != "off" {
+		if domain == "climate" && slices.Contains(parts, "action") {
+			if action := str(a, "hvac_action"); action != "" {
+				line = append(line, stateWords(lang, domain, action))
+			}
+		}
+		if slices.Contains(parts, "target") {
+			if target := n.thermostatTarget(domain, state, a); target != "" {
+				line = append(line, target)
+			}
+		}
+	}
+	if slices.Contains(parts, "now") {
+		if t := comfortNumber(a, "current_temperature", -273.15, 1000); t != nil {
+			now, _ := locale.Climate(lang, "now")
+			line = append(line, now+" "+n.Label(trimNumber(*t), "°"))
+		}
+	}
+	return strings.Join(line, " · ")
+}
+
+// A thermostat can retain its last single setpoint while running a range.
+// Never let that stale number stand in for a missing end of the range.
+func (n NumberFormat) thermostatTarget(domain, state string, a map[string]any) string {
+	minTemp, maxTemp := -273.15, 1000.0
+	if v, ok := num(a, "min_temp"); ok {
+		minTemp = max(minTemp, v)
+	}
+	if v, ok := num(a, "max_temp"); ok {
+		maxTemp = min(maxTemp, v)
+	}
+	target := comfortNumber(a, "temperature", minTemp, maxTemp)
+	if domain == "climate" {
+		_, hasLow := a["target_temp_low"]
+		_, hasHigh := a["target_temp_high"]
+		bits, _ := comfortFeatures(a)
+		if (hasLow || hasHigh) && (state == "heat_cool" || target == nil || bits&climateTarget == 0) {
+			low := comfortNumber(a, "target_temp_low", minTemp, maxTemp)
+			high := comfortNumber(a, "target_temp_high", minTemp, maxTemp)
+			if low == nil || high == nil || *low > *high {
+				return ""
+			}
+			return n.Label(trimNumber(*low), "") + "–" + n.Label(trimNumber(*high), "°")
+		}
+	}
+	if target == nil {
+		return ""
+	}
+	return n.Label(trimNumber(*target), "°")
 }
 
 // stateWords is a domain's state in lang's words (locale.State, which the drawn dashboard's tiles say

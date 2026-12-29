@@ -6,6 +6,63 @@ import (
 	"time"
 )
 
+func TestComfortTileReadings(t *testing.T) {
+	const humid = `{"current_humidity":38,"humidity":45,"min_humidity":30,"max_humidity":80}`
+	const heater = `{"current_temperature":118,"temperature":120,"operation_list":["eco","electric","off"]}`
+	const heat = `{"temperature":70,"current_temperature":68,"hvac_action":"heating"}`
+	for _, c := range []struct{ domain, state, attributes, sub, want string }{
+		{"climate", "heat", heat, "", "Heat · 70° · Now 68°"},
+		{"water_heater", "eco", heater, "auto", "Eco · 120° · Now 118°"},
+		{"humidifier", "on", humid, "", "On · Now 38%"},
+		{"humidifier", "off", humid, "", "Off · Now 38%"},
+		{"humidifier", "on", `{"humidity":45}`, "", "On"},
+		{"humidifier", "on", `{"current_humidity":0}`, "", "On · Now 0%"},
+		{"humidifier", "on", `{"current_humidity":101}`, "", "On"},
+		{"humidifier", "on", `{"current_humidity":-1}`, "", "On"},
+		{"humidifier", "on", `{"current_humidity":"unknown"}`, "", "On"},
+		{"climate", "heat", `{"current_temperature":null,"temperature":21}`, "", "Heat · 21°"},
+		{"climate", "heat", `{"current_temperature":-300,"temperature":5000}`, "", "Heat"},
+		{"climate", "heat", `{"min_temp":10,"max_temp":32,"temperature":99,"current_temperature":7}`, "", "Heat · Now 7°"},
+		{"climate", "heat_cool", `{"target_temp_low":18,"target_temp_high":24,"temperature":21,"current_temperature":20}`, "", "Heat/Cool · 18–24° · Now 20°"},
+		{"climate", "heat_cool", `{"target_temp_low":18,"temperature":21}`, "", "Heat/Cool"},
+		{"climate", "heat_cool", `{"target_temp_low":24,"target_temp_high":18}`, "", "Heat/Cool"},
+		{"water_heater", "eco", `{"current_temperature":0}`, "", "Eco · Now 0°"},
+		{"water_heater", "off", heater, "", "Off · Now 118°"},
+		{"water_heater", "unknown", heater, "show:now", "—"},
+		{"climate", "off", heat, "show:target", "Off"},
+		{"climate", "heat", heat, "show:action,target", "Heating · 70°"},
+		{"climate", "heat", heat, "show:mode,now", "Heat · Now 68°"},
+		{"water_heater", "eco", heater, "show:now", "Now 118°"},
+		{"water_heater", "eco", heater, "show:", ""},
+		{"climate", "heat", heat, "none", ""},
+		{"humidifier", "on", humid, "text:Keep this", "Keep this"},
+		{"water_heater", "eco", heater, "attr:custom", "Sender text"},
+		{"humidifier", "unknown", humid, "", "—"},
+		{"climate", "unavailable", heat, "text:Keep this", "Unavailable"},
+		{"humidifier", "unavailable", humid, "", "Unavailable"},
+	} {
+		for _, display := range []string{"standard", "watch"} {
+			tile := Tile{Entity: c.domain + ".room", State: c.state, A: json.RawMessage(c.attributes), X: json.RawMessage(`{"s":"Sender text"}`)}
+			p := describe(tile, options{Display: display, Sub: c.sub}, "")
+			if p.Value != c.want {
+				t.Errorf("%s %s %q %s label %q, want %q", tile.Entity, c.state, c.sub, display, p.Value, c.want)
+			}
+		}
+	}
+}
+
+func TestComfortReadingFormatAndIndependentTarget(t *testing.T) {
+	f := Begin{Numbers: json.RawMessage(`"comma"`), PercentSpace: json.RawMessage("true")}.numberFormat()
+	tile := Tile{Entity: "humidifier.room", State: "on", numbers: f, A: json.RawMessage(`{"current_humidity":38.5,"humidity":45,"min_humidity":30,"max_humidity":80}`)}
+	p := describe(tile, options{Controls: "setpoint"}, "de")
+	if p.Value != "An · Jetzt 38,5 %" || p.Level == nil || p.Level.Value != 45 {
+		t.Fatalf("humidity %q, target %+v", p.Value, p.Level)
+	}
+	if got := f.words("de", "climate", "heat", map[string]any{"temperature": 21.5, "current_temperature": 20.5}); got != "Heizen · 21,5° · Jetzt 20,5°" {
+		t.Errorf("temperature %q", got)
+	}
+}
+
 func TestComfortClimateRange(t *testing.T) {
 	const entity = "climate.room"
 	const a = `{"target_temp_low":18.5,"target_temp_high":24.5,"temperature":21,"min_temp":10,"max_temp":32,"target_temp_step":0.5,"supported_features":959,"hvac_modes":["off","heat","heat_cool","cool","auto","fan_only","dry"],"fan_modes":["auto","low","high"],"fan_mode":"low","swing_modes":["off","on"],"swing_mode":"on"}`
