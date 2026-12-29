@@ -35,7 +35,7 @@ func (a powerPoint) length() float64             { return math.Hypot(a.x, a.y) }
 
 func (r *paint) tessPowerDiagram(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time, hit func(image.Rectangle, string)) bool {
 	q := t.Face.Power
-	if q.Sources < 1 || q.Sources > 7 || len(q.Flows) != 7 || len(q.Watts) != 6 || min(b.Dx(), b.Dy()) < 192 || max(b.Dx(), b.Dy()) < 256 {
+	if q.Sources < 1 || q.Sources > 7 || len(q.Flows) != 7 || len(q.Watts) != 6 {
 		return false
 	}
 	for _, w := range q.Flows {
@@ -47,6 +47,19 @@ func (r *paint) tessPowerDiagram(b image.Rectangle, t tessera.Placed, p dashPal,
 		if w < 0 {
 			return false
 		}
+	}
+	d := powerDiagram{paint: r, pal: p, base: card, lines: t.Face.Style == "lines", when: now, numbers: t.Numbers, hit: hit}
+	if len(q.Equipment) == 0 {
+		if src := powerSources(q); len(src) == 1 || q.Sources == 2 {
+			home := q.Home
+			if home == "" {
+				home = t.Name
+			}
+			return d.pair(b, home, q, src)
+		}
+	}
+	if min(b.Dx(), b.Dy()) < 192 || max(b.Dx(), b.Dy()) < 256 {
+		return false
 	}
 	// Three ranks of circles. A fourth column is useful only when we
 	// can keep the individual load labels readable. Transpose the nodes
@@ -67,7 +80,7 @@ func (r *paint) tessPowerDiagram(b image.Rectangle, t tessera.Placed, p dashPal,
 	if rad < 23 || dx < 64 {
 		return false
 	}
-	d := powerDiagram{paint: r, pal: p, base: card, radius: rad, caption: capH, column: dx, lines: t.Face.Style == "lines", when: now, numbers: t.Numbers, hit: hit}
+	d.radius, d.caption, d.column = rad, capH, dx
 	center := func(col, row int) powerPoint {
 		if portrait {
 			col, row = row, col
@@ -197,12 +210,84 @@ func (r *paint) tessPowerDiagram(b image.Rectangle, t tessera.Placed, p dashPal,
 	return true
 }
 
+// A single source and the house need only two circles. If they describe
+// the same measured flow, show its amount once, at the house.
+func (d *powerDiagram) pair(b image.Rectangle, home string, q *tessera.Power, parts []powerSource) bool {
+	vertical := b.Dy() > b.Dx()
+	w, h := b.Dx(), b.Dy()
+	d.caption = max(18, min(38, h/7))
+	d.radius = min(125, w/5, (h-d.caption-10)/2)
+	mid := b.Min.Add(b.Max).Div(2)
+	mid.Y -= (d.caption + 3) / 2
+	offset := image.Pt(min(w/4, d.radius*3), 0)
+	d.column = 2 * offset.X
+	if vertical {
+		d.caption = max(18, min(38, h/12))
+		d.column = w
+		span := h - 2*(d.caption+4)
+		d.radius = min(125, w*2/5, span/5)
+		mid.Y = b.Min.Y + h/2
+		offset = image.Pt(0, min(span/4, d.radius*3))
+	}
+	// Compact circles have one caption. Keep both grid directions
+	// in the summary when two readings cannot fit in the node.
+	if d.radius < 21 || d.column < 60 || len(parts) > 1 && d.radius < 45 {
+		return false
+	}
+	first, last := mid.Sub(offset), mid.Add(offset)
+	from := powerPoint{float64(first.X), float64(first.Y)}
+	to := powerPoint{float64(last.X), float64(last.Y)}
+	src := parts[0]
+	flow := *q.Flows[src.route]
+	d.connect(from, from, to, flow, src.key)
+	value, other := src.label(d), ""
+	if len(parts) > 1 {
+		other = parts[1].label(d)
+	} else if !src.reverse && src.watts == q.Watts[5] && flow == src.watts {
+		value = ""
+	}
+	title := energyWord(src.key)
+	if src.view == "storage" {
+		title = energyWord("battery")
+		if q.Charge != nil && *q.Charge >= 0 && *q.Charge <= 100 {
+			level := d.numbers.Percent(int(math.Round(*q.Charge)))
+			if value == "" {
+				value = level
+			} else {
+				title += " · " + level
+			}
+		}
+	}
+	d.node(from, vertical, src.key, title, src.icon, value, other, src.view)
+	key := "home"
+	if flow > 0 {
+		key = src.key
+	}
+	d.node(to, false, key, home, "home", d.watts(q.Watts[5]), "", "")
+	return true
+}
+
 func (d *powerDiagram) watts(v float64) string {
 	if v >= 1000 {
 		text := strconv.FormatFloat(v/1000, 'f', 2, 64)
 		return d.numbers.Label(strings.TrimRight(strings.TrimRight(text, "0"), "."), " kW")
 	}
 	return d.numbers.Label(strconv.FormatFloat(v, 'f', 0, 64), " W")
+}
+
+// An ellipsis on a reading can hide its unit or change its meaning.
+// Try the two smaller text sizes before truncating a numeric label.
+func (r *paint) powerReading(b image.Rectangle, text string, px int, bold bool, ink color.RGBA) {
+	if f := r.textFacePx(bold, 16); f != nil && r.width(f, text) > b.Dx() {
+		px = min(px, 14)
+		if f := r.textFacePx(bold, 12); f != nil && r.width(f, text) > b.Dx() {
+			text = strings.ReplaceAll(text, " ", "")
+			if r.width(f, text) > b.Dx() {
+				text = "—"
+			}
+		}
+	}
+	r.tessLine(b, text, px, bold, ink)
 }
 
 func (d *powerDiagram) node(pt powerPoint, above bool, key, title, icon, value, other, target string) {
@@ -218,11 +303,16 @@ func (d *powerDiagram) node(pt powerPoint, above bool, key, title, icon, value, 
 	if above {
 		label = label.Sub(image.Pt(0, 2*r+d.caption+6))
 	}
+	if value == "" {
+		d.tessKeyIcon(icon, rect, min(104, r), d.pal.text)
+		d.tessLine(label, title, min(28, d.caption), false, d.pal.sub)
+		return
+	}
 	if r < 45 {
 		// The glyph and signed reading are more useful than a clipped name.
 		if key == "home" && d.packedHome {
 			d.tessKeyIcon(icon, tessBand(rect, 5, 53), r*3/4, d.pal.text)
-			d.tessLine(tessBand(rect.Inset(3), 48, 91), value, min(24, r/2), true, d.pal.text)
+			d.powerReading(tessBand(rect.Inset(3), 48, 91), value, min(24, r/2), true, d.pal.text)
 			return
 		}
 		if key == "return" && strings.HasPrefix(other, "←") {
@@ -235,7 +325,7 @@ func (d *powerDiagram) node(pt powerPoint, above bool, key, title, icon, value, 
 			}
 		}
 		d.tessKeyIcon(icon, rect, r, d.pal.text)
-		d.tessLine(label, value, min(25, d.caption), true, d.pal.text)
+		d.powerReading(label, value, min(25, d.caption), true, d.pal.text)
 		return
 	}
 	inner := rect.Inset(max(4, r/8))
@@ -252,14 +342,14 @@ func (d *powerDiagram) node(pt powerPoint, above bool, key, title, icon, value, 
 		if strings.HasPrefix(other, "←") {
 			ink = energyInk("return", d.pal, d.base)
 		}
-		d.tessLine(tessBand(inner, 65, 91), other, min(30, r/3), false, ink)
+		d.powerReading(tessBand(inner, 65, 91), other, min(30, r/3), false, ink)
 	}
 	ink := d.pal.text
 	if strings.HasPrefix(value, "→") {
 		ink = energyInk("grid", d.pal, d.base)
 	}
-	d.tessLine(band, value, min(40, r*2/5), true, ink)
-	if key != "home" {
+	d.powerReading(band, value, min(40, r*2/5), true, ink)
+	if title != "" {
 		d.tessLine(label, title, min(28, d.caption), false, d.pal.sub)
 	}
 }

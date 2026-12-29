@@ -90,3 +90,104 @@ func TestTesseraEnergyFlow(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraCompactPowerFlow(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	const grid = `{"h":2,"p":[0,480,0,0,0,480],"f":[0,0,0,480,0,0,0],"n":"Hilltop"}`
+	const sun = `{"h":1,"p":[1520,0,0,0,0,1520],"f":[1520,0,0,0,0,0,0]}`
+	const cell = `{"h":4,"p":[0,0,0,370,0,370],"f":[0,0,0,0,0,370,0],"c":92}`
+	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)
+	for _, tc := range []struct{ raw, target string }{{grid, ""}, {sun, "solar"}, {cell, "storage"}} {
+		l := tessOneControl("screen.energy", "ok", "{}", `{"flow":"lines"}`, tc.raw)
+		tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+		for _, size := range []image.Point{{275, 205}, {162, 150}, {550, 82}, {92, 230}, {1870, 175}, {220, 1850}} {
+			b := image.Rectangle{Max: size}.Add(image.Pt(4, 4))
+			frame := image.NewRGBA(image.Rectangle{Max: b.Inset(-4).Max})
+			r := newRenderer(frame)
+			p := r.tessPalette()
+			var keys []string
+			hit := func(a image.Rectangle, key string) {
+				if !a.In(b) || min(a.Dx(), a.Dy()) < 32 {
+					t.Errorf("%v: invalid %s node %v", size, key, a)
+				}
+				keys = append(keys, key)
+			}
+			if !r.tessPowerDiagram(b, tile, p, p.card, at, hit) {
+				t.Errorf("%v: complete single-source flow fell back to totals", size)
+				continue
+			}
+			if tc.target == "" && len(keys) != 0 || tc.target != "" && !slices.Equal(keys, []string{tc.target}) {
+				t.Errorf("%v: unexpected source keys %s", size, keys)
+			}
+			for y := 0; y < frame.Rect.Dy(); y++ {
+				for x := 0; x < frame.Rect.Dx(); x++ {
+					if !image.Pt(x, y).In(b) && frame.RGBAAt(x, y).A != 0 {
+						t.Fatalf("%v: drawing outside card at %d,%d", size, x, y)
+					}
+				}
+			}
+			if z := r.tessEnergy(b, tile, p, p.card, at); len(z) != 0 {
+				t.Fatalf("%v: passive card exposed %d keys", size, len(z))
+			}
+		}
+	}
+}
+
+func TestTesseraCompactPowerReadings(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	const both = `{"h":2,"p":[0,620,140,0,0,480],"f":[0,0,0,480,0,0,0],"n":"Garden"}`
+	l := tessOneControl("screen.energy", "ok", "{}", "{}", both)
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	q := tile.Face.Power
+	if q == nil || q.Home != "Garden" {
+		t.Fatal("lost the house label")
+	}
+	sources := powerSources(q)
+	d := powerDiagram{numbers: tile.Numbers}
+	if len(sources) != 2 || sources[0].label(&d) != "→ 620 W" || sources[1].label(&d) != "← 140 W" {
+		t.Fatal("combined the two grid directions")
+	}
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 303, 233)))
+	p := r.tessPalette()
+	draw := func() []byte {
+		clear(r.dst.Pix)
+		r.tessEnergy(r.dst.Bounds(), tile, p, p.card, time.Time{})
+		return bytes.Clone(r.dst.Pix)
+	}
+	before := draw()
+	q.Watts[2] = 240
+	if bytes.Equal(before, draw()) {
+		t.Fatal("lost the smaller export reading")
+	}
+	q.Flows[3] = nil
+	if r.tessPowerDiagram(r.dst.Bounds(), tile, p, p.card, time.Time{}, nil) {
+		t.Fatal("drew a route from incomplete measurements")
+	}
+}
+
+func TestTesseraCompactPowerTargets(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, size := range []image.Point{{167, 148}, {129, 127}, {102, 97}, {222, 91}, {102, 222}, {157, 83}} {
+		b := image.Rectangle{Max: size}
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPalette()
+		q := &tessera.Power{Sources: 7, Watts: []float64{800, 1300, 0, 0, 1100, 1000}}
+		if size.Y == 83 {
+			// Two grid connections can import and export at once.
+			q.Watts[2], q.Watts[5] = 90, 910
+		}
+		var keys []string
+		var last image.Rectangle
+		d := powerDiagram{paint: &r.paint, pal: p, base: p.card, hit: func(a image.Rectangle, key string) {
+			if !a.In(b) || a.Dx() < 32 || a.Dy() < 30 || a.Overlaps(last) {
+				t.Errorf("%v: unusable %s target %v", size, key, a)
+			}
+			last = a
+			keys = append(keys, key)
+		}}
+		d.summary(b, "Power", q)
+		if !slices.Equal(keys, []string{"solar", "storage"}) {
+			t.Fatalf("%v: sources %v", size, keys)
+		}
+	}
+}

@@ -56,6 +56,58 @@ func energyPart(b image.Rectangle, i, n, gap int) image.Rectangle {
 	return b
 }
 
+type powerSource struct {
+	icon, view, key string
+	watts           float64
+	route           int // Index of the measured source-to-house flow.
+	reverse         bool
+}
+
+func powerSources(q *tessera.Power) []powerSource {
+	var parts []powerSource
+	if q.Sources&1 != 0 {
+		parts = append(parts, powerSource{"solar-power", "solar", "solar", q.Watts[0], 0, false})
+	}
+	if q.Sources&2 != 0 {
+		if q.Watts[1] > 0 || q.Watts[2] == 0 {
+			parts = append(parts, powerSource{"transmission-tower", "", "grid", q.Watts[1], 3, false})
+		}
+		if q.Watts[2] > 0 {
+			parts = append(parts, powerSource{"transmission-tower", "", "return", q.Watts[2], 3, true})
+		}
+	}
+	if q.Sources&4 != 0 {
+		if q.Watts[3] > 0 || q.Watts[4] == 0 {
+			parts = append(parts, powerSource{"battery", "storage", "battery", q.Watts[3], 5, false})
+		}
+		if q.Watts[4] > 0 {
+			parts = append(parts, powerSource{"battery-charging", "storage", "charge", q.Watts[4], 5, true})
+		}
+	}
+	return parts
+}
+
+func (src powerSource) arrow() string {
+	switch src.key {
+	case "grid":
+		return "→"
+	case "return":
+		return "←"
+	case "charge":
+		return "↓"
+	case "battery":
+		return "↑"
+	}
+	return ""
+}
+
+func (src powerSource) label(d *powerDiagram) string {
+	if dir := src.arrow(); dir != "" {
+		return dir + " " + d.watts(src.watts)
+	}
+	return d.watts(src.watts)
+}
+
 // Keep source icons large enough to be useful at one cell. Additional
 // room gets a strip of individual loads from the power diagram.
 func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {
@@ -77,6 +129,7 @@ func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card 
 	if r.tessPowerDiagram(b, t, p, card, now, hit) {
 		return zones
 	}
+	d := powerDiagram{paint: r, pal: p, base: card, numbers: t.Numbers, hit: hit}
 	if b.Dx() >= 225 && b.Dy() >= 156 && len(q.Equipment) > 0 {
 		line := tessBand(b, 73, 100)
 		b = tessBand(b, 0, 70)
@@ -106,62 +159,80 @@ func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card 
 				box.Min.X = icon.Max.X + 2
 			}
 			value := "—"
-			if row.Watts != nil {
-				value = tessWatts(*row.Watts)
+			if row.Watts != nil && *row.Watts >= 0 {
+				value = d.watts(*row.Watts)
 			}
 			r.tessLine(tessBand(box, 0, 47), row.Name, min(24, box.Dy()/3), false, p.sub)
-			r.tessLine(tessBand(box, 47, 100), value, min(36, box.Dy()*2/5), true, p.text)
+			r.powerReading(tessBand(box, 47, 100), value, min(36, box.Dy()*2/5), true, p.text)
 		}
 	}
-	r.tessLine(tessBand(b, 0, 25), t.Name, min(40, b.Dy()/5), false, p.sub)
-	r.tessLine(tessBand(b, 23, 57), tessWatts(q.Watts[5]), min(128, b.Dy()/3), true, p.text)
-	type item struct {
-		icon, view, key string
-		watts           float64
-		reverse         bool
-	}
-	var parts []item
-	if q.Sources&1 != 0 {
-		parts = append(parts, item{"solar-power", "solar", "solar", q.Watts[0], false})
-	}
-	if q.Sources&2 != 0 {
-		if q.Watts[1] > 0 || q.Watts[2] == 0 {
-			parts = append(parts, item{"transmission-tower", "", "grid", q.Watts[1], false})
-		}
-		if q.Watts[2] > 0 {
-			parts = append(parts, item{"transmission-tower", "", "return", q.Watts[2], true})
-		}
-	}
-	if q.Sources&4 != 0 {
-		if q.Watts[3] > 0 || q.Watts[4] == 0 {
-			parts = append(parts, item{"battery", "storage", "battery", q.Watts[3], false})
-		}
-		if q.Watts[4] > 0 {
-			parts = append(parts, item{"battery-charging", "storage", "charge", q.Watts[4], true})
-		}
-	}
-	for i, src := range parts {
-		a := energyPart(tessBand(b, 58, 100), i, len(parts), max(4, min(12, b.Dx()/40)))
-		if src.view != "" {
-			hit(a, src.view)
-		}
-		mark := energyInk(src.key, p, card)
-		if a.Dy() > 30 && a.Dx() > 22 {
-			r.tessKeyIcon(src.icon, tessBand(a, 0, 50), min(72, a.Dx()*2/3, a.Dy()*2/5), mark)
-			a = tessBand(a, 50, 100)
-		}
-		if a.Dx() < 34 {
-			continue
-		}
-		label := tessWatts(src.watts)
-		if src.reverse {
-			label = "↓ " + label
-		} else if a.Dx() >= 106 {
-			label = "↑ " + label
-		}
-		r.tessLine(a, label, min(40, a.Dy()*4/5), true, mark)
-	}
+	d.summary(b, t.Name, q)
 	return zones
+}
+
+func (d *powerDiagram) summary(b image.Rectangle, name string, q *tessera.Power) {
+	parts := powerSources(q)
+	// On a narrow tile stack the readings instead of truncating their
+	// units. With little height as well, put Home in the first cell.
+	n := len(parts)
+	gap := max(4, min(12, b.Dx()/40))
+	head, body := tessBand(b, 0, 57), tessBand(b, 58, 100)
+	stack := n > 1 && b.Dx() < n*(68+gap)
+	cells := stack && b.Dy() < 32+n*30
+	cols := 2
+	if b.Dy() < 90 && n >= 4 {
+		cols = 3
+	}
+	rows := (n + cols) / cols
+	// Divide pixels directly. Two rounded percentages can shorten
+	// a 30-pixel source target by one pixel.
+	row := func(box image.Rectangle, i, count int) image.Rectangle {
+		h := box.Dy()
+		box.Max.Y = box.Min.Y + h*(i+1)/count
+		box.Min.Y += h * i / count
+		return box
+	}
+	if cells {
+		head = energyPart(row(b, 0, rows), 0, cols, 2)
+	} else if stack {
+		head.Max.Y = b.Min.Y + min(b.Dy()*2/5, b.Dy()-n*30)
+		body.Min.Y = head.Max.Y
+	}
+	d.tessLine(tessBand(head, 0, 42), name, min(40, head.Dy()/3), false, d.pal.sub)
+	d.powerReading(tessBand(head, 42, 100), d.watts(q.Watts[5]), min(128, head.Dy()/2), true, d.pal.text)
+	for i, src := range parts {
+		a := energyPart(body, i, n, gap)
+		switch {
+		case cells:
+			a = energyPart(row(b, (i+1)/cols, rows), (i+1)%cols, cols, 2)
+		case stack:
+			a = row(body, i, n)
+		}
+		if src.view != "" {
+			d.hit(a, src.view)
+		}
+		mark := energyInk(src.key, d.pal, d.base)
+		label := src.label(d)
+		if n == 1 && !src.reverse && src.watts == q.Watts[5] {
+			label = energyWord(src.key)
+		}
+		if stack && !cells {
+			icon := a
+			icon.Max.X = icon.Min.X + min(a.Dx()/4, a.Dy())
+			d.tessKeyIcon(src.icon, icon, min(56, icon.Dx()*4/5), mark)
+			a.Min.X = icon.Max.X
+		} else if a.Dy() >= 30 && a.Dx() > 22 {
+			icon := tessBand(a, 0, 50)
+			a = tessBand(a, 50, 100)
+			if dir := src.arrow(); cells && dir != "" {
+				d.tessLine(energyPart(icon, 1, 2, 0), dir, min(20, icon.Dy()), true, mark)
+				icon = energyPart(icon, 0, 2, 0)
+				label = d.watts(src.watts)
+			}
+			d.tessKeyIcon(src.icon, icon, min(72, icon.Dx()*2/3, icon.Dy()*4/5), mark)
+		}
+		d.powerReading(a, label, min(40, a.Dy()*4/5), true, mark)
+	}
 }
 
 func (r *paint) tessEnergyDay(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {

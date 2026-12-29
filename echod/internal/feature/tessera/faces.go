@@ -81,6 +81,7 @@ type Meter struct {
 }
 
 type Power struct {
+	Home      string      `json:"n"`
 	Equipment []PowerLoad `json:"d"`
 	Sources   int         `json:"h"`
 	Watts     []float64   `json:"p"` // solar, grid in/out, battery out/in, household
