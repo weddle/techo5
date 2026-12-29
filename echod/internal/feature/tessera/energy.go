@@ -80,8 +80,8 @@ func (q *energyQuery) source(t Tile, key string) bool {
 	if t.Entity != "screen.energy" {
 		return false
 	}
-	var flow Power
-	if json.Unmarshal(t.X, &flow) != nil || len(flow.Watts) != 6 {
+	flow := powerOf(t.X)
+	if flow == nil {
 		return false
 	}
 	switch key {

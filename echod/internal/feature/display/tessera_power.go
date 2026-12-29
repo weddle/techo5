@@ -210,8 +210,7 @@ func (r *paint) tessPowerDiagram(b image.Rectangle, t tessera.Placed, p dashPal,
 	return true
 }
 
-// A single source and the house need only two circles. If they describe
-// the same measured flow, show its amount once, at the house.
+// A single source and the house need only two circles.
 func (d *powerDiagram) pair(b image.Rectangle, home string, q *tessera.Power, parts []powerSource) bool {
 	vertical := b.Dy() > b.Dx()
 	w, h := b.Dx(), b.Dy()
@@ -243,7 +242,7 @@ func (d *powerDiagram) pair(b image.Rectangle, home string, q *tessera.Power, pa
 	value, other := src.label(d), ""
 	if len(parts) > 1 {
 		other = parts[1].label(d)
-	} else if !src.reverse && src.watts == q.Watts[5] && flow == src.watts {
+	} else if src.sharesHome(q.Watts[5]) && flow == src.watts {
 		value = ""
 	}
 	title := energyWord(src.key)

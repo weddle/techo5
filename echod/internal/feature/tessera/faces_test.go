@@ -45,6 +45,19 @@ func TestTesseraStructuredCards(t *testing.T) {
 	}
 }
 
+func TestEnergyPowerSamples(t *testing.T) {
+	for _, readings := range []string{"0,null,0,0,0,0", "0,480,0,0,0,null", "0,480,0,0,0", "0,-1,0,0,0,0"} {
+		tile := Tile{Entity: "screen.energy", X: json.RawMessage(`{"h":3,"p":[` + readings + `]}`)}
+		var q energyQuery
+		if faceOf(tile, options{}).Power != nil || q.source(tile, "solar") {
+			t.Errorf("accepted incomplete readings %q", readings)
+		}
+	}
+	if p := powerOf(json.RawMessage(`{"h":2,"p":[0,0,0,0,0,0]}`)); p == nil || p.Watts[1] != 0 || p.Watts[5] != 0 {
+		t.Fatal("lost a measured zero")
+	}
+}
+
 func TestTesseraTimerFields(t *testing.T) {
 	for _, tc := range []struct {
 		state, extras string

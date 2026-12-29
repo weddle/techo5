@@ -89,6 +89,26 @@ type Power struct {
 	Charge    *float64    `json:"c"`
 }
 
+// Decode the six instantaneous readings separately so a JSON null
+// cannot silently become a measured zero on the grid or house.
+func powerOf(raw json.RawMessage) *Power {
+	var x struct {
+		Power
+		Samples []*float64 `json:"p"`
+	}
+	if json.Unmarshal(raw, &x) != nil || x.Sources <= 0 || len(x.Samples) != 6 {
+		return nil
+	}
+	x.Watts = make([]float64, len(x.Samples))
+	for i, v := range x.Samples {
+		if v == nil || !energyNumber(v, 1e12) {
+			return nil
+		}
+		x.Watts[i] = *v
+	}
+	return &x.Power
+}
+
 type EnergyDay struct {
 	Total    *float64     `json:"u"`
 	Sources  []string     `json:"k"`
@@ -159,12 +179,7 @@ func faceOf(t Tile, o options) *Face {
 		_ = json.Unmarshal(t.X, &x)
 		return &Face{Kind: t.Entity, Style: o.Display, Seconds: o.Seconds, Rise: x.Rise, Set: x.Set}
 	case "screen.energy":
-		var p Power
-		f := &Face{Kind: t.Entity, Style: o.Flow}
-		if json.Unmarshal(t.X, &p) == nil && p.Sources > 0 && len(p.Watts) == 6 {
-			f.Power = &p
-		}
-		return f
+		return &Face{Kind: t.Entity, Style: o.Flow, Power: powerOf(t.X)}
 	case "screen.energy_today", "screen.solar_today":
 		var x struct{ Et *EnergyDay }
 		if json.Unmarshal(t.X, &x) == nil && x.Et != nil && x.Et.Total != nil {

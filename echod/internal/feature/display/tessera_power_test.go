@@ -165,6 +165,22 @@ func TestTesseraCompactPowerReadings(t *testing.T) {
 	}
 }
 
+func TestTesseraCompactPowerGrid(t *testing.T) {
+	d := powerDiagram{}
+	for _, tc := range []struct {
+		importW, exportW, home float64
+		label                  string
+	}{
+		{480, 0, 480, "→ 480 W"}, {0, 0, 0, "→ 0 W"}, {0, 1270, 0, "← 1.27 kW"},
+	} {
+		q := &tessera.Power{Sources: 2, Watts: []float64{0, tc.importW, tc.exportW, 0, 0, tc.home}}
+		parts := powerSources(q)
+		if len(parts) != 1 || parts[0].sharesHome(tc.home) || parts[0].label(&d) != tc.label {
+			t.Errorf("lost grid direction %q", tc.label)
+		}
+	}
+}
+
 func TestTesseraCompactPowerTargets(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	for _, size := range []image.Point{{167, 148}, {129, 127}, {102, 97}, {222, 91}, {102, 222}, {157, 83}} {

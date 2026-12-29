@@ -92,6 +92,12 @@ func powerSources(q *tessera.Power) []powerSource {
 	return parts
 }
 
+// The grid's import and export directions matter even when the meter
+// and house show the same number. A lone local supply can share a label.
+func (src powerSource) sharesHome(watts float64) bool {
+	return src.key != "grid" && !src.reverse && src.watts == watts
+}
+
 func (src powerSource) arrow() string {
 	switch src.key {
 	case "grid":
@@ -218,7 +224,7 @@ func (d *powerDiagram) summary(b image.Rectangle, name string, q *tessera.Power)
 		}
 		mark := energyInk(src.key, d.pal, d.base)
 		label := src.label(d)
-		if n == 1 && !src.reverse && src.watts == q.Watts[5] {
+		if n == 1 && src.sharesHome(q.Watts[5]) {
 			label = energyWord(src.key)
 		}
 		if stack && !cells {
