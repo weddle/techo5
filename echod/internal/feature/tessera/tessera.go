@@ -13,7 +13,6 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
 	"github.com/HuskerMinion/techo5/echod/internal/config"
-	"github.com/HuskerMinion/techo5/echod/internal/feature/api"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/update"
 )
@@ -44,6 +43,10 @@ var restart = update.Restart
 
 // Tessera is the switch, the screen's entities and the receiver behind them.
 type Tessera struct {
+	// HomeConnected is installed once by the display before startup. For
+	// an unkeyed connection it supplies the liveness check for readings.
+	HomeConnected func() bool
+
 	on             *esphome.Switch
 	managerActions *esphome.Switch
 	managerMu      sync.Mutex
@@ -116,7 +119,7 @@ func build() *Tessera {
 	}
 
 	t.recv = NewReceiver(capabilities(gridFor(false, false)), func(l *Layout) error { return Save(path, l) })
-	t.recv.connected = func() bool { return api.Get().Connected() }
+	t.recv.connected = func() bool { return t.HomeConnected != nil && t.HomeConnected() }
 	t.recv.changed = func(status string) {
 		if t.inbox.Get() != status {
 			t.inbox.Set(status)

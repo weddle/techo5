@@ -84,6 +84,7 @@ func init() {
 	component.Register(component.Device, Get(), component.Order(60),
 		component.Supervise(service.Restart(time.Second, 30*time.Second)))
 	dashboard.Get().SelectTesseraPage = Get().tessShowPage
+	tessera.Get().HomeConnected = func() bool { return linkLook(&linkHome) }
 }
 
 // hasEqualizer is whether this screen offers the equalizer turn screen: the Show's does; the Spot's

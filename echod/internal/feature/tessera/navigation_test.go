@@ -25,6 +25,22 @@ func buildForTest(t *testing.T) *Tessera {
 	return tt
 }
 
+func TestTesseraFeedConnectionProbe(t *testing.T) {
+	tt := buildForTest(t)
+	if tt.recv.connected() {
+		t.Fatal("a receiver without a display assumed a connection")
+	}
+	up := true
+	tt.HomeConnected = func() bool { return up }
+	if !tt.recv.connected() {
+		t.Fatal("the receiver missed the display connection")
+	}
+	up = false
+	if tt.recv.connected() {
+		t.Fatal("the receiver kept an old connection")
+	}
+}
+
 func TestTesseraPageSettings(t *testing.T) {
 	useTemp(t)
 	if err := config.Set().Tessera().On(true); err != nil {

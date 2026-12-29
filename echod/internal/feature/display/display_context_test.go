@@ -16,6 +16,18 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraUsesDisplayConnection(t *testing.T) {
+	connected := tessera.Get().HomeConnected
+	t.Cleanup(setLinkLooks(func() bool { return true }, nil, nil))
+	if connected == nil || !connected() {
+		t.Fatal("the receiver missed the display's Home Assistant connection")
+	}
+	t.Cleanup(setLinkLooks(func() bool { return false }, nil, nil))
+	if connected() {
+		t.Fatal("the receiver missed a disconnect")
+	}
+}
+
 func contextRig(t *testing.T) (*Display, *dashboard.Feature) {
 	t.Helper()
 	d, f := dashModeRig(t)
