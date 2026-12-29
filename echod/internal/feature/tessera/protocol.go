@@ -161,6 +161,7 @@ type Tile struct {
 
 	// These belong to the live draw or gesture. Never received or saved per tile.
 	request *actionRequest
+	climate *rangeReport // only a complete live pair, never cloned or serialized
 	grant   uint64
 	numbers NumberFormat
 	// linked is state supplied by this manager session, never a restored list of devices.
@@ -586,12 +587,20 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	if !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace {
 		r.dropMembers()
 	}
+	// Detect a heartbeat gap before applying the packet that can end it.
+	// Only a full climate report in this or a later packet can rearm a pair.
+	now := time.Now()
+	if r.active != nil && !r.feed.until.IsZero() && !now.Before(r.feed.until) && (readingUpdate(env.Op) || env.Op == "begin") {
+		for i := range r.active.Tiles {
+			r.active.Tiles[i].forgetRange()
+		}
+	}
 	status, saved, activity := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
 		r.lastPacket, r.lastStatus = digest, status
 		if status == StatusSynced && r.pending == nil {
-			r.noteReading(env.Op, time.Now())
+			r.noteReading(env.Op, now)
 		}
 		if status == StatusSynced && r.pending == nil && r.managerLink() != 0 {
 			if env.Op == "begin" || env.Op == "commit" {
@@ -638,6 +647,15 @@ func (r *Receiver) hello(env envelope) Answer {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.request = nil
+			if domain(t.Entity) == "climate" {
+				// The sender can retain unchanged targets across sessions.
+				// A cache or a same-revision begin cannot confirm them.
+				if _, paired := attrs(t.A)["target_temp_low"]; paired {
+					r.active.relink = true
+					r.shown = true
+				}
+				t.climate = nil
+			}
 			t.linked = false
 			if t.lampScope != 0 {
 				r.active.relink = true
@@ -777,6 +795,7 @@ func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
 		t := msg.Tile
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
+		t.reportRange(true)
 		t.markEnergy(r)
 		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
 		t.playerFrame = t.mediaFrame()
@@ -931,6 +950,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	if t.A != nil || domain(old.Entity) == "text" || domain(old.Entity) == "input_text" {
 		old.A = t.A
 	}
+	old.reportRange(t.Entity != "" && t.A != nil)
 	if t.X != nil {
 		old.X = t.X
 	}

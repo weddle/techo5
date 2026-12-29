@@ -49,6 +49,20 @@ func TestClimateInlineRange(t *testing.T) {
 	if len(got()) != 0 {
 		t.Fatal("old gesture survived a new hello")
 	}
+	if chip() != nil {
+		t.Fatal("hello revived the old targets")
+	}
+	for n, msg := range []string{
+		`"op":"begin","pages":1,"tiles":1,"home":0`,
+		`"op":"page","p":0`,
+		`"op":"tile","i":0,"slot":5,` + body + rangeAttrs + `,"o":{"size":"wide","controls":"setpoint"}`,
+		`"op":"commit"`,
+	} {
+		a := s.recv.Receive(packet(n+1, rev1, msg))
+		if n < 3 && a.Status != StatusLoading || n == 3 && a.Status != StatusSynced {
+			t.Fatal(a.Status)
+		}
+	}
 	q = chip()
 	q.Press(0, id, rev1, "range-switch")
 	q.Press(0, id, rev1, "range-up")

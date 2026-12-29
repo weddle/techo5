@@ -10,6 +10,7 @@ type ClimateStep struct {
 	Cooling     bool
 	state, unit string
 	source      *byte
+	report      *rangeReport
 	session     uint64
 }
 
@@ -63,23 +64,105 @@ func (s *Screen) highSelected(i int, entity, rev string) bool {
 	return s.highTargets[i] == (rangeSelection{entity, rev})
 }
 
-// The layout is still readable after a lost feed. Its old pair can no
-// longer be used to change a setpoint on the grid.
-func (s *Screen) showRanges(v *View, feed readingFeed, session uint64) {
+// A range with missing or malformed endpoints still rules out a scalar
+// temperature. Apply the same limits to live reports and painted controls.
+func climateTargets(a map[string]any, state string, bits int, scalar *Level) (low, high *Level, paired bool) {
+	_, haveLow := a["target_temp_low"]
+	_, haveHigh := a["target_temp_high"]
+	if !(haveLow || haveHigh) || state != "heat_cool" && scalar != nil && bits&climateTarget != 0 {
+		return nil, nil, false
+	}
+	if _, explicit := a["supported_features"]; explicit && bits&climateRange == 0 {
+		return nil, nil, true
+	}
+	l, okLow := num(a, "target_temp_low")
+	h, okHigh := num(a, "target_temp_high")
+	lo, hasMin := num(a, "min_temp")
+	hi, hasMax := num(a, "max_temp")
+	step, ok := num(a, "target_temp_step")
+	if !ok {
+		step = .5
+		if str(a, "temperature_unit") == "°F" {
+			step = 1
+		}
+	}
+	low = &Level{Kind: "low", Value: l, Min: lo, Max: hi, Step: step}
+	if !okLow || !okHigh || !hasMin || !hasMax || l > h || h > hi || !validTarget(a, low) {
+		return nil, nil, true
+	}
+	return low, &Level{Kind: "high", Value: h, Min: lo, Max: hi, Step: step}, true
+}
+
+// A complete live report owns the two endpoints. Keep its identity across
+// room-temperature updates but never across a gap, even for identical values.
+type rangeReport struct {
+	peer        uint64
+	state, unit string
+	low, high   Level
+}
+
+func (t *Tile) reportRange(full bool) {
+	if domain(t.Entity) != "climate" {
+		return
+	}
+	if full && t.State != "off" && hvacMode(t.State) {
+		a := attrs(t.A)
+		bits, valid := comfortFeatures(a)
+		low, high, _ := climateTargets(a, t.State, bits, level("climate", t.State, a))
+		if valid && low != nil {
+			next := rangeReport{peerChanges.Load(), t.State, str(a, "temperature_unit"), *low, *high}
+			if t.climate == nil || *t.climate != next {
+				t.climate = &next
+			}
+			return
+		}
+	}
+	t.forgetRange()
+}
+
+func (t *Tile) forgetRange() {
+	t.climate = nil
+	if t.request != nil && t.request.pair != nil {
+		t.request = nil
+	}
+}
+
+// Called with Receiver.mu held, separately from the manager callback grant.
+func (s *Screen) rangeCurrent(t *Tile) bool {
+	r := s.recv
+	return s.preview || r.session != "" && r.pending == nil && !r.active.refresh && !r.active.relink &&
+		t.climate != nil && t.climate.peer == peerChanges.Load()
+}
+
+// The layout stays readable after losing a feed. Bind controls only to
+// the exact reports that produced this frame, before dropping Receiver.mu.
+func (s *Screen) bindRanges(v *View, session uint64) {
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
 			if p.Comfort == nil || p.Comfort.Stepper == nil {
 				continue
 			}
-			if v.FeedStale {
+			t := &s.recv.active.Tiles[p.I]
+			if v.FeedStale || !s.rangeCurrent(t) {
 				p.Comfort.Stepper = nil
 				continue
 			}
 			q := p.Comfort.Stepper
-			q.source = feed.lifetime
+			q.source = s.recv.feed.lifetime
+			q.report = t.climate
 			q.session = session
-			q.Cooling = s.highSelected(p.I, p.Entity, v.Rev)
+		}
+	}
+}
+
+func (s *Screen) showRanges(v *View) {
+	for _, page := range v.Pages {
+		for i := range page.Tiles {
+			p := &page.Tiles[i]
+			if p.Comfort != nil && p.Comfort.Stepper != nil {
+				p.Comfort.Stepper.Cooling = s.highSelected(p.I, p.Entity, v.Rev)
+			}
 		}
 	}
 }
@@ -103,6 +186,7 @@ func (q *ClimateStep) Press(i int, entity, rev, key string) {
 	r.mu.Lock()
 	fresh := s.preview || !r.feedStale(now)
 	shown.source = r.feed.lifetime
+	shown.report = raw.climate
 	shown.session = r.touchSession.Load()
 	r.mu.Unlock()
 	if !fresh {

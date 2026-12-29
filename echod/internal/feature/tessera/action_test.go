@@ -114,6 +114,7 @@ func TestActionDoesNotOutliveReport(t *testing.T) {
 }
 
 func TestActionRangeReports(t *testing.T) {
+	managerPeer(t)
 	const entity = "climate.synthetic"
 	attrs := func(low, high, current, bits int) string {
 		return fmt.Sprintf(`"entity":"climate.synthetic","state":"heat_cool","a":{"target_temp_low":%d,"target_temp_high":%d,"current_temperature":%d,"min_temp":10,"max_temp":32,"target_temp_step":1,"supported_features":%d}`, low, high, current, bits)

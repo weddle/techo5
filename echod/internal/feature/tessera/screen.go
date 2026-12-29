@@ -242,6 +242,7 @@ func (s *Screen) view(now time.Time, page int) View {
 		}
 		v = livePage(l, s.grid, now, held, s.recv.managerGrant(now), page)
 		v.FeedStale = !s.preview && s.recv.feedStale(now)
+		s.bindRanges(&v, session)
 		feed = s.recv.feed
 	})
 	if v.FeedStale {
@@ -270,7 +271,7 @@ func (s *Screen) view(now time.Time, page int) View {
 		return s.View(now)
 	}
 	defer s.mu.Unlock()
-	s.showRanges(&v, feed, session)
+	s.showRanges(&v)
 	s.panelViewLocked(&v, now, feed)
 	return v
 }

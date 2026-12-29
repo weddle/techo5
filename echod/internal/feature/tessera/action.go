@@ -131,6 +131,12 @@ func (s *Screen) request(i int, raw Tile, rev string, c component.Call, p pendin
 		r.mu.Unlock()
 		return
 	}
+	// Both endpoints are sent together. A hello or a gap can intervene
+	// between reading the controls and reserving this request.
+	if p.temperatures != nil && (t.climate != raw.climate || !s.rangeCurrent(t) || !s.preview && r.feedStale(time.Now())) {
+		r.mu.Unlock()
+		return
+	}
 	t.request = q
 	r.mu.Unlock()
 	p = p.on(raw, rev, now)

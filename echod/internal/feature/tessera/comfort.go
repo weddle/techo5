@@ -105,31 +105,12 @@ func (p *Placed) climateData(a map[string]any) {
 		c.Power = "comfort:mode-off"
 	}
 	_, explicit := a["supported_features"]
-	_, haveLow := a["target_temp_low"]
-	_, haveHigh := a["target_temp_high"]
-	rangeMode := (haveLow || haveHigh) && (p.State == "heat_cool" || p.Level == nil || bits&climateTarget == 0)
-	if rangeMode {
+	var paired bool
+	c.Low, c.High, paired = climateTargets(a, p.State, bits, p.Level)
+	if paired {
 		p.Level = nil
-		if bits&climateRange != 0 || !explicit {
-			low, okLow := num(a, "target_temp_low")
-			high, okHigh := num(a, "target_temp_high")
-			lo, hasMin := num(a, "min_temp")
-			hi, hasMax := num(a, "max_temp")
-			step, ok := num(a, "target_temp_step")
-			if !ok {
-				step = .5
-				if c.Unit == "°F" {
-					step = 1
-				}
-			}
-			l := &Level{Kind: "low", Value: low, Min: lo, Max: hi, Step: step}
-			if okLow && okHigh && hasMin && hasMax && low <= high && high <= hi && validTarget(a, l) {
-				c.Low = l
-				c.High = &Level{Kind: "high", Value: high, Min: lo, Max: hi, Step: step}
-				if bits&climateRange != 0 && p.Detail && !p.NoInline && slices.Contains(p.Controls, "setpoint") {
-					c.Stepper = &ClimateStep{Low: *c.Low, High: *c.High, state: p.State, unit: c.Unit}
-				}
-			}
+		if c.Low != nil && bits&climateRange != 0 && p.Detail && !p.NoInline && slices.Contains(p.Controls, "setpoint") {
+			c.Stepper = &ClimateStep{Low: *c.Low, High: *c.High, state: p.State, unit: c.Unit}
 		}
 	} else if explicit && bits&climateTarget == 0 || !validTarget(a, p.Level) {
 		p.Level = nil

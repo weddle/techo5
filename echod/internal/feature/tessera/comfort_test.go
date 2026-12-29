@@ -67,9 +67,8 @@ func TestComfortClimateRange(t *testing.T) {
 	const entity = "climate.room"
 	const a = `{"target_temp_low":18.5,"target_temp_high":24.5,"temperature":21,"min_temp":10,"max_temp":32,"target_temp_step":0.5,"supported_features":959,"hvac_modes":["off","heat","heat_cool","cool","auto","fan_only","dry"],"fan_modes":["auto","low","high"],"fan_mode":"low","swing_modes":["off","on"],"swing_mode":"on"}`
 	got := calls(t)
-	s := screenOf(t, [5]string{entity, "heat_cool", a, `{"controls":"setpoint"}`, ""})
-	old := current.Swap(s)
-	t.Cleanup(func() { current.Store(old) })
+	managerPeer(t)
+	s := inputFixture(t, false, `"entity":"climate.room","state":"heat_cool","a":`+a+`,"o":{"controls":"setpoint"}`)
 	now := time.Now()
 	press := func(key string) { s.Control(0, entity, key, now) }
 	press("range:low:up")
