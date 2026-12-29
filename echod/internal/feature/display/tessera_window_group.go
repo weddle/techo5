@@ -64,12 +64,13 @@ func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow, i int, ad
 		bg = c.pressTinted(c.press.on && c.press.at.In(box), bg, ink)
 	}
 	c.card(box, min(p.rad, float64(box.Dy())/5), bg)
+	controls := box.Inset(min(c.gap, box.Dy()/12))
+	controls.Min.Y = controls.Max.Y - min(58, controls.Dy()*2/5)
+	headerHeight := controls.Min.Y - 2 - box.Min.Y
 	position := row.PositionKey != "" && row.Position >= 0
 	if row.Enabled && !row.Gone {
 		if position || len(row.Motors) != 0 {
-			controls := box.Inset(min(c.gap, box.Dy()/12))
-			controls.Min.Y = controls.Max.Y - min(58, controls.Dy()*2/5)
-			box.Max.Y = controls.Min.Y - 2
+			box.Max.Y = box.Min.Y + headerHeight
 			if position {
 				v := float64(row.Position)
 				if adj.entity == c.p.Tile.Entity && adj.kind == row.PositionKey {
@@ -84,6 +85,10 @@ func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow, i int, ad
 		}
 		c.hit(box, "cover-row:"+strconv.Itoa(i))
 	}
+	// Keep one badge and type scale across the list. Center a lone
+	// header without shrinking the member's navigation target.
+	box.Min.Y += (box.Dy() - headerHeight) / 2
+	box.Max.Y = box.Min.Y + headerHeight
 	b := box.Inset(min(c.gap, max(4, box.Dy()/10)))
 	size := min(100, b.Dy(), b.Dx()/4)
 	badge := image.Rect(b.Min.X, b.Min.Y+(b.Dy()-size)/2, b.Min.X+size, b.Min.Y+(b.Dy()-size)/2+size)
