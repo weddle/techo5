@@ -39,6 +39,11 @@ func (r *paint) tessWeatherWatch(b image.Rectangle, t tessera.Placed, p dashPal,
 	}
 	head := b
 	head.Max.Y = b.Min.Y + min(108, max(18, b.Dy()/3))
+	// A two-line heading needs 31 pixels. Keep the condition when
+	// the temperature still has room for a large face below it.
+	if condition != "" && b.Dy() >= 31+56 {
+		head.Max.Y = max(head.Max.Y, head.Min.Y+31)
+	}
 	t.Value = condition
 	r.tessWeatherHeading(head, t, p, card)
 	b.Min.Y = head.Max.Y

@@ -8,6 +8,7 @@ import (
 	"image"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
@@ -65,5 +66,31 @@ func TestTesseraWeatherHourlyCompactRain(t *testing.T) {
 			t.Errorf("hour %d missing rain amount", i)
 		}
 		tile.Days[i].Rain -= .1
+	}
+}
+
+func TestTesseraWeatherWatchCompactCondition(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 480, 240)))
+	pal := r.tessPalette()
+	tile := tessera.Placed{Entity: "weather.test", Name: "Weather", State: "rainy", Face: &tessera.Face{Kind: "watch"}}
+	for _, size := range []image.Point{{114, 104}, {311, 104}, {231, 102}} {
+		box := image.Rectangle{Max: size}
+		draw := func(value string) (uint32, uint32) {
+			clear(r.dst.Pix)
+			tile.Value = value
+			if zones, ok := r.tessFace(box, tile, pal, pal.card, time.Time{}); !ok || len(zones) != 0 {
+				t.Fatal("expected a read-only weather face")
+			}
+			split := r.dst.PixOffset(0, 38)
+			return crc32.ChecksumIEEE(r.dst.Pix[:split]), crc32.ChecksumIEEE(r.dst.Pix[split:])
+		}
+		for _, icon := range []string{"weather-rainy", ""} {
+			tile.Icon = icon
+			head, temp := draw("68°F · Rainy")
+			if h, v := draw("68°F · Sunny"); h == head || v != temp {
+				t.Errorf("%v: lost condition or moved reading with icon %q", size, tile.Icon)
+			}
+		}
 	}
 }
