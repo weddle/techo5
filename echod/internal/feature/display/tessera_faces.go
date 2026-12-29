@@ -92,11 +92,10 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			r.tessLine(tessBand(b, 36, 91), f.Horizon, min(72, b.Dy()/5), true, p.text)
 			return nil, true
 		}
-		rise, set := f.SunTimes(t.Clock24h)
-		if f.Style != "sunpath" || t.Cols < 2 || rise == "" || set == "" || t.State == "unknown" {
+		if f.Style != "sunpath" || (t.State != "above_horizon" && t.State != "below_horizon") {
 			return nil, false
 		}
-		r.tessSun(b, t, p, now)
+		return nil, r.tessSun(b, t, p, card, now)
 	case "timer":
 		// Let the control layout reserve the button row first.
 		if len(t.Controls) > 0 {
@@ -285,38 +284,93 @@ func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card c
 	}
 }
 
-func (r *paint) tessSun(b image.Rectangle, t tessera.Placed, p dashPal, now time.Time) {
+// The times are local clock readings, without dates. Draw a position
+// only if the reported horizon state and the clock agree on daylight.
+func (r *paint) tessSun(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) bool {
 	f := t.Face
 	rise, er := time.Parse("15:04", f.Rise)
 	set, es := time.Parse("15:04", f.Set)
-	r.tessLine(tessBand(b, 0, 25), t.Name, r.s(26), true, p.text)
-	if er != nil || es != nil {
-		return
+	if er != nil || es != nil || len(f.Rise) != 5 || len(f.Set) != 5 || !rise.Before(set) || b.Dx() < 138 || b.Dy() < 42 {
+		return false
 	}
-	left, right := tessBand(b, 65, 99), tessBand(b, 65, 99)
-	left.Max.X -= left.Dx() / 2
-	right.Min.X += right.Dx() / 2
-	r.tessLine(left, "↑ "+tessTime(rise, t.Clock24h), r.s(22), false, p.text)
-	r.tessLine(right, "↓ "+tessTime(set, t.Clock24h), r.s(22), false, p.text)
-	a := tessBand(b, 29, 59)
-	minutes := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
+	// The title and event labels flank the plot. On a very shallow
+	// landscape strip put the title beside it instead of losing the arch.
+	head := b
+	if f.Horizon != "" {
+		t.Value = "" // Auto already supplied the two times on the axis below.
+	}
+	if b.Dy() < 66 && b.Dx() >= 260 {
+		head.Max.X = b.Min.X + b.Dx()/4
+		b.Min.X = head.Max.X + 4
+	} else {
+		h := min(64, max(18, b.Dy()/9))
+		if t.Value != "" {
+			h = max(h, 34)
+		}
+		head.Max.Y = head.Min.Y + h
+		b.Min.Y = head.Max.Y
+	}
+	foot := b
+	foot.Min.Y = foot.Max.Y - min(56, max(17, b.Dy()/8))
+	b.Max.Y = foot.Min.Y
+	short := min(b.Dx(), b.Dy())
+	radius := max(3, min(16, short/22))
+	halo := radius * 3 / 2
+	graph := b.Inset(halo + 2)
+	if graph.Dy() < 10 {
+		return false
+	}
+	r.tessEntityWords(head, t, min(40, max(14, head.Dy()*2/3)), false, p.text, tessLegible(p.sub, card, p))
+	left, right := foot, foot
+	side := min(foot.Dx()/2, max(86, foot.Dy()*4))
+	left.Max.X = left.Min.X + side
+	right.Min.X = right.Max.X - side
+	r.tessLine(left, "↑ "+tessTime(rise, t.Clock24h), foot.Dy()*2/3, false, p.text)
+	r.tessLine(right, "↓ "+tessTime(set, t.Clock24h), foot.Dy()*2/3, false, p.text)
+
+	minutes := func(at time.Time) int { return at.Hour()*60 + at.Minute() }
 	lo, hi, at := minutes(rise), minutes(set), minutes(now)
-	if hi <= lo || f.Style != "sunpath" {
-		r.mdiIconIn("weather-sunset", a, 32, p.accent)
-		return
+	live := t.State == "above_horizon" && lo <= at && at <= hi
+	progress := 0.0
+	if live {
+		progress = float64(at-lo) / float64(hi-lo)
+	} else if t.State == "below_horizon" && at >= hi {
+		progress = 1
 	}
+	ink := tessLegible(sunInk(), card, p)
+	if _, ok := swatches[t.Background]; ok {
+		ink = p.accent
+	}
+	track := tessLegible(lerp(card, p.sub, .55), card, p)
+	width := float64(max(2, min(5, short/90)))
 	point := func(v float64) (float64, float64) {
-		return float64(a.Min.X) + float64(a.Dx())*(.08+.84*v), float64(a.Max.Y) - float64(a.Dy())*.85*math.Sin(v*math.Pi)
+		return float64(graph.Min.X) + float64(graph.Dx())*v, float64(graph.Max.Y) - float64(graph.Dy())*math.Sin(v*math.Pi)
 	}
-	for i := range 36 {
-		x, y := point(float64(i) / 36)
-		xx, yy := point(float64(i+1) / 36)
-		r.aaLine(x, y, xx, yy, float64(r.s(2)), p.sub)
+	x, y := point(progress)
+	shade := lerp(card, ink, .13)
+	edge := int(math.Round(x))
+	for i := graph.Min.X; i < edge; i++ {
+		_, top := point((float64(i-graph.Min.X) + .5) / float64(graph.Dx()))
+		r.fillRect(image.Rect(i, int(math.Round(top)), i+1, graph.Max.Y), shade)
 	}
-	if at >= lo && at <= hi {
-		x, y := point(float64(at-lo) / float64(hi-lo))
-		r.aaDisc(x, y, float64(min(a.Dy()/3, r.s(10))), p.accent)
+	r.fillRect(image.Rect(graph.Min.X, graph.Max.Y, graph.Max.X, graph.Max.Y+1), lerp(card, p.sub, .4))
+	// Meet exactly at the current position even on a very wide panel.
+	arc := func(start, end, w float64, c color.RGBA) {
+		steps := int(math.Ceil((end - start) * float64(max(graph.Dx(), graph.Dy())) / 7))
+		x0, y0 := point(start)
+		for i := 1; i <= steps; i++ {
+			x1, y1 := point(start + (end-start)*float64(i)/float64(steps))
+			r.aaLine(x0, y0, x1, y1, w, c)
+			x0, y0 = x1, y1
+		}
 	}
+	arc(progress, 1, max(1.5, width*.65), track)
+	arc(0, progress, width, ink)
+	if live {
+		r.aaDisc(x, y, float64(halo), lerp(card, ink, .36))
+		r.aaDisc(x, y, float64(radius), ink)
+	}
+	return true
 }
 
 func tessWatts(w float64) string {
