@@ -145,3 +145,32 @@ func TestTesseraPlainFullPage(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraFullActionHeader(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	layout := tessOneControl("input_boolean.den", "on", "{}", `{"controls":"toggle","size":"full"}`, "{}")
+	tile := tessera.Place(layout, 4, 3).Pages[0].Tiles[0]
+	header := image.Rect(40, 120, 1240, 510)
+	paint := func(tile tessera.Placed) image.Rectangle {
+		return inkBounds(1280, 800, func(r *renderer) {
+			p := r.tessPalette()
+			r.tessKeyHeader(header, tile, p, p.card, dashAdjusting{}, time.Time{})
+		})
+	}
+	with := paint(tile)
+	tile.Icon = ""
+	without := paint(tile)
+	for _, b := range []image.Rectangle{with, without} {
+		if b.Empty() || !b.In(header) || abs(b.Min.X+b.Max.X-header.Min.X-header.Max.X) > 12 ||
+			abs(b.Min.Y+b.Max.Y-header.Min.Y-header.Max.Y) > 32 {
+			t.Errorf("heading %v not centered inside %v", b, header)
+		}
+	}
+	if with.Dy() <= without.Dy() {
+		t.Errorf("hidden badge still takes space: %v vs %v", with, without)
+	}
+	tile.FullPage = false
+	if b := paint(tile); b.Min.X > header.Min.X+16 {
+		t.Errorf("large span changed to full-page layout: %v", b)
+	}
+}

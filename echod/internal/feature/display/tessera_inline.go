@@ -230,6 +230,13 @@ func (r *paint) tessKeyHeader(b image.Rectangle, t tessera.Placed, pal dashPal, 
 		if t.Lamp != nil && !t.Gone {
 			t.Value = lampWords(t, adj, b.Dx()*2/3)
 		}
+		// Center a full-page heading above its keys. Keep the compact
+		// row beside controls and on narrow or portrait displays.
+		if t.FullPage && t.Face == nil && t.Media == nil && len(t.Choices) == 0 && tesseraDomain(t.Entity) != "timer" &&
+			r.w > r.h && b.Dx() >= max(320, r.w*2/3) && b.Dy() >= 180 {
+			r.tessFullSummary(b, t, pal, card)
+			return
+		}
 		r.tessEntityRow(b, t, pal, card)
 		return
 	}
