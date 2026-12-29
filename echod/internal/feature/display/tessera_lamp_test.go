@@ -313,3 +313,40 @@ func TestTesseraLampVisualStandingCorners(t *testing.T) {
 		t.Fatal("lost the low fill or retained its clip")
 	}
 }
+
+func TestTesseraLampDialGlyph(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	p := r.tessPalette()
+	tile := tessera.Placed{On: true, HS: &[2]float64{180, 65},
+		Lamp: &tessera.Lamp{Color: true, White: true, MinK: 2200, MaxK: 6200}}
+	for _, tc := range []struct{ side, scale int }{{32, 480}, {49, 1024}, {61, 1280}, {92, 1920}, {176, 960}} {
+		b := image.Rect(0, 0, tc.side, tc.side)
+		cell := r.tessPaint(tc.scale)
+		draw := func(icon string) *image.RGBA {
+			cell.dst = image.NewRGBA(b)
+			tile.Icon = icon
+			cell.tessLampBadge(b, tile, p, p.card)
+			return cell.dst
+		}
+		for _, kelvin := range []int{0, 4200} {
+			tile.Lamp.NowK = kelvin
+			// Leave the dial and marker in place to isolate just the glyph.
+			empty := draw("")
+			for _, icon := range []string{"floor-lamp", "bicycle", "air-conditioner", "data-matrix-scan"} {
+				ink := diffBounds(draw(icon), empty)
+				if ink.Empty() || icon == "floor-lamp" && ink.Dy() < min(tc.side/2, 82) {
+					t.Errorf("%d px dial, %d K: %s too small at %v", tc.side, kelvin, icon, ink)
+				}
+				// Even the corners of a square icon must clear the arc and pip.
+				x, y := tc.side/2, tc.side/2
+				dx := max(x-ink.Min.X, ink.Max.X-x)
+				dy := max(y-ink.Min.Y, ink.Max.Y-y)
+				radius := tc.side*69/200 + 1
+				if dx*dx+dy*dy > radius*radius {
+					t.Errorf("%d px dial, %d K: %s reaches into the ring at %v", tc.side, kelvin, icon, ink)
+				}
+			}
+		}
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/mdi"
 )
 
 // Brightness is a separate quantity from color. Keep the hue bright enough
@@ -223,7 +224,31 @@ func (r *paint) tessLampBadge(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	if colorContrast(top, ink) < 2.4 {
 		ink = tessLegible(ink, top, p)
 	}
-	r.tessKeyIcon(t.Icon, face, side*3/5, ink)
+	size := side * 3 / 5
+	if dial {
+		size = lampDialSize(t.Icon, side)
+	}
+	r.tessKeyIcon(t.Icon, face, size, ink)
+}
+
+// Fit the ink inside the dial, leaving a pixel for rounding. A narrow
+// lamp can use most of the disk. A square glyph needs its corners clear
+// of the marker. Measure at one shared size before choosing a key face.
+func lampDialSize(icon string, diameter int) int {
+	const em = 48
+	face := iconFacePx(em)
+	g, ok := mdi.Rune(icon)
+	if !ok || face == nil {
+		return diameter * 3 / 5
+	}
+	b, _, ok := face.GlyphBounds(g)
+	if !ok || b.Empty() {
+		return diameter * 3 / 5
+	}
+	// mdiIconIn centers the em horizontally and the ink vertically.
+	w := 2 * max(em/2-b.Min.X.Floor(), b.Max.X.Ceil()-em/2)
+	span := math.Hypot(float64(w), float64((b.Max.Y - b.Min.Y).Ceil()))
+	return min(diameter, int(float64((diameter-1)*em)/span))
 }
 
 // On a roomy tile put the lamp above its keys. Preset-only layouts
