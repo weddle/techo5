@@ -43,11 +43,17 @@ func (r *renderer) alarmDialog(v *alarmView, pal dashPal) {
 		secs := int((v.left + time.Second - 1) / time.Second)
 		state += fmt.Sprintf(" · %d:%02d", secs/60, secs%60)
 	}
-	d.header(min(120, d.body.Dy()/5), name, state, alarmWord("done"), alarmPartDone, urgent)
+	head := min(120, d.body.Dy()/5)
+	if v.locked > 0 {
+		// Keep two lines for the refusal and its time unit on a short panel.
+		head = min(head, d.body.Dy()/6)
+	}
+	d.header(head, name, state, alarmWord("done"), alarmPartDone, urgent)
 
 	// Reserve the mask even while it is empty. No digit moves a key, and
-	// no empty slots imply a code length absent from the sender.
-	if v.keypad {
+	// no empty slots imply a code length absent from the sender. During
+	// lockout the disabled keypad gives this space to the countdown.
+	if v.keypad && v.locked == 0 {
 		dots := d.body
 		dots.Max.Y = dots.Min.Y + min(48, d.body.Dy()/11)
 		d.alarmDots(dots, v)
