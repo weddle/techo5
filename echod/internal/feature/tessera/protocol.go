@@ -165,7 +165,8 @@ type Tile struct {
 	linked     bool
 	lamps      *lampGroup // current session only, never cloned or serialized
 	covers     *coverGroup
-	energyPeer uint64 // same live keyed connection as the Energy marker
+	energyPeer uint64          // same live keyed connection as the Energy marker
+	instrument *instrumentLink // one current, fully described console tile
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -562,6 +563,9 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 			}
 		}
 	}
+	if status == StatusSynced && r.pending == nil && r.caps.places() && (env.Op == "commit" || env.Op == "begin") {
+		r.linkConsole()
+	}
 	// A refused message is answered with the revision held, not the one it was about: the add-on compares
 	// them, and only an answer with its own revision, session and sequence counts as taken.
 	return r.answer(status), saved
@@ -584,6 +588,10 @@ func (r *Receiver) hello(env envelope) Answer {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
+			if t.instrument != nil {
+				t.instrument = nil
+				r.active.relink = true
+			}
 			if t.lamps != nil || t.covers != nil || r.groupLink(domain(t.Entity)) != 0 {
 				t.lamps, t.covers = nil, nil
 				r.active.relink = true
@@ -863,6 +871,12 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		link = r.groupLink(domain(t.Entity))
 	}
 	old.takeMembers(link)
+	if r.caps.places() {
+		old.instrument = nil
+		if !short && t.Entity != "" && t.A != nil {
+			r.linkInstrument(old)
+		}
+	}
 	r.shown = true
 	return r.set(StatusSynced)
 }

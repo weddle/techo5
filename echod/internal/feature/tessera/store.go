@@ -68,6 +68,7 @@ func (l *Layout) forDisk() *Layout {
 	for i := range saved.Tiles {
 		t := &saved.Tiles[i]
 		t.takeMembers(0)
+		t.instrument = nil
 		switch domain(t.Entity) {
 		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock", "vacuum", "media_player":
 		default:

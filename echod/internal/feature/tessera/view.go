@@ -76,11 +76,12 @@ type Placed struct {
 	On, Gone     bool
 	// Color is a light's own color while it is on, from its rgb_color, and Kelvin its white's color
 	// temperature when it sends no rgb_color; zero for neither. The screen draws a lit tile in it.
-	Color  color.RGBA
-	Kelvin float64
-	HS     *[2]float64
-	Lamp   *Lamp
-	Face   *Face
+	Color      color.RGBA
+	Kelvin     float64
+	HS         *[2]float64
+	Lamp       *Lamp
+	Face       *Face
+	Instrument *Instrument `json:"-"`
 	// Reading is a tile whose value is the point of it, a sensor's: drawn large.
 	Reading bool
 	// Background is the swatch the layout gave the tile (red, orange, yellow, green, mint, blue, purple,
@@ -361,6 +362,9 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			}
 		}
 		pl.I, pl.Col, pl.Row, pl.Cols, pl.Rows = i, col, row, w, h
+		if t.instrument != nil {
+			pl.Instrument = t.instrumentOf(o, pl)
+		}
 		if bg, ok := l.Backgrounds[i]; ok {
 			pl.Background = swatch(bg)
 		}
