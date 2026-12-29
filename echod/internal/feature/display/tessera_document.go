@@ -6,14 +6,91 @@ import (
 	"image"
 	"image/color"
 	"strconv"
+	"strings"
+	"unicode"
 
-	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/go-text/typesetting/segmenter"
+	"golang.org/x/image/font"
+
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
-// Use the drawn dashboard's native word wrapping and font metrics. HA has
-// already parsed the template. Table cells and short styled lines keep their
-// original runs; longer paragraphs flow across lines and detail pages.
+// Measure each run in its own face. A heading stays bold even where a
+// different color is requested.
+func tessRunFace(mf markedFaces, kind string, tone int) font.Face {
+	if kind == "h" && mf.h1 != nil {
+		return mf.h1
+	}
+	if kind == "h" || tone == 1 {
+		return mf.bold
+	}
+	return mf.body
+}
+
+func (r *paint) tessCellWidth(mf markedFaces, kind string, cell []tessera.TextRun) int {
+	w := 0
+	for _, run := range cell {
+		w += r.width(tessRunFace(mf, kind, run.Tone), run.Text)
+	}
+	return w
+}
+
+// Template emphasis can start or end inside a word. Find breaks in the
+// whole string, then take the corresponding bytes of the original runs.
+// The manager supplies at most four runs per cell.
+func (r *paint) tessWrapCell(mf markedFaces, kind string, cell []tessera.TextRun, room int) [][]tessera.TextRun {
+	var lines [][]tessera.TextRun
+	if len(cell) == 1 {
+		run := cell[0]
+		for _, text := range r.wrapLines(tessRunFace(mf, kind, run.Tone), run.Text, room) {
+			lines = append(lines, []tessera.TextRun{{Text: text, Tone: run.Tone}})
+		}
+		return lines
+	}
+	var buf strings.Builder
+	for _, run := range cell {
+		buf.WriteString(run.Text)
+	}
+	text := buf.String()
+	var seg segmenter.Segmenter
+	if seg.InitWithString(text) != nil {
+		return [][]tessera.TextRun{cell}
+	}
+	span := func(start, end int) []tessera.TextRun {
+		end = start + len(strings.TrimRightFunc(text[start:end], unicode.IsSpace))
+		var line []tessera.TextRun
+		for _, run := range cell {
+			n := len(run.Text)
+			if start < n && end > start {
+				run.Text = run.Text[start:min(n, end)]
+				line = append(line, run)
+			}
+			start, end = max(0, start-n), end-n
+		}
+		return line
+	}
+	var line []tessera.TextRun
+	start := 0
+	it := seg.LineIterator()
+	for it.Next() {
+		part := it.Line()
+		end := part.OffsetInBytes + part.LengthInBytes
+		next := span(start, end)
+		if len(line) != 0 && r.tessCellWidth(mf, kind, next) > room {
+			lines = append(lines, line)
+			start = part.OffsetInBytes
+			next = span(start, end)
+		}
+		line = next
+	}
+	if len(line) != 0 {
+		lines = append(lines, line)
+	}
+	return lines
+}
+
+// HA has already parsed the template. Keep tables on one row and use
+// the same wrapped lines for the tile and its detail pages.
 func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int) []tessera.TextRow {
 	var out []tessera.TextRow
 	for _, row := range rows {
@@ -22,40 +99,20 @@ func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int
 			continue
 		}
 		room := width
-		if row.Kind != "h" && row.Kind != "p" {
+		if row.Kind == "li" {
 			room -= step
 		}
-		var runs []dashboard.TextRun
-		used := 0
-		for _, s := range row.Cells[0] {
-			bold := s.Tone == 1 || row.Kind == "h"
-			f := mf.body
-			if bold {
-				f = mf.bold
-			}
-			used += r.width(f, s.Text)
-			runs = append(runs, dashboard.TextRun{Text: s.Text, Bold: bold})
-		}
-		if used <= room || room <= step {
+		cell := row.Cells[0]
+		if room <= step || r.tessCellWidth(mf, row.Kind, cell) <= room {
 			out = append(out, row)
 			continue
 		}
-		for i, line := range r.wrapRuns(mf, runs, room) {
+		for i, line := range r.tessWrapCell(mf, row.Kind, cell, room) {
 			part := row
-			if i > 0 && row.Kind != "h" {
-				part.Kind, part.Due = "p", nil
+			if i > 0 && row.Kind == "li" {
+				part.Kind = "indent"
 			}
-			var cell []tessera.TextRun
-			for _, word := range line {
-				tone := 0
-				if len(runs) == 1 {
-					tone = row.Cells[0][0].Tone
-				} else if word.bold {
-					tone = 1
-				}
-				cell = append(cell, tessera.TextRun{Tone: tone, Text: word.s})
-			}
-			part.Cells = [][]tessera.TextRun{cell}
+			part.Cells = [][]tessera.TextRun{line}
 			out = append(out, part)
 		}
 	}
@@ -132,6 +189,14 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 	}
 	step, asc := r.lineStep(mf.body)
 	step = max(step, asc+mf.body.Metrics().Descent.Ceil()+1)
+	template := t.Entity == "screen.text"
+	if template {
+		// Give headings a little more weight and height when the same
+		// line box can hold them. Keep page boundaries stable.
+		if h := r.textFacePx(true, px+px/10); h != nil && h.Metrics().Ascent.Ceil()+h.Metrics().Descent.Ceil() < step {
+			mf.h1 = h
+		}
+	}
 	rows := r.tessRows(doc.Rows, mf, b.Dx(), step)
 	per := max(1, b.Dy()/step)
 	pages := max(1, (len(rows)+per-1)/per)
@@ -142,22 +207,28 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 		return page, pages
 	}
 	y := b.Min.Y
-	// Center short values. Begin a longer note immediately below its heading.
-	if !detail && (t.Entity == "screen.text" || len(rows) == 1) && end-start < per {
+	// Only a one-line helper value is centered beneath an entity badge.
+	if !detail && !template && len(rows) == 1 && end-start < per {
 		y += (b.Dy() - (end-start)*step) / 2
 	}
 	for i, row := range rows[start:end] {
 		rect := image.Rect(b.Min.X, y, b.Max.X, y+step)
 		ink := p.text
-		icon := ""
-		switch row.Kind {
-		case "li":
-			icon = "circle-small"
-		case "h", "th":
-			ink = p.accent
+		base := y + asc
+		if template {
+			switch row.Kind {
+			case "h":
+				base = y + step/2 + tessMidline(tessRunFace(mf, row.Kind, 0))
+			case "p", "li", "indent":
+				ink = p.sub
+			case "th":
+				ink = p.accent
+			}
 		}
-		if icon != "" {
-			r.mdiIconIn(icon, image.Rect(rect.Min.X, y, rect.Min.X+step, y+step), r.unscale(step*3/4), ink)
+		if row.Kind == "li" || row.Kind == "indent" {
+			if row.Kind == "li" {
+				r.mdiIconIn("circle-small", image.Rect(rect.Min.X, y, rect.Min.X+step, y+step), r.unscale(step*3/4), ink)
+			}
 			rect.Min.X += step
 		}
 		if !detail && pages > 1 && i == end-start-1 {
@@ -178,13 +249,16 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 				if right <= left {
 					break
 				}
-				face := mf.body
-				if run.Tone == 1 || row.Kind == "h" || row.Kind == "th" {
+				face := tessRunFace(mf, row.Kind, run.Tone)
+				if row.Kind == "th" {
 					face = mf.bold
 				}
 				c := tessTone(run.Tone, ink, p)
 				label := r.fit(face, run.Text, right-left)
-				r.text(face, label, left, y+asc, c)
+				if r.width(face, label) > right-left {
+					break
+				}
+				r.text(face, label, left, base, c)
 				left += r.width(face, label)
 				if label != run.Text {
 					break
@@ -198,6 +272,8 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 
 func tessTone(tone int, ink color.RGBA, p dashPal) color.RGBA {
 	switch tone {
+	case 1:
+		return p.text
 	case 2:
 		return tessLegible(swatches["green"], p.card, p)
 	case 3:
