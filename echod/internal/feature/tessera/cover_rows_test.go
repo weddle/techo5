@@ -81,9 +81,15 @@ func TestCoverRowsUseCurrentFeatureBits(t *testing.T) {
 	s.Control(0, p.Entity, "open", now)
 	s.adjust(0, p.Entity, "position", 50, now)
 	s.adjust(0, p.Entity, "tilt", 50, now)
-	if OpenPanel(0, p.Entity, rev1) {
-		t.Fatal("zero supported features should not produce an empty sheet")
+	if !OpenPanel(0, p.Entity, rev1) {
+		t.Fatal("zero supported features should still show the current readings")
 	}
+	card := s.View(now).Panel
+	if card == nil || card.Tile.CoverInfo == nil || card.Tile.CoverInfo.Position != 40 || card.Tile.CoverInfo.Tilt != 50 ||
+		card.Tile.Level != nil || card.Tile.Tilt != nil || len(card.Tile.Keys) != 0 {
+		t.Fatal("display readings should not grant control")
+	}
+	PanelNav(0, p.Entity, rev1, "panel-close")
 	set(`{"current_tilt_position":35}`)
 	s.adjust(0, p.Entity, "tilt", 50, now)
 	if c := got(); len(c) != 3 || c[2].Service != "cover.open_cover_tilt" {
@@ -185,5 +191,43 @@ func TestCoverMissingClassAndFeatures(t *testing.T) {
 		if s.View(now).Pages[0].Tiles[0].Level == nil {
 			t.Fatal("lost a declared slider or legacy shade")
 		}
+	}
+}
+
+func TestCoverStatusPanel(t *testing.T) {
+	const id = "cover.blind"
+	got := calls(t)
+	for _, tc := range []struct {
+		state, options string
+		visible        bool
+	}{
+		{"closed", "{}", true},
+		{"open", `{"tap":"detail"}`, true},
+		{"unavailable", "{}", false},
+		{"open", `{"tap":"none"}`, false},
+		{"open", `{"tap":"toggle"}`, false},
+		{"closed", `{"display":"watch"}`, false},
+	} {
+		s := screenOf(t, [5]string{id, tc.state, `{"device_class":"blind","supported_features":0}`, tc.options, ""})
+		old := current.Swap(s)
+		opened := OpenPanel(0, id, rev1)
+		if opened != tc.visible {
+			t.Errorf("status on %s %s: got %v", tc.state, tc.options, opened)
+		}
+		if opened {
+			p := s.View(time.Now()).Panel
+			if p == nil || p.Tile.State != tc.state || p.Tile.CoverInfo == nil || p.Tile.CoverInfo.Position != -1 || p.Tile.CoverInfo.Tilt != -1 || p.Tile.Level != nil || p.Tile.Tilt != nil || len(p.Tile.Keys) != 0 || len(p.Tile.Controls) != 1 || p.Tile.Controls[0] != "cover-status" {
+				t.Errorf("unexpected status card: %+v", p)
+			}
+			for _, key := range []string{"open", "stop", "close", "tilt-open", "tilt-stop", "tilt-close"} {
+				s.Control(0, id, key, time.Now())
+			}
+			s.adjust(0, id, "position", 50, time.Now())
+			s.adjust(0, id, "tilt", 50, time.Now())
+		}
+		current.Store(old)
+	}
+	if len(got()) != 0 {
+		t.Fatal("status card issued a command")
 	}
 }

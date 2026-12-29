@@ -49,6 +49,38 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 	if !ok {
 		status = t.State
 	}
+	var badges []infoKey
+	if g := p.Covers; g != nil && g.Parent == "" {
+		badges = append(badges, infoKey{id: "panel-covers", icon: "blinds-horizontal", text: strconv.Itoa(g.Count)})
+	}
+	if read.Battery >= 0 {
+		badges = append(badges, infoKey{icon: "battery", text: t.Numbers.Percent(read.Battery), active: read.Battery < 20})
+	}
+	if len(t.Controls) == 1 && t.Controls[0] == "cover-status" {
+		// Keep each reading separate from the state, even on a narrow
+		// screen. No tracks or motor keys on a status-only card.
+		b := c.header(t.Name, badges...)
+		c.card(b, pal.rad, pal.card)
+		b = b.Inset(c.gap)
+		if read.Position >= 0 || read.Tilt >= 0 {
+			main, sample := tessBand(b, 64, 100), tessBand(b, 64, 100)
+			if read.Position >= 0 && read.Tilt >= 0 {
+				main.Max.X, sample.Min.X = r.w/2-c.gap, r.w/2+c.gap
+			}
+			if read.Position >= 0 {
+				c.windowLabel(main, position, read.Position)
+			}
+			if read.Tilt >= 0 {
+				c.windowLabel(sample, tilt, read.Tilt)
+			}
+			b = tessBand(b, 0, 63)
+		}
+		c.pal.accent = tessSignal(t, pal, pal.card)
+		c.windowSymbol(tessBand(b, 0, 63))
+		c.tessLine(tessBand(b, 63, 100), status, min(72, b.Dy()/4), true, pal.text)
+		r.setDash(c.zones, r.h)
+		return
+	}
 	if read.Position >= 0 {
 		status += " · " + t.Numbers.Percent(int(math.Round(read.Position)))
 	}
@@ -57,13 +89,6 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 	}
 	if t.Confirm {
 		status = t.Value
-	}
-	var badges []infoKey
-	if g := p.Covers; g != nil && g.Parent == "" {
-		badges = append(badges, infoKey{id: "panel-covers", icon: "blinds-horizontal", text: strconv.Itoa(g.Count)})
-	}
-	if read.Battery >= 0 {
-		badges = append(badges, infoKey{icon: "battery", text: t.Numbers.Percent(read.Battery), active: read.Battery < 20})
 	}
 	if g := p.Covers; g != nil && g.Parent != "" && r.w >= 480 {
 		status = g.Parent + " · " + status

@@ -121,6 +121,9 @@ func panelRows(p Placed) []string {
 		return []string{"toggle", "activities", "remote"}
 	case "cover":
 		if p.group == nil && len(p.Keys["buttons"])+len(p.Keys["tilt"]) == 0 && p.Level == nil && p.Tilt == nil {
+			if p.Detail && p.Display != "watch" && p.CoverInfo != nil {
+				return []string{"cover-status"}
+			}
 			return nil
 		}
 		return []string{"buttons", "position", "tilt", "tilt-buttons"}

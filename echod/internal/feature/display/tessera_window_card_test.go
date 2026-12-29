@@ -145,3 +145,28 @@ func TestTesseraWindowCardTouches(t *testing.T) {
 		}
 	})
 }
+
+func TestTesseraWindowStatusOnly(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	const id = "cover.plain"
+	for _, attrs := range []string{
+		`{"device_class":"shade","supported_features":0}`,
+		`{"device_class":"blind","supported_features":0,"current_position":0,"current_tilt_position":60,"battery_level":20}`,
+	} {
+		l := tessOneControl(id, "closed", attrs, "{}", "")
+		tessera.Preview(l, 4, 3)
+		if !tessera.OpenPanel(0, id, l.Rev) {
+			t.Fatal("no status card")
+		}
+		v, _ := tessera.Current()
+		for _, sz := range []image.Point{{240, 240}, {1920, 240}, {240, 1920}, {1280, 800}} {
+			r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+			r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+			z, _ := r.dash()
+			if len(z) != 1 || z[0].ctl != "panel-close" || z[0].adjust != nil || !z[0].tessPanel {
+				t.Errorf("%v: unexpected status controls: %v", sz, z)
+			}
+		}
+	}
+}
