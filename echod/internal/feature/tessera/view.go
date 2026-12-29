@@ -155,7 +155,7 @@ type Level struct {
 // BarItem is one item of a page's top bar.
 type BarItem struct {
 	Clock24h bool
-	Kind     string    // clock, date, text or ago; the rest are not drawn
+	Kind     string    // clock, analog, date, text or ago
 	Text     string    // a text item's words, the unit already on them
 	Icon     string    // an mdi name, or empty
 	Color    string    // six hex digits, empty for the theme's
@@ -229,6 +229,7 @@ type barWire struct {
 	I json.RawMessage `json:"i"`
 	C string          `json:"c"`
 	E int64           `json:"e"`
+	X int64           `json:"x"`
 }
 
 // span is the cells a size covers on a grid of cols by rows: one, two side by side, two stacked, two by
@@ -274,7 +275,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home, Clock24h: l.Begin.Clock24h}
 	for _, p := range l.Pages {
 		icon, _ := iconName(p.Icon)
-		items := barItems(p.Items)
+		items := barItems(p.Items, now)
 		for i := range items {
 			items[i].Clock24h = v.Clock24h
 		}
@@ -389,26 +390,36 @@ func Place(l *Layout, columns, rows int) View {
 	return view(l, grid{columns: columns, rows: rows}, time.Now(), nil)
 }
 
-// barItems is a page's top bar, the items this draws.
-func barItems(raw json.RawMessage) []BarItem {
-	var wire []barWire
-	if json.Unmarshal(raw, &wire) != nil {
+// HA sends just the active items in wire order. Keep the raw positions
+// on Page for bar_value updates and omit invisible entries only in the view.
+// A deliberately empty page bar still counts as configured.
+func barItems(raw json.RawMessage, now time.Time) []BarItem {
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) != nil {
 		return nil
 	}
 	var out []BarItem
-	for _, w := range wire {
+	for _, entry := range entries {
+		var w barWire
+		if json.Unmarshal(entry, &w) != nil || w.X > 0 && now.Unix() >= w.X {
+			continue
+		}
+		it := BarItem{Kind: w.K}
 		switch w.K {
-		case "clock", "analog", "date", "text", "ago":
+		case "clock", "analog", "date":
+		case "text", "ago":
+			it.Icon, _ = iconName(w.I)
+			it.Color = w.C
+			if w.K == "text" {
+				if it.Icon == "" && strings.TrimSpace(w.T) == "" {
+					continue
+				}
+				it.Text = w.T
+			} else if w.E > 0 && w.E < 253402300800 {
+				it.At = time.Unix(w.E, 0)
+			}
 		default:
-			continue // Wi-Fi, battery, link and plugins: the screen's own status, or nothing here yet
-		}
-		it := BarItem{Kind: w.K, Text: w.T, Color: w.C}
-		if w.K == "analog" {
-			it.Kind = "clock"
-		}
-		it.Icon, _ = iconName(w.I)
-		if w.E > 0 {
-			it.At = time.Unix(w.E, 0)
+			continue // unsupported local status or plugin
 		}
 		out = append(out, it)
 	}

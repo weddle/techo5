@@ -141,9 +141,9 @@ func TestTheStatesIconWinsOverTheTiles(t *testing.T) {
 
 func TestBarItems(t *testing.T) {
 	sun, _ := mdi.Rune("weather-sunny")
-	items := barItems(json.RawMessage(`[{"k":"clock"},{"k":"wifi","t":"%"},{"k":"text","t":"13 °C","i":` + itoa(int(sun)) + `,"c":"FFB300"},{"k":"ago","e":1760000000},{"k":"analog"}]`))
+	items := barItems(json.RawMessage(`[{"k":"clock"},{"k":"wifi","t":"%"},{"k":"text","t":"13 °C","i":`+itoa(int(sun))+`,"c":"FFB300"},{"k":"ago","e":1760000000},{"k":"analog"}]`), time.Now())
 	if len(items) != 4 || items[0].Kind != "clock" || items[1].Text != "13 °C" || items[1].Icon != "weather-sunny" ||
-		items[1].Color != "FFB300" || items[2].At.Unix() != 1760000000 || items[3].Kind != "clock" {
+		items[1].Color != "FFB300" || items[2].At.Unix() != 1760000000 || items[3].Kind != "analog" {
 		t.Errorf("bar items %+v", items)
 	}
 }

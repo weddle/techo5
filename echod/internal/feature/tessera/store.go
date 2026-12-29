@@ -38,7 +38,7 @@ func (t *Tile) protect() {
 // value, alarm status or location. Wait for current data after a restart.
 func (l *Layout) forDisk() *Layout {
 	saved := *l
-	// Resolved bar text carries no source entity or mode. Keep positions
+	// Resolved bar values carry no source entity or mode. Keep positions
 	// for bar_value updates, but never cache these values on flash.
 	saved.Pages = slices.Clone(l.Pages)
 	for i := range saved.Pages {
@@ -57,7 +57,7 @@ func (l *Layout) forDisk() *Layout {
 		}
 		for j, raw := range items {
 			var it struct{ K, T string }
-			if json.Unmarshal(raw, &it) != nil || it.K == "text" || it.T == "text" || string(raw) == "{}" {
+			if json.Unmarshal(raw, &it) != nil || it.K == "text" || it.K == "ago" || it.T == "text" || it.T == "ago" || string(raw) == "{}" {
 				items[j] = json.RawMessage("{}")
 				saved.refresh = true
 			}

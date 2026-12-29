@@ -3,7 +3,6 @@
 package display
 
 import (
-	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -20,7 +19,6 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/voice"
-	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
 // The Tessera page: the layout the Tessera add-on sent (feature/tessera), drawn as the dashboard page
@@ -378,7 +376,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	// list of items controls whether a clock appears at all.
 	clock := !p.BarSet
 	for _, it := range p.Bar {
-		clock = clock && it.Kind != "clock"
+		clock = clock && !barClock(it)
 	}
 	// From the right: the time, then the layout's items backwards, so that they read in its order towards
 	// the title, as many as fit beside it and the gap after the last one. A title longer than half of the bar gives way, not the items.
@@ -395,9 +393,9 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	left := title == ""
 	if left {
 		order = order[:len(order)-len(p.Bar)]
-		for _, it := range p.Bar {
-			if it.Kind == "clock" {
-				order = append(order, it)
+		for i := len(p.Bar) - 1; i >= 0; i-- {
+			if barClock(p.Bar[i]) {
+				order = append(order, p.Bar[i])
 			}
 		}
 	}
@@ -412,7 +410,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	if left {
 		at := x
 		for _, it := range p.Bar {
-			if it.Kind == "clock" {
+			if barClock(it) {
 				continue
 			}
 			w := r.barItem(it, right, base, pal, now, false)
@@ -474,58 +472,6 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		}
 	}
 	r.setDash(zones, r.h)
-}
-
-// barText is a top-bar item's words: the clock, date and age are the device's own, the date in the
-// screen language like the clock's.
-func barText(it tessera.BarItem, now time.Time) string {
-	switch it.Kind {
-	case "clock":
-		return tessTime(now, it.Clock24h)
-	case "date":
-		return locale.ShortDate(now, screenLang())
-	case "ago":
-		return agoText(now.Sub(it.At))
-	}
-	return it.Text
-}
-
-// barItem draws one top-bar item ending at right, its words on base, and says how wide it is; with drawIt
-// false it only measures.
-func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now time.Time, drawIt bool) int {
-	text := barText(it, now)
-	c := pal.sub
-	if hex, err := strconv.ParseUint(it.Color, 16, 32); err == nil && len(it.Color) == 6 {
-		c = color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}
-	}
-	face := r.tessBarFace(false, 19)
-	w := r.width(face, text)
-	isz := 20
-	if it.Icon != "" {
-		w += r.s(isz) + r.s(6)
-	}
-	if drawIt {
-		x := right - w
-		if it.Icon != "" {
-			r.mdiIconIn(it.Icon, image.Rect(x, 0, x+r.s(isz), r.s(tessBarH)), isz, c)
-			x += r.s(isz) + r.s(6)
-		}
-		r.text(face, text, x, base+tessMidline(face), c)
-	}
-	return w
-}
-
-// agoText is how long ago something was, in a few words.
-func agoText(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return tr("ui_ago_just_now")
-	case d < time.Hour:
-		return fmt.Sprintf(tr("ui_ago_min"), int(d.Minutes()))
-	case d < 24*time.Hour:
-		return fmt.Sprintf(tr("ui_ago_h"), int(d.Hours()))
-	}
-	return fmt.Sprintf(tr("ui_ago_d"), int(d.Hours()/24))
 }
 
 // tessLightColor is a lit light's own color: Placed.Color, else its white's from Kelvin. False for a

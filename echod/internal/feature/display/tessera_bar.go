@@ -1,0 +1,129 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
+)
+
+func barClock(it tessera.BarItem) bool {
+	return it.Kind == "clock" || it.Kind == "analog"
+}
+
+// Entity words, units and visibility come from the manager. Only the
+// local clock, date and relative times change between its updates.
+func barText(it tessera.BarItem, now time.Time) string {
+	switch it.Kind {
+	case "clock":
+		if now.Unix() <= 0 {
+			return "--:--"
+		}
+		return tessTime(now, it.Clock24h)
+	case "date":
+		if now.Unix() <= 0 {
+			return "—"
+		}
+		return locale.ShortDate(now, screenLang())
+	case "ago":
+		if it.At.IsZero() || now.Unix() <= 0 {
+			return "—"
+		}
+		return barMoment(now.Unix() - it.At.Unix())
+	}
+	return it.Text
+}
+
+// An event may be in the future. Use the screen's own translated
+// intervals and keep whole days for longer spans under a year.
+func barMoment(seconds int64) string {
+	const hour = 3600
+	const day = 24 * hour
+	switch {
+	case seconds <= -2*day:
+		return fmt.Sprintf(tr("ui_cal_in_days"), -seconds/day)
+	case seconds <= -day:
+		return locale.Tomorrow(screenLang())
+	case seconds <= -hour:
+		return fmt.Sprintf(tr("ui_cal_in_h"), -seconds/hour)
+	case seconds < 0:
+		return fmt.Sprintf(tr("ui_cal_in_min"), max(1, -seconds/60))
+	case seconds < 60:
+		return tr("ui_ago_just_now")
+	case seconds < hour:
+		return fmt.Sprintf(tr("ui_ago_min"), seconds/60)
+	case seconds < day:
+		return fmt.Sprintf(tr("ui_ago_h"), seconds/hour)
+	case seconds < 2*day:
+		return locale.Yesterday(screenLang())
+	case seconds < 365*day:
+		return fmt.Sprintf(tr("ui_ago_d"), seconds/day)
+	default:
+		return locale.YearsAgo(screenLang(), int(seconds/(365*day)))
+	}
+}
+
+// The small dial deliberately omits numerals and seconds. Round both
+// hands to the same minute the digital item displays.
+func (r *paint) barDial(b image.Rectangle, now time.Time, ink color.RGBA) {
+	d := float64(b.Dx())
+	r.roundStroke(b, d/2, max(1, d/11), ink)
+	if now.Unix() <= 0 {
+		return
+	}
+	x, y := float64(b.Min.X)+d/2, float64(b.Min.Y)+d/2
+	hand := func(angle, length float64) {
+		s, c := math.Sincos(angle)
+		r.aaLine(x, y, x+length*s, y-length*c, max(1, d/13), ink)
+	}
+	minute := float64(now.Minute())
+	hand((float64(now.Hour()%12)+minute/60)*math.Pi/6, d*.23)
+	hand(minute*math.Pi/30, d*.345)
+}
+
+// Measure and draw the exact same pieces. Icon-only readings have no
+// trailing separator. Keep labels legible independently of the state hue.
+func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now time.Time, drawIt bool) int {
+	side := min(max(12, r.s(22)), max(1, r.s(tessBarH)-2))
+	if it.Kind == "analog" {
+		if drawIt {
+			y := base - side/2
+			r.barDial(image.Rect(right-side, y, right, y+side), now, pal.sub)
+		}
+		return side
+	}
+	text := barText(it, now)
+	face := r.tessBarFace(false, 19)
+	w := r.width(face, text)
+	gap := 0
+	if it.Icon != "" {
+		if w > 0 {
+			gap = r.s(6)
+		}
+		w += side + gap
+	}
+	if !drawIt || w == 0 {
+		return w
+	}
+	ink := pal.sub
+	if hex, err := strconv.ParseUint(it.Color, 16, 24); err == nil && len(it.Color) == 6 {
+		ink = tessLegible(color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}, pal.bg, pal)
+	}
+	x := right - w
+	if it.Icon != "" {
+		r.mdiIconIn(it.Icon, image.Rect(x, 0, x+side, r.s(tessBarH)), max(1, r.unscale(side)), ink)
+		x += side + gap
+		ink = pal.sub
+	}
+	if text != "" {
+		r.text(face, text, x, base+tessMidline(face), ink)
+	}
+	return w
+}
