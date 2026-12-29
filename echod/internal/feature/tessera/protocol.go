@@ -161,6 +161,7 @@ type Tile struct {
 	grant uint64
 	// linked is state supplied by this manager session, never a restored list of devices.
 	linked bool
+	lamps  *lampGroup // current session only, never cloned or serialized
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -255,8 +256,9 @@ func (l *Layout) clone() *Layout {
 // sent, and the status. Safe for use from several goroutines, as Home Assistant may call the action
 // while an earlier call is still being answered.
 type Receiver struct {
-	caps    Capabilities
-	manager managerState
+	caps     Capabilities
+	manager  managerState
+	lampLink uint64 // current keyed connection epoch at hello
 
 	// save keeps a layout that has just come into force; newID makes a session. Both are replaced in tests.
 	save  func(*Layout) error
@@ -364,6 +366,7 @@ func (r *Receiver) Restore(l *Layout) {
 	if copy := l.clone(); copy != nil {
 		for i := range copy.Tiles {
 			copy.Tiles[i].protect()
+			copy.Tiles[i].takeLamps(0)
 		}
 		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
 		r.active = copy
@@ -519,6 +522,9 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		return r.answer(StatusResend), false
 	}
 
+	if r.lampLink != 0 && (r.lampLink != lampLink() || !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace) {
+		r.dropLamps()
+	}
 	status, saved := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
@@ -546,10 +552,18 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
+	r.lampLink = 0
+	if r.caps.GroupLamps && r.manager.enabled {
+		r.lampLink = lampLink()
+	}
 	if r.active != nil {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
+			if t.lamps != nil || r.lampLink != 0 && domain(t.Entity) == "light" {
+				t.lamps = nil
+				r.active.relink = true
+			}
 			// After an answer timeout the sender keeps its acknowledged
 			// values. Request a new transaction for tiles whose links
 			// cannot survive a session boundary, even at the same revision.
@@ -648,6 +662,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
 		t.protect()
+		t.takeLamps(r.groupLink())
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
 		return r.set(StatusLoading), false
 	case "commit":
@@ -780,6 +795,11 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		old.History = t.History
 	}
 	old.protect()
+	link := uint64(0)
+	if t.Entity != "" && t.A != nil {
+		link = r.groupLink()
+	}
+	old.takeLamps(link)
 	r.shown = true
 	return r.set(StatusSynced)
 }
@@ -881,6 +901,7 @@ func (r *Receiver) refuse(status string) string {
 func (r *Receiver) answer(status string) Answer {
 	r.status = status
 	if status != StatusSynced && !r.manager.seen.IsZero() {
+		r.dropLamps()
 		r.manager.seen = time.Time{}
 		r.shown = true
 	}
@@ -915,7 +936,7 @@ func (r *Receiver) answer(status string) Answer {
 
 		BarValues:         flag(r.caps.BarValues),
 		AppearanceUpdates: flag(r.caps.AppearanceUpdates),
-		GroupLamps:        flag(r.caps.GroupLamps),
+		GroupLamps:        flag(r.groupLink() != 0),
 		TileKeys:          flag(r.caps.TileKeys),
 		TileRepeats:       flag(r.caps.TileRepeats),
 		FreePages:         flag(r.caps.FreePages),

@@ -10,6 +10,10 @@ import (
 type LampRef struct {
 	Index       int
 	Entity, Rev string
+	// Only Members can issue a non-parent ref.
+	token *byte
+	grant uint64
+	pos   int
 }
 
 func (ref LampRef) read(s *Screen, now time.Time) (Tile, Placed, bool) {
@@ -21,7 +25,13 @@ func (ref LampRef) read(s *Screen, now time.Time) (Tile, Placed, bool) {
 		return Tile{}, Placed{}, false
 	}
 	p := describe(shown, tileOptions(shown), screenLang())
-	return raw, p, p.Lamp != nil && !p.Passive
+	if p.Lamp == nil || p.Passive {
+		return Tile{}, Placed{}, false
+	}
+	if ref.token != nil {
+		p, ok = ref.member(raw)
+	}
+	return raw, p, ok
 }
 
 // Read rechecks the tile on each frame, including the bulb's current modes.
@@ -87,6 +97,9 @@ func (ref LampRef) adjust(s *Screen, kind string, value int, now time.Time) bool
 		}
 		update.Color, update.Hue, update.Saturation = true, h, sat
 	default:
+		if ref.token != nil {
+			return false // presets and their linked devices belong to the parent
+		}
 		for _, preset := range p.Presets {
 			if preset.Enabled && preset.ID == kind {
 				s.applyPreset(ref.Index, raw, ref.Rev, preset, now)
@@ -94,6 +107,18 @@ func (ref LampRef) adjust(s *Screen, kind string, value int, now time.Time) bool
 			}
 		}
 		return false
+	}
+	if ref.token != nil {
+		data := update.lightData()
+		data["entity_id"] = p.Entity
+		service := "light.turn_on"
+		if kind == "off" {
+			service = "light.turn_off"
+		}
+		// A numbered call goes to only one HA. Keep the member out
+		// of logs and rely on its next state, even on timeout.
+		CallSecretReply("", service, data, "2025.12", func(error) {})
+		return true
 	}
 	if kind == "off" || kind == "on" {
 		CallSecret(p.Entity, "light.turn_"+kind, nil)

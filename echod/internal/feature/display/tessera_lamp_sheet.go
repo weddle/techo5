@@ -95,6 +95,10 @@ func (v *lampView) rows() ([]lampRow, tessera.Placed) {
 // Keep the controls on screen even on short, wide Panels. A row gets
 // its own hit rectangle, including the name above the track.
 func (r *renderer) tessLampSheet(v *lampView) {
+	if v.listing {
+		r.tessLampList(v)
+		return
+	}
 	rows, t := v.rows()
 	p := r.tessPalette()
 	if c, ok := tessLightColor(t); ok {
@@ -149,7 +153,25 @@ func (r *renderer) tessLampSheet(v *lampView) {
 	r.roundFill(power, float64(header)/2, c, c)
 	r.tessKeyIcon("power", power, header*3/5, ink)
 	add(power, lampPartKey, key)
-	r.tessLine(image.Rect(back.Max.X+gap, top.Min.Y, power.Min.X-gap, top.Max.Y), t.Name, min(48, header*3/5), true, p.text)
+	name := image.Rect(back.Max.X+gap, top.Min.Y, power.Min.X-gap, top.Max.Y)
+	if len(v.members) > 0 {
+		w := min(name.Dx()/3, header*2)
+		key := image.Rect(name.Max.X-w, name.Min.Y, name.Max.X, name.Max.Y)
+		r.roundFill(key, float64(header)/2, control, control)
+		icon := key
+		if w >= header*3/2 {
+			icon.Max.X = key.Min.X + header
+			r.tessLine(image.Rect(icon.Max.X-gap, key.Min.Y, key.Max.X-gap, key.Max.Y), strconv.Itoa(len(v.members)), header/2, true, p.text)
+		}
+		r.tessKeyIcon("lightbulb-group", icon, header*3/5, p.text)
+		add(key, lampPartMembers, "")
+		name.Max.X = key.Min.X - gap
+	}
+	if v.parentName != "" && name.Dy() >= 44 {
+		r.tessLine(tessBand(name, 0, 38), v.parentName, min(24, header/3), false, p.sub)
+		name = tessBand(name, 38, 100)
+	}
+	r.tessLine(name, t.Name, min(48, header*3/5), true, p.text)
 	presets := func(a image.Rectangle, tile tessera.Placed) {
 		for _, k := range r.tessPresetKeys(a, tile, p, p.card) {
 			add(k.r, lampPartKey, k.ctl)

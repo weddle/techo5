@@ -212,21 +212,26 @@ func (p *Preset) resolveRows(x map[string]any, raw any) bool {
 	return true
 }
 
+func (p Preset) lightData() map[string]any {
+	data := map[string]any{}
+	if p.Brightness > 0 {
+		data["brightness_pct"] = p.Brightness
+	}
+	if p.Kelvin > 0 {
+		data["color_temp_kelvin"] = p.Kelvin
+	}
+	if p.Color {
+		data["hs_color"] = []int{p.Hue, p.Saturation}
+	}
+	if p.effect != "" {
+		data["effect"] = p.effect
+	}
+	return data
+}
+
 func (s *Screen) applyPreset(i int, raw Tile, rev string, p Preset, now time.Time) {
 	if p.Brightness > 0 || p.Kelvin > 0 || p.Color {
-		data := map[string]any{}
-		if p.Brightness > 0 {
-			data["brightness_pct"] = p.Brightness
-		}
-		if p.Kelvin > 0 {
-			data["color_temp_kelvin"] = p.Kelvin
-		}
-		if p.Color {
-			data["hs_color"] = []int{p.Hue, p.Saturation}
-		}
-		if p.effect != "" {
-			data["effect"] = p.effect
-		}
+		data := p.lightData()
 		CallSecret(raw.Entity, "light.turn_on", data)
 		s.hold(i, raw, rev, pending{state: "on", preset: &p}, now)
 	}

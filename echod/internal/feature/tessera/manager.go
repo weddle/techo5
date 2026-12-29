@@ -28,10 +28,12 @@ func (r *Receiver) managerEnabled(on bool) {
 		return
 	}
 	r.manager.enabled = on
+	r.lampLink = 0
 	r.manager.seen = time.Time{}
 	r.session, r.request, r.seq, r.pending = "", "", 0, nil
 	if r.active != nil {
 		r.active.refresh = true
+		r.dropLamps()
 	}
 	r.status = StatusReady
 	r.stamp++
