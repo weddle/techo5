@@ -95,7 +95,7 @@ func (p pending) over(t Tile) Tile {
 		t.A = withTemperatures(t.A, *p.temperatures)
 	} else if p.tilt && p.level != nil {
 		t.A = withTilt(t.A, *p.level)
-	} else if p.level != nil {
+	} else if p.level != nil && domain(t.Entity) != "cover" {
 		t.A = withLevel(t.A, t.Entity, *p.level)
 	}
 	return t
@@ -364,6 +364,18 @@ func (s *Screen) setLevel(i int, raw, t Tile, rev string, v float64, now time.Ti
 		return
 	}
 	slog.Info("tessera slide", "entity", t.Entity, "service", call.Service, "to", v)
+	if domain(t.Entity) == "cover" {
+		// A destination is not evidence that a motor has reached its
+		// end stop. Until HA reports, show only the intended direction.
+		state = raw.State
+		if position, known := coverPercent(attrs(raw.A), "current_position"); known {
+			if v > position {
+				state = "opening"
+			} else if v < position {
+				state = "closing"
+			}
+		}
+	}
 	s.request(i, raw, rev, call, pending{state: state, level: &v}, now)
 }
 
@@ -474,11 +486,7 @@ func levelCall(entity, state string, v float64) (component.Call, string, bool) {
 		}
 		return call("light.turn_on", "brightness_pct", "on")
 	case "cover":
-		next := "open"
-		if v <= 0 {
-			next = "closed"
-		}
-		return call("cover.set_cover_position", "position", next)
+		return call("cover.set_cover_position", "position", state)
 	case "humidifier":
 		return call("humidifier.set_humidity", "humidity", state)
 	case "water_heater":

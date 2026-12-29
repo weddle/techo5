@@ -364,8 +364,8 @@ func (s *Screen) adjust(i int, entity, kind string, v float64, now time.Time) {
 	switch {
 	case kind == "tilt" && p.Tilt != nil && slices.Contains(p.Controls, "tilt"):
 		v = snap(v, *p.Tilt)
-		Call(entity, "cover.set_cover_tilt_position", map[string]any{"tilt_position": int(v)})
-		s.hold(i, raw, rev, pending{state: t.State, level: &v, tilt: true}, now)
+		c := serviceCall(entity, "cover.set_cover_tilt_position", map[string]any{"tilt_position": int(v)})
+		s.request(i, raw, rev, c, pending{state: raw.State, level: &v, tilt: true}, now)
 		return
 	case kind == "volume" && domain(entity) == "media_player" && p.Volume >= 0 && slices.Contains(p.Controls, "volume"):
 		v = min(100, max(0, v))

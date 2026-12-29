@@ -346,6 +346,11 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		pl := describe(t, o, lang)
 		pl.Clock24h = v.Clock24h
 		pl.Feedback = feedback
+		if holding && !p.tilt && p.level != nil && pl.CoverInfo != nil && pl.Level != nil {
+			// Keep the position target on the thumb. Travel artwork
+			// and endpoint keys follow the actual position.
+			pl.Level.Value = *p.level
+		}
 		if pl.Run != nil && (o.Sub == "" || o.Sub == "auto") {
 			pl.showRunStatus(o, lang, now)
 		}
@@ -1011,8 +1016,6 @@ func withLevel(raw json.RawMessage, entity string, v float64) json.RawMessage {
 	switch domain(entity) {
 	case "light":
 		a["brightness"] = v / 100 * 255
-	case "cover":
-		a["current_position"] = v
 	case "humidifier":
 		a["humidity"] = v
 	case "water_heater", "climate":

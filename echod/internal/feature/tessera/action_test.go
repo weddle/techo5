@@ -185,3 +185,45 @@ func TestActionFailureDuringRepaint(t *testing.T) {
 		}
 	}
 }
+
+func TestActionCoverEndpointsFollowReports(t *testing.T) {
+	const entity = "cover.slats"
+	s := inputFixture(t, false, `"entity":"cover.slats","state":"open","a":{"device_class":"blind","current_position":50,"current_tilt_position":20,"supported_features":255},"o":{"controls":"position_tilt"}`)
+	got := recordActions(s)
+	now := time.Now()
+	for i, tc := range []struct {
+		kind  string
+		v     float64
+		state string
+	}{{"position", 100, "opening"}, {"position", 0, "closing"}, {"tilt", 100, "open"}} {
+		s.adjust(0, entity, tc.kind, tc.v, now)
+		if len(got()) != i+1 {
+			t.Fatal("missing or repeated action")
+		}
+		got()[i].Reply(nil, nil)
+		p := s.View(now.Add(2 * time.Second)).Pages[0].Tiles[0]
+		if p.CoverInfo == nil || p.CoverInfo.Position != 50 || p.Feedback != ActionWaiting || p.State != tc.state {
+			t.Fatalf("assumed a motor report for %s: %s", tc.kind, p.State)
+		}
+		target := p.Level
+		if tc.kind == "tilt" {
+			target = p.Tilt
+			if observed, ok := coverPercent(attrs(s.recv.Layout().Tiles[0].A), "current_tilt_position"); !ok || observed != 20 {
+				t.Fatal("slat preview altered the report")
+			}
+		}
+		if target == nil || target.Value != tc.v {
+			t.Fatal("thumb lost destination")
+		}
+		for _, key := range p.Keys["buttons"] {
+			if key.Disabled {
+				t.Fatal("disabled a motor key before the endpoint was reported")
+			}
+		}
+	}
+	s.recv.Receive(packet(5, rev1, `"op":"state","i":0,"entity":"cover.slats","state":"open","a":{"device_class":"blind","current_position":50,"current_tilt_position":100,"supported_features":255}`))
+	p := s.View(now.Add(3 * time.Second)).Pages[0].Tiles[0]
+	if p.Feedback != ActionNone || p.CoverInfo == nil || p.CoverInfo.Tilt != 100 {
+		t.Fatal("actual motor report did not win")
+	}
+}
