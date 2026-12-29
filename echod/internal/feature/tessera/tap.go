@@ -66,7 +66,9 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{local: true} // a hold opens history; never replace a map tap
 	case d == "select" || d == "input_select" || d == "input_number" || d == "number" || d == "humidifier" || d == "water_heater":
 		return tapPlan{detail: true}
-	case d == "remote" && (feature(attrs(t.A), remoteActivity, false) || len(attrs(t.X)) > 0 && attrs(t.X)["keys"] != nil):
+	// Automatic opens the card. A finger on a cover body must never
+	// start a motor, nor may opening a player interrupt its music.
+	case d == "remote" || d == "media_player" || d == "cover":
 		return tapPlan{detail: true}
 	case d == "climate" || d == "alarm_control_panel" || d == "vacuum":
 		return tapPlan{detail: true}

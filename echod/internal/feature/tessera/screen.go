@@ -166,11 +166,6 @@ func SetLevel(i int, entity string, v float64) {
 	}
 }
 
-// Transport is the player a tap's play or pause goes to. The display makes it the drawn dashboard's
-// (Music Assistant's player while it plays there), which takes a look at Home Assistant, so it is
-// called off the finger's goroutine.
-var Transport = func(entity string) string { return entity }
-
 // View is the layout in force, placed on the grid, with what fingers asked shown.
 func (s *Screen) View(now time.Time) View {
 	s.mu.Lock()
@@ -209,9 +204,7 @@ func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, rev
 
 // Tap calls the action a tap on tile i is for, and shows its outcome until Home Assistant says. A tile
 // whose tap opens its card calls nothing and says true. A locked lock is unlocked only by a second tap
-// soon after the first, and not at all where the layout lets a tap only lock it; a closed garage door,
-// gate or door is opened the same way. Locking and shutting take one. A player's play or pause goes
-// where the drawn dashboard's does (Transport).
+// soon after the first. Access covers ask again on the explicit open key.
 func (s *Screen) Tap(i int, entity string, now time.Time) bool {
 	raw, t, rev, ok := s.tile(i, entity, now)
 	if !ok {
@@ -229,15 +222,7 @@ func (s *Screen) Tap(i int, entity string, now time.Time) bool {
 		c.Data = map[string]string{}
 	}
 	c.Data["entity_id"] = t.Entity
-	if press.automatic && c.Service == "media_player.media_play_pause" {
-		route := Transport
-		go func() {
-			c.Data["entity_id"] = route(t.Entity)
-			component.CallService.Emit(c)
-		}()
-	} else {
-		component.CallService.Emit(c)
-	}
+	component.CallService.Emit(c)
 	if next, ok := tapOutcome(t.Entity, t.State); ok && press.automatic {
 		s.hold(i, raw, rev, pending{state: next}, now)
 	} else {
@@ -347,26 +332,16 @@ func (s *Screen) hold(i int, t Tile, rev string, p pending, now time.Time) {
 	time.AfterFunc(p.life(), func() { Changed.Emit(struct{}{}) })
 }
 
-// tapService is the action a tap on an entity in this state calls, as the add-on's own screens do: a
-// toggle for what is on or off, a cover opened or closed by where it is, a scene or a script run, a
-// button pressed, a lock locked or unlocked (Tap asks twice before it unlocks). A thermostat, a sensor and
-// the rest have no tap here.
+// tapService is for a default action on the tile body. Players,
+// remotes and covers have separate keys inside the card or on the tile.
 func tapService(entity, state string) (string, bool) {
 	if state == "unavailable" {
 		return "", false
 	}
 	d := domain(entity)
 	switch d {
-	case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren", "remote":
+	case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren":
 		return d + ".toggle", true
-	case "cover":
-		switch state {
-		case "opening", "closing":
-			return "cover.stop_cover", true
-		case "closed":
-			return "cover.open_cover", true
-		}
-		return "cover.close_cover", true
 	case "lock":
 		switch state {
 		case "unlocked", "open", "jammed":
@@ -385,11 +360,7 @@ func tapService(entity, state string) (string, bool) {
 		if state == "idle" || state == "paused" {
 			return "timer.start", true
 		}
-	case "media_player":
-		if state == "off" || state == "standby" {
-			return "media_player.turn_on", true
-		}
-		return "media_player.media_play_pause", true
+
 	}
 	return "", false
 }
@@ -398,18 +369,11 @@ func tapService(entity, state string) (string, bool) {
 // show, a scene or a button's.
 func tapOutcome(entity, state string) (string, bool) {
 	switch domain(entity) {
-	case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren", "remote":
+	case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren":
 		if state == "on" {
 			return "off", true
 		}
 		return "on", true
-	case "cover":
-		switch state {
-		case "closed":
-			return "opening", true
-		case "open":
-			return "closing", true
-		}
 	case "lock":
 		if state == "locked" {
 			return "unlocking", true
@@ -420,13 +384,7 @@ func tapOutcome(entity, state string) (string, bool) {
 			return "paused", true
 		}
 		return "active", true
-	case "media_player":
-		switch state {
-		case "playing":
-			return "paused", true
-		case "paused":
-			return "playing", true
-		}
+
 	}
 	return "", false
 }

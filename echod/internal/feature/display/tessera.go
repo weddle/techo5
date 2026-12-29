@@ -412,7 +412,13 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			controls[i].tessRev = v.Rev
 		}
 		zones = append(zones, controls...)
-		zones = append(zones, tessZone(box, t, v.Rev))
+		body := tessZone(box, t, v.Rev)
+		for _, key := range controls {
+			if !key.tessTrack.Empty() && key.adjust != nil {
+				body.adjust = nil // a drawn track owns its drag, the header is for opening details
+			}
+		}
+		zones = append(zones, body)
 	}
 	// No scroll: the page is what fits.
 	for i := range zones {
@@ -1100,11 +1106,6 @@ var tessAssist = func() {
 // tessRoute is the player a play or pause, next or back on a player go to: Music Assistant's while it
 // plays there, as on the drawn dashboard. A variable so that a test asks no Home Assistant.
 var tessRoute = dashboard.TransportTo
-
-// A tap on a player's tile plays or pauses it where its keys do.
-func init() {
-	tessera.Transport = func(entity string) string { return tessRoute(entity) }
-}
 
 // tessKeys are a player's keys, by the controls' names for them.
 var tessKeys = map[string]string{"prev": "media_player.media_previous_track", "play": "media_player.media_play_pause",

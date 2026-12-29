@@ -350,8 +350,7 @@ func TestTesseraControls(t *testing.T) {
 }
 
 // A tap acts on the entity whose tile the finger found: a new layout drawn under a finger before it
-// lifts leaves the tile now in that place alone. A plain tap on a player plays or pauses it where its
-// keys do.
+// lifts leaves the tile now in that place alone. Only explicit transport keys start playback.
 func TestTesseraTapsFollowTheEntity(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	if err := config.Set().Dashboard().Mode(config.DashboardTessera); err != nil {
@@ -385,9 +384,21 @@ func TestTesseraTapsFollowTheEntity(t *testing.T) {
 	}
 
 	d.tessTap(at["media_player.den"].X, at["media_player.den"].Y)
-	if c := waitCalls(t, got, 1); len(c) != 1 || c[0].Service != "media_player.media_play_pause" || c[0].Data["entity_id"] != "media_player.ma_den" {
-		t.Fatalf("a tap on the player called %+v", c)
+	m := d.mediaViewNow()
+	if m == nil || len(got()) != 0 {
+		t.Fatal("opening the player affected playback")
 	}
+	r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true, dashMedia: m})
+	for _, z := range r.mediaZones {
+		if z.kind == mediaPartPlay {
+			pt := z.r.Min.Add(z.r.Max).Div(2)
+			d.tessTap(pt.X, pt.Y)
+		}
+	}
+	if c := waitCalls(t, got, 1); len(c) != 1 || c[0].Service != "media_player.media_play_pause" || c[0].Data["entity_id"] != "media_player.ma_den" {
+		t.Fatalf("play key called %+v", c)
+	}
+	d.tessTap(1, 1) // dismiss the sheet
 
 	// The add-on puts a switch where the light was; the page has not been drawn again.
 	l.Tiles[0].Entity, l.Tiles[0].Name, l.Tiles[0].State = "switch.kettle", "Kettle", "off"

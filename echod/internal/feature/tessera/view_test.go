@@ -215,15 +215,15 @@ func TestASlideSetsTheLevel(t *testing.T) {
 func TestTapServices(t *testing.T) {
 	for _, c := range []struct{ entity, state, want string }{
 		{"switch.a", "on", "switch.toggle"},
-		{"remote.a", "off", "remote.toggle"},
-		{"cover.a", "closed", "cover.open_cover"},
-		{"cover.a", "open", "cover.close_cover"},
-		{"cover.a", "opening", "cover.stop_cover"},
+		{"remote.a", "off", ""},
+		{"cover.a", "closed", ""},
+		{"cover.a", "open", ""},
+		{"cover.a", "opening", ""},
 		{"lock.a", "unlocked", "lock.lock"},
 		{"lock.a", "locked", "lock.unlock"},
 		{"scene.a", "x", "scene.turn_on"},
 		{"input_button.a", "x", "input_button.press"},
-		{"media_player.a", "playing", "media_player.media_play_pause"},
+		{"media_player.a", "playing", ""},
 		{"sensor.a", "1", ""},
 		{"light.a", "unavailable", ""},
 	} {
@@ -348,12 +348,12 @@ func TestTapsThatOpenTheCard(t *testing.T) {
 	}
 }
 
-// A remote's tile turns it on and off; a key of it, set to Perform action, sends a command that isn't read
-// here, so its tap does nothing rather than switch the whole remote off (#388).
-func TestARemoteTogglesAndItsKeysDoNot(t *testing.T) {
+// An explicit toggle still switches power. An incomplete Perform action
+// must never turn off the remote (#388).
+func TestExplicitRemoteToggleAndIncompleteKey(t *testing.T) {
 	got := calls(t)
 	s := screenOf(t,
-		[5]string{"remote.tv", "off", `{}`, `{}`, ""},
+		[5]string{"remote.tv", "off", `{}`, `{"tap":"toggle"}`, ""},
 		[5]string{"remote.tv", "on", `{}`, `{"tap":"action"}`, ""},
 	)
 	now := time.Now()
@@ -490,21 +490,21 @@ func TestControls(t *testing.T) {
 }
 
 // A tap goes by what the tile shows: two quick steps of a thermostat step twice, and a second tap on a
-// cover the first set opening stops it.
+// cover key can stop the motion the open key just started.
 func TestQuickTapsGoByWhatIsShown(t *testing.T) {
 	got := calls(t)
 	s := screenOf(t,
 		[5]string{"climate.hall", "heat", `{"temperature":21,"min_temp":7,"max_temp":30,"target_temp_step":0.5}`, `{"size":"square","controls":"setpoint"}`, ""},
-		[5]string{"cover.blind", "closed", `{}`, `{}`, ""},
+		[5]string{"cover.blind", "closed", `{}`, `{"controls":"buttons"}`, ""},
 	)
 	now := time.Now()
 	s.Control(0, "climate.hall", "up", now)
 	s.Control(0, "climate.hall", "up", now.Add(300*time.Millisecond))
-	s.Tap(1, "cover.blind", now)
+	s.Control(1, "cover.blind", "open", now)
 	if p := s.View(now).Pages[0].Tiles[1]; p.State != "opening" {
 		t.Errorf("after the first tap the cover shows %q", p.State)
 	}
-	s.Tap(1, "cover.blind", now.Add(time.Second))
+	s.Control(1, "cover.blind", "stop", now.Add(time.Second))
 	c := got()
 	if len(c) != 4 {
 		t.Fatalf("calls %+v", c)
@@ -542,25 +542,25 @@ func TestATileThatChangedIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A closed garage door, gate or door asks for a second tap, on the tile or its open key, before it
+// A closed garage door, gate or door asks for a second tap, on its open key, before it
 // opens; shutting one takes one tap, and a blind is opened on the first.
 func TestAGarageDoorAsksTwiceBeforeOpening(t *testing.T) {
 	got := calls(t)
 	s := screenOf(t,
-		[5]string{"cover.garage", "closed", `{"device_class":"garage"}`, `{}`, ""},
+		[5]string{"cover.garage", "closed", `{"device_class":"garage"}`, `{"controls":"buttons"}`, ""},
 		[5]string{"cover.drive", "closed", `{"device_class":"gate"}`, `{"size":"wide","controls":"buttons"}`, ""},
-		[5]string{"cover.side", "open", `{"device_class":"door"}`, `{}`, ""},
-		[5]string{"cover.blind", "closed", `{"device_class":"blind"}`, `{}`, ""},
+		[5]string{"cover.side", "open", `{"device_class":"door"}`, `{"controls":"buttons"}`, ""},
+		[5]string{"cover.blind", "closed", `{"device_class":"blind"}`, `{"controls":"buttons"}`, ""},
 	)
 	now := time.Now()
-	s.Tap(0, "cover.garage", now)
+	s.Control(0, "cover.garage", "open", now)
 	if c := got(); len(c) != 0 {
 		t.Fatalf("the first tap called %+v", c)
 	}
 	if p := s.View(now).Pages[0].Tiles[0]; !p.Confirm || p.Value != "Tap again to open" {
 		t.Errorf("after the first tap the garage shows confirm=%v %q", p.Confirm, p.Value)
 	}
-	s.Tap(0, "cover.garage", now.Add(time.Second))
+	s.Control(0, "cover.garage", "open", now.Add(time.Second))
 	if c := got(); len(c) != 1 || c[0].Service != "cover.open_cover" || c[0].Data["entity_id"] != "cover.garage" {
 		t.Fatalf("the second tap called %+v", c)
 	}
@@ -574,31 +574,32 @@ func TestAGarageDoorAsksTwiceBeforeOpening(t *testing.T) {
 		t.Fatalf("the gate's second open called %+v", c[1:])
 	}
 
-	s.Tap(2, "cover.side", now)
-	s.Tap(3, "cover.blind", now)
+	s.Control(2, "cover.side", "close", now)
+	s.Control(3, "cover.blind", "open", now)
 	if c := got(); len(c) != 4 || c[2].Service != "cover.close_cover" || c[3].Service != "cover.open_cover" {
 		t.Errorf("shutting a door and opening a blind called %+v", c[2:])
 	}
 }
 
-// A tap on a player plays or pauses it where its keys do, off the finger's goroutine, and shows it at once.
-func TestAPlayersTapGoesWhereItsKeysDo(t *testing.T) {
-	was := Transport
-	Transport = func(entity string) string { return "media_player.ma_den" }
-	t.Cleanup(func() { Transport = was })
+func TestTesseraAutomaticOpensControls(t *testing.T) {
 	got := calls(t)
-	s := screenOf(t, [5]string{"media_player.den", "playing", `{}`, `{}`, ""})
 	now := time.Now()
-	s.Tap(0, "media_player.den", now)
-	if p := s.View(now).Pages[0].Tiles[0]; p.State != "paused" {
-		t.Errorf("after the tap the player shows %q", p.State)
+	for _, tc := range []struct{ entity, state string }{
+		{"cover.garage", "closed"}, {"cover.kitchen", "opening"}, {"cover.shade", "open"},
+		{"media_player.den", "playing"}, {"media_player.den", "off"}, {"remote.tv", "on"},
+	} {
+		for _, o := range []string{`{}`, `{"tap":"auto"}`, `{"tap":"detail"}`, `{"tap":"none"}`} {
+			s := screenOf(t, [5]string{tc.entity, tc.state, `{}`, o, ""})
+			if opened := s.Tap(0, tc.entity, now); opened != (o != `{"tap":"none"}`) {
+				t.Errorf("%s %s opens %v", tc.entity, o, opened)
+			}
+			if p := s.View(now).Pages[0].Tiles[0]; p.State != tc.state || p.Confirm {
+				t.Errorf("%s changed on card open", tc.entity)
+			}
+		}
 	}
-	deadline := time.Now().Add(time.Second)
-	for len(got()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if c := got(); len(c) != 1 || c[0].Service != "media_player.media_play_pause" || c[0].Data["entity_id"] != "media_player.ma_den" {
-		t.Errorf("calls %+v", c)
+	if c := got(); len(c) != 0 {
+		t.Fatalf("card open called %+v", c)
 	}
 }
 
