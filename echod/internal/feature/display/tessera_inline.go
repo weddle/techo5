@@ -37,6 +37,11 @@ func newInlineRow(t tessera.Placed, kind string) inlineRow {
 			play = "pause"
 		}
 		g.keys = []tessera.ControlKey{{ID: "prev", Icon: "skip-previous"}, {ID: "play", Icon: play, Lit: t.On}, {ID: "next", Icon: "skip-next"}}
+		if t.Media != nil {
+			for j := range g.keys {
+				g.keys[j].Disabled = !t.Media.Allows(g.keys[j].ID)
+			}
+		}
 		g.count = len(g.keys)
 	default:
 		g.count = len(g.keys)

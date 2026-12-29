@@ -302,13 +302,17 @@ func Touchable(i int, entity, rev string) bool {
 }
 
 // MediaKeys only routes playback keys that still belong to this player.
-func MediaKeys(i int, entity string) bool {
+func MediaKeys(i int, entity, key string) bool {
 	s := current.Load()
 	if s == nil || domain(entity) != "media_player" {
 		return false
 	}
 	_, t, _, ok := s.tile(i, entity, time.Now())
-	return ok && slices.Contains(describe(t, tileOptions(t), screenLang()).Controls, "playback")
+	if !ok {
+		return false
+	}
+	p := describe(t, tileOptions(t), screenLang())
+	return p.Media.Allows(key) && slices.Contains(p.Controls, "playback")
 }
 
 // CanHold prevents a native sheet from replacing an explicit hold intended

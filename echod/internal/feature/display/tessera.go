@@ -922,7 +922,7 @@ var tessKeys = map[string]string{"prev": "media_player.media_previous_track", "p
 // tessControl is a tap on one of tile i's controls. A player's keys go where the drawn dashboard's do,
 // worked out off the finger's goroutine.
 func (d *Display) tessControl(i int, entity, ctl string) {
-	if service, ok := tessKeys[ctl]; ok && tessera.MediaKeys(i, entity) {
+	if service, ok := tessKeys[ctl]; ok && tessera.MediaKeys(i, entity, ctl) {
 		slog.Info("tessera control", "entity", entity, "service", service)
 		go func() { tessera.Call(tessRoute(entity), service, nil) }()
 		return

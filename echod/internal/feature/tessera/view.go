@@ -101,6 +101,7 @@ type Placed struct {
 	// Modes are a thermostat's modes, for its mode row; Volume is a player's, from 0 to 1, or -1.
 	Modes  []string
 	Volume float64
+	Media  *Playback
 	// Picture is a camera's tile that shows its picture (the layout's display live) rather than its
 	// icon: Whole for all of the picture rather than the tile filled, Bare for no name on it, Refresh
 	// between one snapshot and the next, zero for the screen's own pace.
@@ -566,6 +567,12 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	if !p.Passive && o.Display != "watch" {
 		p.Controls = controlRows(d, o.Controls)
+	}
+	if d == "media_player" && !p.Gone && o.Display != "favorite" && o.Display != "watch" {
+		p.Media = playback(t, o, a, lang)
+		if p.Media.Full && !p.Passive && o.Controls == "" && o.Display == "" && (o.Tap == "" || o.Tap == "auto" || o.Tap == "detail") && !o.isPress(t) {
+			p.Controls = []string{"playback", "volume"}
+		}
 	}
 	p.Volume = -1
 	if v, ok := num(a, "volume_level"); ok {
