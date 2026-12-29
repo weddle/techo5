@@ -68,6 +68,10 @@ func (d *Display) pressRefused(image.Point, pageID) bool { return false }
 func (d *Display) stepperLanded(image.Point, pageID, bool) {}
 func (d *Display) stepperStop()                            {}
 
+// The round dashboard has no Tessera contact targets.
+func (d *Display) tessLanded(image.Point, bool) {}
+func (d *Display) tessLifted()                  {}
+
 // pressHeld is a finger the round panel says is held (Hold). One that moved is dragging; one held still
 // is no tap any more, but on the dashboard, where its lift soon after is still the tile's tap
 // (dashGestureSpot). Either way the press is over, unless it is the dashboard's still finger.

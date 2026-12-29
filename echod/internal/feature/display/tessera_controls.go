@@ -45,7 +45,16 @@ func (t *dashTile) sameTessZone(other *dashTile) bool {
 		t.tessVertical == other.tessVertical && t.tessReverse == other.tessReverse && t.tessTrack == other.tessTrack &&
 		t.tessService == other.tessService && t.tess == other.tess && t.tessGrant == other.tessGrant &&
 		t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel && t.tessDetails == other.tessDetails &&
-		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)
+		t.sameTessLevel(other)
+}
+
+// A level can change while the finger moves. The scale it controls cannot.
+func (t *dashTile) sameTessLevel(other *dashTile) bool {
+	a, b := t.adjust, other.adjust
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Entity == b.Entity && a.Kind == b.Kind && a.Min == b.Min && a.Max == b.Max && a.Step == b.Step && t.r == other.r
 }
 
 // tessSlide maps the original hit zone, never a control redrawn under a

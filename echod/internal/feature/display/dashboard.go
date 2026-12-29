@@ -252,6 +252,7 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		if sheetOpen || over || s.showDrawer || s.showVolume || s.volSlider.open || s.appsPop {
 			tessera.CancelConfirmations()
 		}
+		s.tessEpoch, s.tessInput = f.ViewEpoch(), tessera.CaptureContact()
 		d.tessScene(s)
 		d.tessSheetViews(s)
 	}
@@ -386,7 +387,9 @@ func (d *Display) dashGesture(g touch.Gesture) {
 	if d.r == nil {
 		return
 	}
-	d.stopContexts(true, time.Now())
+	if !d.endContexts(true, time.Now(), true) {
+		return
+	}
 	d.mu.Lock()
 	d.dashTouched = time.Now()
 	dock := d.tessDock.group > 0
@@ -665,6 +668,7 @@ func (r *renderer) dashboardPage(s scene) {
 		r.drawnDashboard(s)
 		return
 	case config.DashboardTessera:
+		r.drewTessera = true
 		r.tesseraLayout(s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.now, r.headerPillAt(s))
 		if !s.dashSheetUp() {
 			foot := r.h

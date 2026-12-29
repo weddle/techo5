@@ -302,10 +302,20 @@ func (d *Display) dismissContexts(id string, all bool) displayResult {
 // stopContexts is used for manual navigation, sleep and explicit dashboard
 // actions. A finger gets the page it saw. The next automation must wait.
 func (d *Display) stopContexts(manual bool, now time.Time) {
+	d.endContexts(manual, now, false)
+}
+
+// Validate a physical dashboard gesture under the same locks as the
+// handoff, before it can take over a different temporary page.
+func (d *Display) endContexts(manual bool, now time.Time, touch bool) bool {
 	f := dashboard.Get()
 	d.contexts.switchMu.Lock()
 	defer d.contexts.switchMu.Unlock()
 	d.mu.Lock()
+	if touch && !d.tessContactOKLocked() {
+		d.mu.Unlock()
+		return false
+	}
 	c := &d.contexts
 	epoch, show := c.epoch, c.active != 0
 	restore := "previous"
@@ -322,6 +332,9 @@ func (d *Display) stopContexts(manual bool, now time.Time) {
 			d.dash, d.dashHeld, d.dashTouched = true, false, now
 			if e.mode == config.DashboardTessera {
 				d.tessPage, d.tessID, d.tessRev = e.index, e.pageID, e.rev
+				// This same page now belongs to the user, including
+				// the rest of a swipe which started on it.
+				d.tessShown.context, d.tessFinger.context = 0, 0
 			}
 			restore = "stay"
 		}
@@ -331,6 +344,7 @@ func (d *Display) stopContexts(manual bool, now time.Time) {
 	if show {
 		f.UseContext(epoch, config.DashboardOff, "", restore)
 	}
+	return true
 }
 
 // Called once on each eligible display pass. Never changes a voice.State,
@@ -436,6 +450,7 @@ func (d *Display) contextPresented(s *scene, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	c := &d.contexts
+	d.tessPresentedLocked(s)
 	c.visible, c.frame = 0, displayFrame{}
 	if !d.on || !s.showDash || !d.r.drewDashboard {
 		return

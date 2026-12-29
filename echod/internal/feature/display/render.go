@@ -123,6 +123,8 @@ type scene struct {
 	// The Tessera layout, when that is the dashboard: whether Tessera screen is on, and the page shown.
 	tessera        tessera.View
 	tessOn         bool
+	tessEpoch      uint64          // dashboard selection when this frame was built
+	tessInput      tessera.Contact // receiver ownership at the start of this frame
 	tessPage       int
 	tessDockReady  bool   // this frame includes the other pages' thumbnails
 	tessDock       int    // visible group of the page chooser, zero when closed
@@ -516,6 +518,7 @@ type renderer struct {
 	// it (the sign-in page, a QR scan, a camera test): only such a frame is kept by its key.
 	plainDrawn    bool
 	drewDashboard bool // dashboard page reached, with no other page in front
+	drewTessera   bool // Tessera controls were drawn, even under a partial card
 
 	// c64Drawn is the Commodore 64 skins' screen in the frame last drawn, whose cursor blinks
 	// (skin_c64.go); c64Faces are its pixel font at the sizes it has drawn in.
@@ -767,7 +770,7 @@ func (r *renderer) useFont() {
 // tall canvas, and only with what tallClear (portrait_panel.go) lists over them: a page or an overlay
 // added here that can be up with the dashboard is added there too, or the frame falls to the band.
 func (r *renderer) draw(s scene) {
-	r.drewDashboard = false
+	r.drewDashboard, r.drewTessera = false, false
 	if !s.showDrawer {
 		// What the drawer keeps (under_drawer.go, its copy of the frame) is let go with it, whichever
 		// page comes up after.

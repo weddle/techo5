@@ -120,6 +120,7 @@ func (d *Display) tessOpenLocked(v tessera.View, page int, back bool) bool {
 			d.tessTrail = d.tessTrail[1:]
 		}
 	}
+	d.tessInterruptedLocked()
 	d.tessDockResetLocked()
 	d.tessPage, d.tessID = page, v.Pages[page].ID
 	d.dashDrag, d.dashAdjust = drawnDrag{}, dashAdjusting{}

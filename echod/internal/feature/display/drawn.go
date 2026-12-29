@@ -294,6 +294,10 @@ func (d *Display) tileAt(x, y int) *dashTile {
 		return nil
 	}
 	tiles, _ := d.r.dash()
+	return tileIn(tiles, x, y)
+}
+
+func tileIn(tiles []dashTile, x, y int) *dashTile {
 	for i := range tiles {
 		if tiles[i].containsPoint(image.Pt(x, y)) {
 			t := tiles[i]

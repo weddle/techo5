@@ -942,10 +942,15 @@ func tesseraDomain(entity string) string {
 // page, and a tap on none of them starts a voice turn, as a tap on the clock does while Tap on the clock
 // is Assist.
 func (d *Display) tessTap(x, y int) {
-	if d.colorTap(x, y) {
-		return // a sheet is up, and takes it
+	t, sheet, ok := d.tessTarget(x, y)
+	if !ok {
+		return
 	}
-	d.tessTapZone(d.tileAt(x, y))
+	if sheet {
+		d.colorTap(x, y)
+		return
+	}
+	d.tessTapZone(t)
 }
 
 func (d *Display) tessTapZone(t *dashTile) {
@@ -1073,7 +1078,11 @@ func (d *Display) tessControl(i int, entity, ctl string) {
 
 // tessHold is a finger coming down on the Tessera page; what it does is decided as it moves.
 func (d *Display) tessHold(x, y int) {
-	if d.colorOpen() {
+	t, sheet, ok := d.tessTarget(x, y)
+	if !ok {
+		return
+	}
+	if sheet {
 		if d.playerHold(x, y) {
 			return
 		}
@@ -1081,7 +1090,6 @@ func (d *Display) tessHold(x, y int) {
 		d.keepLampKey(x, y)
 		return
 	}
-	t := d.tileAt(x, y)
 	clock := d.tessClockPanel()
 	d.mu.Lock()
 	d.dashDrag.clockPanel = clock

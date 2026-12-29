@@ -36,21 +36,23 @@ type pressState struct {
 // fingerLanded is a finger coming down at p: the press to show, from the next frame. Not on a dark
 // panel, where nothing is drawn, nor on a card over the page, which is not the control under it.
 func (d *Display) fingerLanded(p touch.Point) {
+	at := image.Pt(p.X, p.Y)
 	if d.panelActive() {
+		d.tessLanded(at, true)
 		// Over an add-on's hardware video with the device's controls, the bar to seek on follows a
 		// finger as on any video (seekbar.go); nothing else of the page is pressed.
 		if d.streamControlsUp() {
-			d.seekLanded(image.Pt(p.X, p.Y))
+			d.seekLanded(at)
 		}
 		return
 	}
-	at := image.Pt(p.X, p.Y)
 	// A finger on a bar to seek on is followed as it moves, from now (seekbar.go).
 	d.seekLanded(at)
 	d.mu.Lock()
 	shown := d.pageShown
 	d.mu.Unlock()
 	refused := d.pressRefused(at, shown)
+	d.tessLanded(at, refused)
 	// A finger on a stepper's − or + of the settings screen repeats it while it stays (stepper_hold.go).
 	d.stepperLanded(at, shown, refused)
 	if refused {
@@ -85,6 +87,7 @@ func (d *Display) fingerDown(down bool) {
 	if down {
 		return
 	}
+	d.tessLifted()
 	d.seekLifted()
 	d.stepperStop()
 	wasPanel := d.panelActive()

@@ -288,6 +288,8 @@ type Display struct {
 	tessRev       string          // the revision of the Tessera layout it was shown on
 	tessID        string          // a reordered page keeps its ID
 	tessTrail     []string        // up to eight IDs for nested detail pages
+	tessShown     tessTargets     // touch targets on the last frame successfully presented
+	tessFinger    tessContact     // physical contact, independent of the press highlight
 	tessDock      tessDockState   // local page chooser and recent arrow presses
 	contexts      displayContexts // temporary, local to this display, under mu
 	dashScrollFor string          // the dashboard it is scrolled on
@@ -1026,6 +1028,7 @@ func (d *Display) apply(on bool, pct int, save bool) {
 	d.on, d.ceiling = on, pct
 	d.usedAt = time.Now() // turned on or its brightness set: in use, for Dim after idle
 	if !on {
+		d.tessInterruptedLocked()
 		d.tessDockResetLocked()
 	}
 	// Somebody chose this, so the night no longer owns the screen: without this, a screen switched off
@@ -1267,6 +1270,7 @@ func (d *Display) changed(s voice.State) {
 	newTurn := s.Phase == "listening" && d.view.Phase != "listening"
 	starting := newTurn || (wasIdle && s.Phase != "" && s.Phase != "idle")
 	if starting {
+		d.tessInterruptedLocked()
 		d.tessDockResetLocked()
 		d.turnBegan = now
 		// An add-on page put up in answer to a turn stays under the turns that follow straight on from
@@ -1523,6 +1527,12 @@ func (d *Display) gesture(g touch.Gesture) {
 	updateVisible := d.updateShown(now)
 	on := d.on
 	d.touchedAt = now
+	// Let a dark screen wake and a ringing alarm or call answer as usual.
+	// A new overlay cannot inherit a finger from the dashboard under it.
+	if on && !ringingOrCall && !d.tessGestureOKLocked() {
+		d.mu.Unlock()
+		return
+	}
 	if updateVisible && on && !ringingOrCall {
 		// The dialog is not modal: a tap puts it away and the install carries on. A swipe or a hold
 		// does nothing rather than reaching the page behind it. A screen that is off still falls

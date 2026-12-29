@@ -69,7 +69,7 @@ func (d *Display) repeatTessKey(t *dashTile, step func() bool, remaining int, af
 		d.mu.Lock()
 		dr := d.dashDrag
 		p := d.pageShown
-		same := d.press.set && d.press.down && d.press.seq == press.seq && p == press.page && p.dash && p.dashSheet && p.phase == "idle" &&
+		same := d.tessContactOKLocked() && d.press.set && d.press.down && d.press.seq == press.seq && p == press.page && p.dash && p.dashSheet && p.phase == "idle" &&
 			d.on && d.dashShowing && d.dashHolds && !d.sheet && !d.drawer && !p.ring && !p.call && !p.pin && !p.alert &&
 			!p.pairing && !p.ask && !p.videoAsk && !p.camera && !p.saver && !d.appsPop &&
 			dr.down && dr.held && !dr.moved && !dr.scrolling && dr.tile == t
