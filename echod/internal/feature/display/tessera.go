@@ -868,8 +868,9 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		prev, next := "down", "up"
 		var label string
 		if len(t.Choices) > 0 && row == "stepper" {
-			button(down, "chevron-left", false, false)
-			button(up, "chevron-right", false, false)
+			disabled := len(t.Choices) < 2
+			button(down, "chevron-left", false, disabled)
+			button(up, "chevron-right", false, disabled)
 			prev, next, label = tessChoiceStep(t)
 		} else if l := t.Level; l != nil {
 			button(down, "minus", false, false)

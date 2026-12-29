@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -83,6 +84,37 @@ func choices(options, labels any) []Choice {
 	return out
 }
 
+// The manager translates labels independently of the option values and
+// sends up to 16. Two raw values can translate to the same label. Prefix
+// those rows by their position so even a narrow picker can tell them apart.
+func selectChoices(options, labels any) []Choice {
+	all := choices(options, labels)
+	all = all[:min(16, len(all))]
+	shown := all[:0]
+	values, labelsSeen := make(map[string]int), make(map[string]int)
+	for _, c := range all {
+		values[c.Value]++
+		labelsSeen[strings.TrimSpace(c.Label)]++
+	}
+	for i, c := range all {
+		// messages.py cuts at 48 bytes and discards any split UTF-8
+		// character. 45..48 bytes can be a partial value. A repeated
+		// raw value can also result from normalization or truncation.
+		if len(c.Value) > 44 || values[c.Value] > 1 {
+			continue
+		}
+		if labelsSeen[strings.TrimSpace(c.Label)] > 1 {
+			label := strconv.Quote(c.Value)
+			if c.Value != c.Label {
+				label = c.Label + " (" + label + ")"
+			}
+			c.Label = strconv.Itoa(i+1) + " · " + label
+		}
+		shown = append(shown, c)
+	}
+	return shown
+}
+
 func (p *Placed) addKey(row, id, icon, service, next string, lit bool) {
 	if p.Keys == nil {
 		p.Keys = make(map[string][]ControlKey)
@@ -102,7 +134,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	case "light":
 		p.Presets = lightPresets(t, a)
 	case "select", "input_select":
-		p.Choices = choices(a["options"], attrs(t.X)["ol"])
+		p.Choices = selectChoices(a["options"], attrs(t.X)["ol"])
 		if o.Sub == "" || o.Sub == "auto" {
 			for _, choice := range p.Choices {
 				if choice.Value == t.State {
@@ -256,7 +288,7 @@ func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what str
 		s.runRoutine(i, raw, rev, p, strings.TrimPrefix(what, "routine:"), now)
 	case strings.HasPrefix(what, "choice:") && slices.Contains(p.Controls, "stepper"):
 		value := strings.TrimPrefix(what, "choice:")
-		if p.hasChoice(value) && (d == "select" || d == "input_select") {
+		if value != p.Selected && p.hasChoice(value) && (d == "select" || d == "input_select") {
 			call(d+".select_option", map[string]string{"option": value}, value)
 		}
 	case strings.HasPrefix(what, "mode:") && slices.Contains(p.Controls, "mode") && (d == "humidifier" || d == "water_heater"):

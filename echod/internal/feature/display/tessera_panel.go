@@ -46,6 +46,9 @@ func tessChoiceStep(t tessera.Placed) (prev, next, label string) {
 			break
 		}
 	}
+	if n < 2 {
+		return "disabled:prev", "disabled:next", label
+	}
 	// Unknown current option: start at the beginning or end of the list.
 	before := n - 1
 	if at > 0 {
@@ -61,10 +64,15 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	t := p.Tile
 	domain := tesseraDomain(t.Entity)
 	pad, gap := r.s(20), r.s(10)
-	w := min(r.w-2*pad, r.s(740))
+	picker := domain == "select" || domain == "input_select"
+	header := r.s(64)
+	width := r.s(740)
+	if picker {
+		pad, gap, header, width = max(8, pad), max(5, gap), max(40, header), max(440, width)
+	}
+	w := min(r.w-2*pad, width)
 	left := (r.w - w) / 2
 	right := left + w
-	header := r.s(64)
 	card := pal.card
 	if t.Confirm {
 		card = lerp(pal.card, swatches["red"], 0.3)
@@ -83,9 +91,17 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 				mark.Max.X = mark.Min.X + min(mark.Dx()/3, mark.Dy())
 				text.Min.X = mark.Max.X
 			}
-			r.mdiIconIn(icon, mark, 26, ink)
+			if picker {
+				r.tessKeyIcon(icon, mark, max(18, r.s(26)), ink)
+			} else {
+				r.mdiIconIn(icon, mark, 26, ink)
+			}
 		}
-		if f := r.textFace(false, 22); f != nil && label != "" {
+		if picker {
+			text.Min.X += gap
+			text.Max.X -= gap
+			r.tessLine(text, label, max(16, r.s(22)), lit, ink)
+		} else if f := r.textFace(false, 22); f != nil && label != "" {
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))
 			r.text(f, s, text.Min.X+(text.Dx()-r.width(f, s))/2, text.Min.Y+text.Dy()/2+r.s(8), ink)
 		}
@@ -108,9 +124,15 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		subtitle = confirmLabel(t.Entity)
 	}
 	fc := r.faces()
-	r.text(fc.label, r.fit(fc.label, title, titleEnd-start), start, pad+r.s(26), pal.text)
-	if f := r.textFace(false, 21); f != nil {
-		r.text(f, r.fit(f, subtitle, titleEnd-start), start, pad+r.s(55), pal.sub)
+	if picker {
+		head := image.Rect(start, pad, titleEnd, pad+header)
+		r.tessLine(tessBand(head, 0, 50), title, max(16, r.s(24)), true, pal.text)
+		r.tessLine(tessBand(head, 50, 100), subtitle, max(16, r.s(21)), false, pal.sub)
+	} else {
+		r.text(fc.label, r.fit(fc.label, title, titleEnd-start), start, pad+r.s(26), pal.text)
+		if f := r.textFace(false, 21); f != nil {
+			r.text(f, r.fit(f, subtitle, titleEnd-start), start, pad+r.s(55), pal.sub)
+		}
 	}
 
 	if t.Face != nil && t.Face.Document != nil {
@@ -131,7 +153,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	// Six options per page preserve a useful hit area even at 800 x 480.
 	// Remote activities share the view with a directional pad and media keys.
-	per, tag := 6, "choice:"
+	per, cols, tag := 6, 2, "choice:"
+	if picker && (w < 350 || r.h > r.w) {
+		cols = 1
+		per = min(per, max(1, (r.h-2*pad-header-2*gap)/(28+gap)-1))
+	}
 	switch domain {
 	case "humidifier", "water_heater":
 		tag = "mode:"
@@ -161,7 +187,8 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			controls = append(controls, row)
 		}
 	}
-	n := len(controls) + (len(list)+1)/2
+	listRows := (len(list) + cols - 1) / cols
+	n := len(controls) + listRows
 	if len(t.Commands) > 0 {
 		n += 3
 	}
@@ -170,7 +197,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	y := pad + header + 2*gap
 	avail := r.h - pad - y
-	h := min(r.s(68), (avail+gap)/max(1, n)-gap)
+	height := r.s(68)
+	if picker {
+		height = max(42, height)
+	}
+	h := min(height, (avail+gap)/max(1, n)-gap)
 	if h < 1 || w < 1 {
 		r.setDash(zones, r.h)
 		return
@@ -182,13 +213,16 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		y += h + gap
 	}
 	for i, c := range list {
-		cw := (w - gap) / 2
-		x := left + i%2*(cw+gap)
-		if i%2 == 0 && i == len(list)-1 {
+		cw := (w - (cols-1)*gap) / cols
+		x := left + i%cols*(cw+gap)
+		if i%cols == 0 && i == len(list)-1 {
 			cw = w
 		}
-		top := y + i/2*(h+gap)
+		top := y + i/cols*(h+gap)
 		id, icon, active := tag+c.Value, "", c.Value == t.Selected
+		if picker && active {
+			icon = "check"
+		}
 		if n := page*per + i - base; n >= 0 {
 			opt := t.VacuumSettings[n]
 			id, icon = opt.Key, opt.Icon
@@ -198,7 +232,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		}
 		key(image.Rect(x, top, x+cw, top+h), id, icon, c.Label, active)
 	}
-	y += (len(list) + 1) / 2 * (h + gap)
+	y += listRows * (h + gap)
 	if pages > 1 {
 		if page > 0 {
 			key(image.Rect(left, y, left+2*h, y+h), "panel-prev", "chevron-left", "", false)
@@ -207,7 +241,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			key(image.Rect(right-2*h, y, right, y+h), "panel-next", "chevron-right", "", false)
 		}
 		label := fmt.Sprintf("%d / %d", page+1, pages)
-		r.text(fc.label, label, (r.w-r.width(fc.label, label))/2, y+h/2+r.s(9), pal.sub)
+		if picker {
+			r.tessLine(image.Rect(left+2*h, y, right-2*h, y+h), label, max(16, r.s(20)), false, pal.sub)
+		} else {
+			r.text(fc.label, label, (r.w-r.width(fc.label, label))/2, y+h/2+r.s(9), pal.sub)
+		}
 		y += h + gap
 	}
 	if len(t.Commands) > 0 {
