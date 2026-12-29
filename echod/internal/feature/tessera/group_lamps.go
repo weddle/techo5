@@ -71,12 +71,12 @@ func (t *Tile) takeLamps(link uint64, raw json.RawMessage, old *lampGroup) {
 	t.lamps = g
 }
 
-func (m lampItem) placed(lang string) Placed {
+func (m lampItem) placed(lang string, numbers NumberFormat) Placed {
 	l := Lamp{Auto: true, Dim: m.Dim == 1, Color: m.Modes&1 != 0, Brightness: -1, MinK: m.Low, MaxK: m.High}
 	// Do not invent a temperature range for a member whose group did
 	// not send one. Power and dimming remain useful.
 	l.White = m.Modes&2 != 0 && l.MinK > 0 && l.MinK < l.MaxK
-	p := Placed{Entity: m.Entity, Name: strings.TrimSpace(m.Name), Lamp: &l, State: "off", Icon: "lightbulb-off"}
+	p := Placed{Numbers: numbers, Entity: m.Entity, Name: strings.TrimSpace(m.Name), Lamp: &l, State: "off", Icon: "lightbulb-off"}
 	switch {
 	case m.Missing != 0:
 		p.State, p.Gone, p.Passive = "unavailable", true, true
@@ -94,7 +94,7 @@ func (m lampItem) placed(lang string) Placed {
 			p.HS = &[2]float64{float64(*m.Hue), float64(m.Saturation)}
 		}
 	}
-	p.Value = words(lang, "light", p.State, nil)
+	p.Value = p.Numbers.words(lang, "light", p.State, nil)
 	return p
 }
 
@@ -124,7 +124,7 @@ func (ref LampRef) Members() []LampMember {
 	for i, m := range raw.lamps.items {
 		member := ref
 		member.token, member.grant, member.pos = raw.lamps.token, raw.grant, i
-		list[i] = LampMember{member, m.placed(lang)}
+		list[i] = LampMember{member, m.placed(lang, raw.numbers)}
 	}
 	return list
 }
@@ -136,6 +136,6 @@ func (ref LampRef) member(t Tile) (Placed, bool) {
 	if !t.liveLamps() || ref.grant != t.grant || ref.token != t.lamps.token || ref.pos < 0 || ref.pos >= len(t.lamps.items) {
 		return Placed{}, false
 	}
-	p := t.lamps.items[ref.pos].placed(screenLang())
+	p := t.lamps.items[ref.pos].placed(screenLang(), t.numbers)
 	return p, !p.Passive
 }

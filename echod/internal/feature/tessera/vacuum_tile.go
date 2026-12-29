@@ -77,7 +77,7 @@ func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
 			v.Progress = n
 		}
 		if n, ok := num(vc, "ar"); ok && n >= 0 && n < 100000 {
-			v.Area = strings.TrimSuffix(strconv.FormatFloat(n, 'f', 1, 64), ".0") + " m²"
+			v.Area = p.Numbers.Label(strings.TrimSuffix(strconv.FormatFloat(n, 'f', 1, 64), ".0"), " m²")
 		}
 	}
 

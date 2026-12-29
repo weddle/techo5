@@ -158,8 +158,9 @@ type Tile struct {
 	O      json.RawMessage `json:"o,omitempty"`
 	X      json.RawMessage `json:"x,omitempty"`
 
-	// grant is copied onto a tile only for a live draw or gesture. Never received or saved.
-	grant uint64
+	// These belong to the live draw or gesture. Never received or saved per tile.
+	grant   uint64
+	numbers NumberFormat
 	// linked is state supplied by this manager session, never a restored list of devices.
 	linked     bool
 	lamps      *lampGroup // current session only, never cloned or serialized
@@ -767,6 +768,8 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
 		// is the revision's, and stays. A begin that counts them differently is a layout sent again.
+		// A regional refresh needs a frame even with manager actions off.
+		r.shown = a.Begin.Clock24h != b.Clock24h || a.Begin.Title != b.Title || a.Begin.numberFormat() != b.numberFormat()
 		a.Begin.Inbox, a.Begin.Title, a.Begin.Keepalive, a.Begin.Clock24h = b.Inbox, b.Title, b.Keepalive, b.Clock24h
 		a.Begin.Numbers, a.Begin.GroupMin, a.Begin.PercentSpace = b.Numbers, b.GroupMin, b.PercentSpace
 		return r.set(StatusSynced), false

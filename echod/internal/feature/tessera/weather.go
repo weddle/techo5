@@ -16,13 +16,13 @@ type WeatherReading struct {
 	Icon, Value string
 }
 
-func weatherCard(x json.RawMessage, a map[string]any) *WeatherCard {
+func weatherCard(x json.RawMessage, a map[string]any, numbers NumberFormat) *WeatherCard {
 	w := &WeatherCard{Daily: days(x), Hours: hours(x)}
 	// Units follow the originating weather service, including °F and
 	// imperial measurements. Do not substitute the sky animation inputs.
 	read := func(field, icon, unit string) {
 		if v, ok := num(a, field); ok && unit != "" {
-			w.Readings = append(w.Readings, WeatherReading{icon, strconv.FormatFloat(v, 'f', -1, 64) + unit})
+			w.Readings = append(w.Readings, WeatherReading{icon, numbers.Label(strconv.FormatFloat(v, 'f', -1, 64), unit)})
 		}
 	}
 	read("apparent_temperature", "thermometer", str(a, "temperature_unit"))

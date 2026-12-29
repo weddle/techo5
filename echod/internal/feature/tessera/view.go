@@ -62,6 +62,7 @@ func (p Page) navigation() PageView {
 
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
 type Placed struct {
+	Numbers              NumberFormat `json:"-"`
 	Clock24h             bool
 	I                    int // its place in the layout, for a tap to name it
 	Col, Row, Cols, Rows int
@@ -282,6 +283,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 	}
 	cells := cols * rows
 	lang := screenLang()
+	numbers := l.Begin.numberFormat()
 	for i, t := range l.Tiles {
 		if t.Slot == nil || t.In != nil || t.Bar != 0 || *t.Slot < 0 {
 			continue
@@ -290,7 +292,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		if page >= len(v.Pages) {
 			continue
 		}
-		t.grant = grant
+		t.grant, t.numbers = grant, numbers
 		o := tileOptions(t)
 		w, h := span(o.Size, cols, rows)
 		row, col := local/cols, local%cols
@@ -318,7 +320,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 				}
 			}
 			if t.Entity == "screen.nightstand" {
-				bedsideKeys(l, i, pl.Face, lang, held, now)
+				bedsideKeys(l, i, pl.Face, lang, held, now, numbers)
 			}
 		}
 		if plugin, tile, ok := pluginTile(t.Entity); ok {
@@ -518,6 +520,7 @@ func PageOf(entity string) (int, bool) {
 // describe is a tile in words, in the screen's language lang, and an icon, and what a finger can do to
 // it.
 func describe(t Tile, o options, lang string) Placed {
+	numbers := t.numbers
 	a := attrs(t.A)
 	if domain(t.Entity) == "media_player" && str(a, "media_artist") == "" {
 		// The artist comes with the extras, as the media card's does.
@@ -526,7 +529,7 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 	d := domain(t.Entity)
-	p := Placed{Entity: t.Entity, Name: t.Name, Display: o.Display, Background: swatch(o.Background)}
+	p := Placed{Entity: t.Entity, Name: t.Name, Display: o.Display, Background: swatch(o.Background), Numbers: numbers}
 	if p.Name == "" {
 		p.Name = str(a, "friendly_name")
 	}
@@ -549,10 +552,10 @@ func describe(t Tile, o options, lang string) Placed {
 			}
 		}
 	}
-	p.Value = words(lang, d, state, a)
+	p.Value = numbers.words(lang, d, state, a)
 	if d == "vacuum" && !p.Gone && state != "unknown" && state != "" && (o.Sub == "" || o.Sub == "auto") {
 		if n := vacuumBattery(a, attrs(t.X)); n >= 0 {
-			p.Value += " · " + strconv.Itoa(n) + "%"
+			p.Value += " · " + numbers.Percent(n)
 		}
 	}
 	if (d == "text" || d == "input_text") && str(a, "mode") == "text" && !p.Gone && state != "unknown" {
@@ -578,7 +581,7 @@ func describe(t Tile, o options, lang string) Placed {
 	// standard, sky and watch tiles keep their chosen appearance. Layouts
 	// predating the display option still get their days on larger tiles.
 	if d == "weather" && !p.Gone {
-		p.Weather = weatherCard(t.X, a)
+		p.Weather = weatherCard(t.X, a, numbers)
 		if o.Display == "" || o.Display == "forecast" || o.Display == "hourly" {
 			p.Days = p.Weather.Daily
 			if h := p.Weather.Hours; o.Display == "hourly" && (len(h) >= 2 || len(h) == 1 && len(p.Days) == 0) {
@@ -703,7 +706,7 @@ func screenLang() string {
 }
 
 // words is what a tile says it is doing, in lang (locale.Text, which falls back to English).
-func words(lang, domain, state string, a map[string]any) string {
+func (n NumberFormat) words(lang, domain, state string, a map[string]any) string {
 	say := func(key string) string { return locale.Text(lang, key) }
 	// What a scene, a script or a button says is what a tap does: its state is when it last ran.
 	if state != "unavailable" {
@@ -728,18 +731,25 @@ func words(lang, domain, state string, a map[string]any) string {
 			return activity
 		}
 	case "sensor", "input_number", "number":
-		return withUnit(state, str(a, "unit_of_measurement"))
+		unit := unitSuffix(str(a, "unit_of_measurement"))
+		if domain == "sensor" {
+			switch str(a, "device_class") {
+			case "enum", "date", "timestamp":
+				return state + unit
+			}
+		}
+		return n.Label(state, unit)
 	case "light":
 		if b, ok := num(a, "brightness"); ok && state == "on" {
-			return fmt.Sprintf("%s · %d%%", say("tessera_on"), int(b/255*100+0.5))
+			return say("tessera_on") + " · " + n.Percent(int(b/255*100+0.5))
 		}
 	case "cover":
 		if p, ok := coverPercent(a, "current_position"); ok && state == "open" {
-			return fmt.Sprintf("%s · %d%%", say("tessera_open"), int(p+0.5))
+			return say("tessera_open") + " · " + n.Percent(int(p+0.5))
 		}
 	case "fan":
 		if p, ok := num(a, "percentage"); ok && state == "on" {
-			return fmt.Sprintf("%s · %d%%", say("tessera_on"), int(p+0.5))
+			return say("tessera_on") + " · " + n.Percent(int(p+0.5))
 		}
 	case "binary_sensor":
 		return say(binaryKey(str(a, "device_class"), state == "on"))
@@ -755,10 +765,10 @@ func words(lang, domain, state string, a map[string]any) string {
 			w = human(state)
 		}
 		if t, ok := num(a, "temperature"); ok && state != "off" {
-			w += " · " + trimNumber(t) + "°"
+			w += " · " + n.Label(trimNumber(t), "°")
 		}
 		if c, ok := num(a, "current_temperature"); ok {
-			w = trimNumber(c) + "° · " + w
+			w = n.Label(trimNumber(c), "°") + " · " + w
 		}
 		return w
 	case "media_player":
@@ -770,7 +780,7 @@ func words(lang, domain, state string, a map[string]any) string {
 		}
 	case "weather":
 		if t, ok := num(a, "temperature"); ok {
-			return trimNumber(t) + str(a, "temperature_unit") + " · " + locale.Sky(state, lang)
+			return n.Label(trimNumber(t), str(a, "temperature_unit")) + " · " + locale.Sky(state, lang)
 		}
 		return locale.Sky(state, lang)
 	}
@@ -827,16 +837,13 @@ func human(state string) string {
 	return string(unicode.ToUpper(r)) + s[n:]
 }
 
-// withUnit is a reading and its unit, spaced as Home Assistant spaces them: none before a percent sign
-// or a bare degree.
-func withUnit(v, unit string) string {
+// Percent spacing is applied by the layout's number format.
+func unitSuffix(unit string) string {
 	switch unit {
-	case "":
-		return v
-	case "%", "°":
-		return v + unit
+	case "", "%", "°":
+		return unit
 	}
-	return v + " " + unit
+	return " " + unit
 }
 
 // trimNumber is a number without a fraction it does not have: 21 for 21.0, 21.5 for 21.5.

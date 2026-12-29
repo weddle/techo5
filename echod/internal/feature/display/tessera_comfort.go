@@ -44,14 +44,14 @@ func comfortStatus(t tessera.Placed) string {
 		if f.Unit == "°F" || f.Unit == "°C" {
 			unit = f.Unit
 		}
-		list = append(list, climateWord("now")+" "+comfortNumber(*f.Current)+unit)
+		list = append(list, climateWord("now")+" "+t.Numbers.Label(comfortNumber(*f.Current), unit))
 	}
 	if f.Humidity != nil {
 		prefix := ""
 		if tesseraDomain(t.Entity) == "humidifier" {
 			prefix = climateWord("now") + " "
 		}
-		list = append(list, prefix+comfortNumber(*f.Humidity)+"%")
+		list = append(list, prefix+t.Numbers.Label(comfortNumber(*f.Humidity), "%"))
 	}
 	return strings.Join(list, " · ")
 }
@@ -151,7 +151,7 @@ func (c *tessInfo) comfortTarget(b image.Rectangle, keyH int, adj dashAdjusting)
 		return
 	}
 	if f.Low == nil {
-		c.comfortReading(center, comfortNumber(t.Level.Value)+"°", comfortTargetWord(), 112)
+		c.comfortReading(center, t.Numbers.Label(comfortNumber(t.Level.Value), "°"), comfortTargetWord(), 112)
 		return
 	}
 	for i, l := range []*tessera.Level{f.Low, f.High} {
@@ -167,7 +167,7 @@ func (c *tessInfo) comfortTarget(b image.Rectangle, keyH int, adj dashAdjusting)
 		}
 		c.card(at, min(c.pal.rad, float64(at.Dx()/5)), card)
 		c.hit(at, "panel-"+l.Kind)
-		c.comfortReading(at.Inset(min(5, c.gap/2)), comfortNumber(l.Value)+"°", climateWord(l.Kind), 88)
+		c.comfortReading(at.Inset(min(5, c.gap/2)), t.Numbers.Label(comfortNumber(l.Value), "°"), climateWord(l.Kind), 88)
 	}
 }
 
@@ -272,7 +272,7 @@ func (c *tessInfo) humidityDial(b image.Rectangle, adj dashAdjusting) {
 	reading := tessBand(b, 20, 84)
 	reading.Min.X += side / 7
 	reading.Max.X -= side / 7
-	c.comfortReading(reading, comfortNumber(v)+"%", comfortTargetWord(), 68)
+	c.comfortReading(reading, t.Numbers.Label(comfortNumber(v), "%"), comfortTargetWord(), 68)
 	c.hit(b, "slider")
 	z := &c.zones[len(c.zones)-1]
 	z.tessTrack = b

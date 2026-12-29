@@ -80,11 +80,11 @@ func (c *tessInfo) coverRow(box image.Rectangle, row tessera.CoverRow) {
 		state = tr("tessera_unavailable")
 	} else {
 		if row.Position >= 0 {
-			state += " · " + strconv.Itoa(row.Position) + "%"
+			state += " · " + c.p.Tile.Numbers.Percent(row.Position)
 		}
 		if row.Tilt >= 0 && (row.Position < 0 || b.Dx() >= 220) {
 			_, tilt := windowNames()
-			state += " · " + tilt + " " + strconv.Itoa(row.Tilt) + "%"
+			state += " · " + tilt + " " + c.p.Tile.Numbers.Percent(row.Tilt)
 		}
 	}
 	c.tessLabel(tessBand(b, 0, 54), row.Name, min(40, box.Dy()/3), true, ink, false)

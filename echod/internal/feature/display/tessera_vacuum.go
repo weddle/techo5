@@ -107,7 +107,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 	}
 	title := t.Name
 	if v.Battery >= 0 {
-		title += " · " + strconv.Itoa(v.Battery) + "%"
+		title += " · " + t.Numbers.Percent(v.Battery)
 	}
 	line := vacuumWord(t.State)
 	if v.Error != "" {
@@ -118,7 +118,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 		line = vacuumWord("rooms") + " · " + strconv.Itoa(n)
 	} else {
 		if v.Progress >= 0 {
-			line += " " + strconv.Itoa(v.Progress) + "%"
+			line += " " + t.Numbers.Percent(v.Progress)
 		}
 		if v.Room != "" {
 			line += " · " + v.Room

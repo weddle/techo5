@@ -245,7 +245,7 @@ func hueOf(a map[string]any) *[2]float64 {
 
 // The reference firmware puts a bedside key's parent index in "in", its
 // position (0, 1, 2) in "k". Keep its own tile index for taps and guard state.
-func bedsideKeys(l *Layout, parent int, face *Face, lang string, held map[int]pending, now time.Time) {
+func bedsideKeys(l *Layout, parent int, face *Face, lang string, held map[int]pending, now time.Time, numbers NumberFormat) {
 	for i, t := range l.Tiles {
 		var key int
 		if t.In == nil || *t.In != parent || t.Slot != nil || t.Bar != 0 || domain(t.Entity) == "screen" ||
@@ -258,6 +258,7 @@ func bedsideKeys(l *Layout, parent int, face *Face, lang string, held map[int]pe
 			t = p.over(t)
 		}
 		o := tileOptions(t)
+		t.numbers = numbers
 		k := describe(t, o, lang)
 		k.I, k.Bare, k.Level, k.Controls = i, o.Overlay == "none", nil, nil
 		if holding && p.confirm && k.Taps {

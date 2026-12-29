@@ -47,14 +47,14 @@ func historyDuration(sec int) string {
 	return fmt.Sprintf("%dh %dm", sec/3600, sec%3600/60)
 }
 
-func historyValue(h *tessera.History, v float64) string {
+func historyValue(numbers tessera.NumberFormat, h *tessera.History, v float64) string {
 	unit := h.Unit
 	switch unit {
 	case "", "%", "°", "°C", "°F":
 	default:
 		unit = " " + unit
 	}
-	return strconv.FormatFloat(v, 'f', h.Dec, 64) + unit
+	return numbers.Label(strconv.FormatFloat(v, 'f', h.Dec, 64), unit)
 }
 
 func historyReading(t tessera.Placed, h *tessera.History, adj dashAdjusting) string {
@@ -73,7 +73,7 @@ func historyReading(t tessera.Placed, h *tessera.History, adj dashAdjusting) str
 		i := min(len(h.Values)-1, int(x*float64(len(h.Values))))
 		if v := h.Values[i]; v != nil {
 			from := h.Start + int64(i)*(h.End-h.Start)/int64(len(h.Values))
-			return "Ø " + historyValue(h, *v) + " · " + historyTime(h, from, t.Clock24h)
+			return "Ø " + historyValue(t.Numbers, h, *v) + " · " + historyTime(h, from, t.Clock24h)
 		}
 	}
 	for i := len(h.Seg) - 1; i >= 0; i-- {
@@ -172,7 +172,7 @@ func (r *paint) tessHistoryLine(b image.Rectangle, t tessera.Placed, h *tessera.
 			if i == 1 {
 				mark, ink = "↓ ", tessLegible(rainInk(), pal.bg, pal)
 			}
-			text := mark + historyValue(h, point[0])
+			text := mark + historyValue(t.Numbers, h, point[0])
 			if b.Dx() >= 370 {
 				text += " · " + historyTime(h, int64(point[1]), t.Clock24h)
 			}

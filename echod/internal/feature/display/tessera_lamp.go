@@ -31,10 +31,10 @@ func lampWords(t tessera.Placed, adj dashAdjusting, width int) string {
 	}
 	level := ""
 	if v >= 0 && t.Lamp.Dim && !slices.Contains(t.Controls, "brightness") {
-		level = strconv.Itoa(v) + "%"
+		level = t.Numbers.Percent(v)
 	}
 	if k := t.Lamp.NowK; k > 0 && (width >= 108 || level == "") {
-		white := strconv.Itoa(k) + " K"
+		white := t.Numbers.Label(strconv.Itoa(k), " K")
 		if level == "" {
 			return white
 		}
@@ -58,7 +58,7 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	if t.Lamp != nil {
 		level, moving = lampLevel(t, adj)
 		if moving || t.Lamp.Auto && t.On && t.Lamp.Dim && level >= 0 {
-			value = strconv.Itoa(level) + "%"
+			value = t.Numbers.Percent(level)
 		}
 	} else if t.Level != nil {
 		level = int(t.Level.Value)

@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -29,13 +30,20 @@ func (d *Display) tessDetail(t *dashTile) {
 // A number helper has a unit of its own and may have fractional steps.
 func tessLevelLabel(t tessera.Placed, a dashboard.Adjust, v float64) string {
 	if a.Kind != "value" {
-		return a.Label(v)
+		// Keep the dashboard's existing rounding for temperatures and levels.
+		label := a.Label(v)
+		for _, unit := range []string{"°", "%"} {
+			if number, ok := strings.CutSuffix(label, unit); ok {
+				return t.Numbers.Label(number, unit)
+			}
+		}
+		return label
 	}
-	s := strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64)
-	if t.Unit != "" {
-		s += " " + t.Unit
+	unit := t.Unit
+	if unit != "" {
+		unit = " " + unit
 	}
-	return s
+	return t.Numbers.Label(strconv.FormatFloat(math.Round(v*1e6)/1e6, 'f', -1, 64), unit)
 }
 
 func tessChoiceStep(t tessera.Placed) (prev, next, label string) {

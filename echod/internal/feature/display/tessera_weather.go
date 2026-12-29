@@ -182,7 +182,7 @@ func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal,
 			rain := row
 			rain.Min.X = row.Max.X - row.Dx()/4
 			row.Max.X = rain.Min.X
-			r.tessLine(rain, tessMeasure(d.Chance, d.HasChance, "%"), 28, false, cool)
+			r.tessLine(rain, tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), 28, false, cool)
 		}
 		name := row
 		name.Max.X = row.Min.X + row.Dx()/3
@@ -245,7 +245,7 @@ func (r *paint) tessForecastColumns(b image.Rectangle, t tessera.Placed, p dashP
 			return at
 		}
 		if chance {
-			r.tessLine(take(line), tessMeasure(d.Chance, d.HasChance, "%"), 28, false, cool)
+			r.tessLine(take(line), tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), 28, false, cool)
 		}
 		if low {
 			r.tessLine(take(line), tessMeasure(d.Low, d.HasLow, "°"), min(36, line*4/5), false, cool)

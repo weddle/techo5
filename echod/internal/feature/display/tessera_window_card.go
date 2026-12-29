@@ -25,10 +25,6 @@ func windowNames() (position, tilt string) {
 	return "Position", "Tilt"
 }
 
-func windowPercent(value float64) string {
-	return strconv.Itoa(int(math.Round(value))) + "%"
-}
-
 // Readings and active controls are independent. A garage door can report a
 // percentage while allowing only a confirmed open and a direct close.
 func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, pal dashPal, now time.Time) {
@@ -54,10 +50,10 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 		status = t.State
 	}
 	if read.Position >= 0 {
-		status += " · " + windowPercent(read.Position)
+		status += " · " + t.Numbers.Percent(int(math.Round(read.Position)))
 	}
 	if read.Tilt >= 0 && (r.w >= 360 || read.Position < 0) {
-		status += " · " + tilt + " " + windowPercent(read.Tilt)
+		status += " · " + tilt + " " + t.Numbers.Percent(int(math.Round(read.Tilt)))
 	}
 	if t.Confirm {
 		status = t.Value
@@ -67,7 +63,7 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 		badges = append(badges, infoKey{id: "panel-covers", icon: "blinds-horizontal", text: strconv.Itoa(g.Count)})
 	}
 	if read.Battery >= 0 {
-		badges = append(badges, infoKey{icon: "battery", text: strconv.Itoa(read.Battery) + "%", active: read.Battery < 20})
+		badges = append(badges, infoKey{icon: "battery", text: t.Numbers.Percent(read.Battery), active: read.Battery < 20})
 	}
 	if g := p.Covers; g != nil && g.Parent != "" && r.w >= 480 {
 		status = g.Parent + " · " + status
@@ -158,7 +154,7 @@ func (c *tessInfo) windowTrack(hit, track image.Rectangle, l *tessera.Level, ver
 func (c *tessInfo) windowLabel(b image.Rectangle, name string, v float64) image.Rectangle {
 	label := b
 	label.Min.Y = b.Max.Y - min(68, max(38, b.Dy()/8))
-	c.tessLine(tessBand(label, 0, 58), windowPercent(v), 36, true, c.pal.text)
+	c.tessLine(tessBand(label, 0, 58), c.p.Tile.Numbers.Percent(int(math.Round(v))), 36, true, c.pal.text)
 	c.tessLine(tessBand(label, 58, 100), name, 20, false, c.pal.sub)
 	b.Max.Y = label.Min.Y - c.gap/2
 	return b

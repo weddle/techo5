@@ -3,7 +3,6 @@
 package display
 
 import (
-	"fmt"
 	"image"
 	"math"
 
@@ -56,7 +55,7 @@ func (r *paint) tessFanCard(p *tessera.Panel, rev string, adj dashAdjusting, pal
 	}
 	status := fanWord(t.State)
 	if speed >= 0 {
-		status = fmt.Sprintf("%d%%", speed)
+		status = t.Numbers.Percent(speed)
 	}
 	c.tessLine(label, status, min(52, label.Dy()*2/3), true, pal.text)
 	r.setDash(c.zones, r.h)

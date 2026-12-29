@@ -196,7 +196,7 @@ func (r *renderer) tessLampSheet(v *lampView) {
 	}
 	switch {
 	case standing:
-		track := r.standingDimmer(body, rows[0], p)
+		track := r.standingDimmer(body, rows[0], p, t.Numbers)
 		zones = append(zones, colorZone{r: track, kind: lampPartBrightness, lo: 0, hi: 100, lamp: v.owner, vertical: true})
 	case len(rows) == 0:
 		badge := tessBand(body, 4, 76)
@@ -227,11 +227,11 @@ func (r *renderer) tessLampSheet(v *lampView) {
 }
 
 // A dim-only bulb gets a large fader, including on a tall, narrow display.
-func (r *paint) standingDimmer(b image.Rectangle, row lampRow, p dashPal) image.Rectangle {
+func (r *paint) standingDimmer(b image.Rectangle, row lampRow, p dashPal, numbers tessera.NumberFormat) image.Rectangle {
 	label := tessBand(b, 79, 100)
 	text := "—"
 	if row.value >= 0 {
-		text = strconv.Itoa(int(row.value)) + "%"
+		text = numbers.Percent(int(row.value))
 	}
 	r.tessLine(label, text, min(80, max(18, label.Dy()*3/4)), true, p.text)
 	area := tessBand(b, 1, 76)
@@ -269,7 +269,7 @@ func (r *paint) tessLampTrack(b image.Rectangle, t tessera.Placed, row lampRow, 
 	show := row.value >= row.lo && row.value <= row.hi
 	text := "—"
 	if show {
-		text = strconv.Itoa(int(math.Round(row.value))) + row.unit
+		text = t.Numbers.Label(strconv.Itoa(int(math.Round(row.value))), row.unit)
 	}
 	px := min(30, max(14, h/4))
 	right := label

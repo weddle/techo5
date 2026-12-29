@@ -144,7 +144,7 @@ func (c *tessInfo) weatherTrend(icons *renderer, b image.Rectangle, t tessera.Pl
 			c.tessLine(tessBand(cell, end, end+12), tessMeasure(d.Low, d.HasLow, "°"), min(38, cell.Dy()/9), false, p.sub)
 		}
 		if chance {
-			c.tessLine(tessBand(cell, 88, 100), tessMeasure(d.Chance, d.HasChance, "%"), min(30, cell.Dy()/10), false, cool)
+			c.tessLine(tessBand(cell, 88, 100), tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), min(30, cell.Dy()/10), false, cool)
 		}
 	}
 	graph := tessBand(b, 57, end-3)

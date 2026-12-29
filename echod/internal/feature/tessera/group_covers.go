@@ -170,6 +170,7 @@ func (c coverCursor) show(panel *Panel) bool {
 		}
 		v.Parent = t.Name
 		panel.Tile = m.tile(t.I, t.Entity)
+		panel.Tile.Numbers = t.Numbers
 	}
 	panel.Covers = v
 	return true

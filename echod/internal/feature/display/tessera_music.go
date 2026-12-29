@@ -8,7 +8,6 @@ import (
 	"image/draw"
 	"math"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
@@ -47,7 +46,7 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 			y := label.Min.Y + label.Dy()/2
 			label.Min.Y, label.Max.Y = y-at.Dx()/3, y+at.Dx()/3
 			r.roundFill(label, rad, card, card)
-			r.tessLine(label, strconv.Itoa(int(v))+"%", at.Dx()/3, true, p.text)
+			r.tessLine(label, t.Numbers.Percent(int(v)), at.Dx()/3, true, p.text)
 		}
 	} else {
 		side := min(at.Dy(), at.Dx()/6)
@@ -56,7 +55,7 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 		r.tessKeyIcon("volume-high", icon, side*2/3, p.text)
 		label := at
 		label.Min.X = label.Max.X - min(at.Dx()/4, side*3/2)
-		r.tessLine(label, strconv.Itoa(int(v))+"%", min(28, side/2), true, p.text)
+		r.tessLine(label, t.Numbers.Percent(int(v)), min(28, side/2), true, p.text)
 		track.Min.X, track.Max.X = icon.Max.X+side/4, label.Min.X-side/4
 		mid := at.Min.Y + at.Dy()/2
 		thick := max(2, side/7)

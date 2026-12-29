@@ -287,8 +287,8 @@ func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card c
 				left, right := tessBand(b, 84, 100), tessBand(b, 84, 100)
 				left.Max.X = left.Min.X + left.Dx()/3
 				right.Min.X = right.Max.X - right.Dx()/3
-				r.tessLine(left, strconv.FormatFloat(m.Min, 'f', -1, 64), r.s(17), false, p.sub)
-				r.tessLine(right, strconv.FormatFloat(m.Max, 'f', -1, 64), r.s(17), false, p.sub)
+				r.tessLine(left, t.Numbers.Label(strconv.FormatFloat(m.Min, 'f', -1, 64), ""), r.s(17), false, p.sub)
+				r.tessLine(right, t.Numbers.Label(strconv.FormatFloat(m.Max, 'f', -1, 64), ""), r.s(17), false, p.sub)
 				a = tessBand(b, 68, 83)
 			}
 			n := 5 * max(2, min(10, a.Dx()/45))

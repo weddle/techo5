@@ -198,6 +198,7 @@ func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, rev
 		if l != nil && i >= 0 && i < len(l.Tiles) && l.Tiles[i].Entity == entity {
 			raw, rev, ok = l.Tiles[i], l.Rev, true
 			raw.grant = s.recv.managerGrant(now)
+			raw.numbers = l.Begin.numberFormat()
 		}
 	})
 	if !ok {
