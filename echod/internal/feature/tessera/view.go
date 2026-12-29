@@ -723,10 +723,11 @@ func describe(t Tile, o options, lang string) Placed {
 
 	// The initial o.icon is already resolved by the sender. Once a state
 	// message clears it explicitly, never resurrect the old glyph.
-	name, ok := iconName(t.Icon)
-	if len(t.Icon) == 0 {
-		name, ok = iconName(o.Icon)
+	icon := t.Icon
+	if len(icon) == 0 {
+		icon = o.Icon
 	}
+	name, ok := iconName(icon)
 	if t.Entity == "screen.button" {
 		p.Button = buttonStyle(t.O, ok)
 		// A button may intentionally have only an icon or a subtitle.
@@ -739,6 +740,8 @@ func describe(t Tile, o options, lang string) Placed {
 	if !ok {
 		name = defaultIcon(d, state, a)
 		switch {
+		case d == "alarm_control_panel" && string(icon) == `"none"`:
+			name = ""
 		case t.Entity == "screen.settings":
 			name = "cog"
 		case t.Entity == "screen.clock" || t.Entity == "screen.nightstand":
@@ -1294,7 +1297,28 @@ func defaultIcon(domain, state string, a map[string]any) string {
 	case "humidifier":
 		return "air-humidifier"
 	case "alarm_control_panel":
-		return "shield-home"
+		// Only a panel reporting armed_home should suggest a protected home.
+		switch state {
+		case "disarmed":
+			return "shield-off"
+		case "armed_home":
+			return "shield-home"
+		case "armed_away":
+			return "shield-lock"
+		case "armed_night":
+			return "shield-moon"
+		case "armed_vacation":
+			return "shield-airplane"
+		case "armed_custom_bypass":
+			return "security"
+		case "triggered":
+			return "bell-ring"
+		case "pending":
+			return "shield-outline"
+		case "arming", "disarming", "armed":
+			return "shield"
+		}
+		return "help-circle-outline"
 	case "calendar":
 		return "calendar"
 	}

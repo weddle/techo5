@@ -139,6 +139,41 @@ func TestTheStatesIconWinsOverTheTiles(t *testing.T) {
 	}
 }
 
+func TestAlarmTileIconFollowsState(t *testing.T) {
+	for state, want := range map[string]string{
+		"disarmed": "shield-off", "armed_home": "shield-home", "armed_away": "shield-lock",
+		"armed_night": "shield-moon", "armed_vacation": "shield-airplane", "armed_custom_bypass": "security",
+		"triggered": "bell-ring", "arming": "shield", "disarming": "shield", "pending": "shield-outline",
+		"unknown": "help-circle-outline", "unavailable": "help-circle-outline", "": "help-circle-outline",
+	} {
+		if _, ok := mdi.Rune(want); !ok {
+			t.Fatalf("missing alarm icon %q", want)
+		}
+		for _, display := range []string{"standard", "watch"} {
+			p := describe(Tile{Entity: "alarm_control_panel.home", State: state}, options{Display: display}, "")
+			if p.Icon != want || p.Gone != (state == "unavailable") || p.Value == "" {
+				t.Errorf("%s %q: icon %q, gone %t, label %q", display, state, p.Icon, p.Gone, p.Value)
+			}
+		}
+	}
+}
+
+func TestAlarmTileIconOverrides(t *testing.T) {
+	tile := Tile{Entity: "alarm_control_panel.home", State: "disarmed"}
+	for _, c := range []struct{ option, update, want string }{
+		{`"mdi:shield-key"`, "", "shield-key"},
+		{`"mdi:shield-key"`, `"F0335"`, "lightbulb"},
+		{`"mdi:shield-key"`, `""`, "shield-off"}, // a cleared glyph returns to the state default
+		{`"none"`, "", ""},
+		{`"mdi:shield-key"`, `"none"`, ""},
+	} {
+		tile.Icon = json.RawMessage(c.update)
+		if p := describe(tile, options{Icon: json.RawMessage(c.option)}, ""); p.Icon != c.want || p.Value != "Disarmed" {
+			t.Errorf("option %s update %s: icon %q and label %q", c.option, c.update, p.Icon, p.Value)
+		}
+	}
+}
+
 func TestBarItems(t *testing.T) {
 	sun, _ := mdi.Rune("weather-sunny")
 	items := barItems(json.RawMessage(`[{"k":"clock"},{"k":"wifi","t":"%"},{"k":"text","t":"13 °C","i":`+itoa(int(sun))+`,"c":"FFB300"},{"k":"ago","e":1760000000},{"k":"analog"}]`), time.Now())
