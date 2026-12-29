@@ -93,7 +93,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	if t.Face != nil && t.Face.Document != nil && domain != "todo" {
 		subtitle = ""
 	}
-	if t.Confirm {
+	if t.Confirm && !t.ConfirmPress {
 		subtitle = confirmLabel(t.Entity)
 	}
 	fc := r.faces()
@@ -126,6 +126,8 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		tag = "mode:"
 	case "remote":
 		per, tag = 4, "activity:"
+	case "vacuum":
+		tag = "routine:"
 	}
 	pages := max(1, (len(t.Choices)+per-1)/per)
 	page := min(max(0, p.Page), pages-1)
@@ -134,7 +136,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	var controls []string
 	for _, row := range rows {
 		switch row {
-		case "activities", "mode", "toggle", "remote":
+		case "activities", "mode", "toggle", "remote", "routines":
 		case "stepper":
 			if len(list) == 0 {
 				controls = append(controls, row)

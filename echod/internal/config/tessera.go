@@ -8,8 +8,8 @@ type Tessera struct {
 	// Grid is the screen's grid as columns by rows ("6x3"), chosen in Home Assistant; empty is the
 	// screen's own (feature/tessera gridFor, gridForSize).
 	Grid string `json:"grid,omitempty"`
-	// ManagerActions allows physical presses to emit Tessera manager events.
-	// The manager resolves these to its own HA service calls.
+	// ManagerActions allows physical presses to use manager-defined actions,
+	// including buttons, favorites and explicitly linked device controls.
 	ManagerActions bool `json:"manager_actions,omitempty"`
 }
 

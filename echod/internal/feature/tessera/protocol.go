@@ -156,6 +156,8 @@ type Tile struct {
 
 	// grant is copied onto a tile only for a live draw or gesture. Never received or saved.
 	grant uint64
+	// linked is state supplied by this manager session, never a restored list of devices.
+	linked bool
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -221,6 +223,8 @@ type Layout struct {
 	// A previous release may have been sent older fallbacks for the same revision.
 	// Keep it visible while the sender negotiates and replaces its options.
 	refresh bool
+	// A fresh transaction for transient links keeps the stored geometry.
+	relink bool
 }
 
 // complete is whether every page and every tile the begin promised has come.
@@ -378,6 +382,7 @@ func (r *Receiver) Layout() *Layout {
 func (r *Receiver) Receive(raw string) Answer {
 	r.mu.Lock()
 	r.shown, r.lazy = false, false
+	previous := r.active
 	answer, saved := r.receive(raw)
 	r.stamp++
 	status, stamp, shown, lazy := r.status, r.stamp, r.shown, r.lazy
@@ -388,10 +393,12 @@ func (r *Receiver) Receive(raw string) Answer {
 		r.gen++
 		applied, gen = r.active.clone(), r.gen
 	}
+	relinked := saved && previous != nil && previous != r.active && previous.relink && !previous.refresh &&
+		previous.Rev == r.active.Rev && previous.Begin.Inbox == r.active.Begin.Inbox && previous.ManagerActions == r.active.ManagerActions
 	r.mu.Unlock()
 
 	// Written outside the lock, so a frame being drawn does not wait for the disk.
-	if saved {
+	if saved && !relinked {
 		r.keep(gen, applied, lazy)
 	}
 	r.say(stamp, status)
@@ -449,6 +456,10 @@ func (r *Receiver) write(gen uint64, l *Layout) {
 	}
 	if err := r.save(l); err != nil {
 		slog.Warn("tessera: saving the layout failed", "err", err)
+		// A newer generation may replace this one. Otherwise retry at
+		// the next flush, without a busy retry loop on a full device.
+		r.waiting, r.waitGen = l, gen
+		return
 	}
 	r.wrote, r.wroteAt = gen, time.Now()
 }
@@ -521,6 +532,18 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
+	if r.active != nil {
+		for i := range r.active.Tiles {
+			t := &r.active.Tiles[i]
+			t.linked = false
+			// After an answer timeout the sender keeps its acknowledged
+			// values. Request a new transaction for tiles whose links
+			// cannot survive a session boundary, even at the same revision.
+			if domain(t.Entity) == "vacuum" || domain(t.Entity) == "light" && strings.HasSuffix(tileOptions(*t).Controls, "presets") {
+				r.active.relink = true
+			}
+		}
+	}
 	if env.Empty {
 		slog.Info("tessera: the add-on has no tiles for this screen yet")
 	}
@@ -600,6 +623,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		}
 		t := msg.Tile
 		t.I = *msg.Index
+		t.linked = true
 		t.protect()
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
 		return r.set(StatusLoading), false
@@ -663,7 +687,7 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		r.pending = nil
 		return r.refuse(errInvalid), false
 	}
-	if a := r.active; a != nil && !a.refresh && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles && (!r.manager.enabled || a.Begin.Inbox == b.Inbox) {
+	if a := r.active; a != nil && !a.refresh && !a.relink && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles && (!r.manager.enabled || a.Begin.Inbox == b.Inbox) {
 		r.pending = nil
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
@@ -714,6 +738,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		// extra then means it went away, e.g. a timer ended or the forecast vanished.
 		// Older partial messages, and "value", leave omitted fields alone.
 		old.X, old.History, old.Icon = nil, nil, nil
+		old.linked = true
 	}
 	if t.Name != "" {
 		old.Name = t.Name

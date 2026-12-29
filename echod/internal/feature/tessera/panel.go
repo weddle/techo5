@@ -13,6 +13,7 @@ type panelRef struct {
 	index       int
 	entity, rev string
 	page        int
+	grant       uint64
 }
 
 func panelRows(p Placed) []string {
@@ -32,8 +33,15 @@ func panelRows(p Placed) []string {
 			return []string{"stepper", "slider"}
 		}
 	case "light":
+		if len(p.Presets) > 0 {
+			return []string{"brightness", "presets", "toggle"}
+		}
 		if p.Level != nil {
 			return []string{"brightness", "toggle"}
+		}
+	case "vacuum":
+		if len(p.Choices) > 0 {
+			return []string{"routines"}
 		}
 	case "timer":
 		if len(p.Keys["buttons"]) > 0 {
@@ -80,7 +88,7 @@ func OpenPanel(i int, entity, rev string) bool {
 	if s.held[i].confirm {
 		delete(s.held, i)
 	}
-	s.panel = &panelRef{index: i, entity: entity, rev: rev}
+	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
 	s.mu.Unlock()
 	Changed.Emit(struct{}{})
 	return true
@@ -93,7 +101,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	if ref == nil {
 		return false
 	}
-	if ref.index != i || ref.entity != p.Entity || ref.rev != rev {
+	if ref.index != i || ref.entity != p.Entity || ref.rev != rev || ref.grant != p.linkGrant {
 		p.Controls = nil
 		p.Level = nil
 		return false
@@ -112,7 +120,7 @@ func (s *Screen) panelView(v *View) {
 	if ref.rev == v.Rev {
 		for _, page := range v.Pages {
 			for _, p := range page.Tiles {
-				if p.I == ref.index && p.Entity == ref.entity {
+				if p.I == ref.index && p.Entity == ref.entity && ref.grant == p.linkGrant {
 					p.Controls = panelRows(p)
 					if len(p.Controls) > 0 {
 						v.Panel = &Panel{Tile: p, Page: ref.page}
@@ -140,8 +148,14 @@ func PanelNav(i int, entity, rev, what string) {
 			}
 			s.panel = nil
 		case "panel-prev":
+			if s.held[i].confirm {
+				delete(s.held, i)
+			}
 			p.page = max(p.page-1, 0)
 		case "panel-next":
+			if s.held[i].confirm {
+				delete(s.held, i)
+			}
 			p.page++
 		}
 	}

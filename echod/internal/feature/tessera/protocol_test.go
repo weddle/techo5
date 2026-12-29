@@ -638,6 +638,8 @@ func TestEarlierCapabilitiesRequestFreshTilesOnSameRevision(t *testing.T) {
 func TestProtectSensitiveTileData(t *testing.T) {
 	l := &Layout{Pages: []Page{{Items: json.RawMessage(`[{"k":"text","t":"private title"},{"k":"clock"}]`)}}, Tiles: []Tile{
 		{Entity: "calendar.demo", X: json.RawMessage(`{"cal":"private event"}`)},
+		{Entity: "vacuum.demo", X: json.RawMessage(`{"vc":{"map":{"e":"image.private"}}}`)},
+		{Entity: "media_player.demo", A: json.RawMessage(`{"media_title":"private song"}`)},
 		{Entity: "input_text.demo", State: "private input", A: json.RawMessage(`{"mode":"password"}`)},
 	}}
 	file := filepath.Join(t.TempDir(), "layout")
@@ -651,9 +653,52 @@ func TestProtectSensitiveTileData(t *testing.T) {
 	if l.Tiles[0].X == nil || !bytes.Contains(l.Pages[0].Items, []byte("private title")) {
 		t.Fatal("save mutated live calendar")
 	}
-	l.Tiles[1].protect()
-	if l.Tiles[1].State != "••••" || l.Tiles[1].X != nil {
+	last := &l.Tiles[len(l.Tiles)-1]
+	last.protect()
+	if last.State != "••••" || last.X != nil {
 		t.Fatal("password visible")
+	}
+}
+
+func TestTesseraFlushRetriesTransientFailure(t *testing.T) {
+	r, _ := newTestReceiver(t)
+	calls := 0
+	r.save = func(l *Layout) error {
+		calls++
+		if calls == 1 {
+			return os.ErrInvalid
+		}
+		return nil
+	}
+	hello(t, r)
+	for _, msg := range layoutMessages(rev1) {
+		r.Receive(msg)
+	}
+	r.Flush()
+	r.Flush()
+	if calls != 2 || r.Layout().Rev != rev1 {
+		t.Fatal("save retry failed", calls)
+	}
+}
+
+func TestTesseraReconnectRenewsLiveLinksWithoutWritingLayoutAgain(t *testing.T) {
+	for _, tile := range []string{`"entity":"vacuum.robot","x":{"vc":{}}`, `"entity":"light.lamp","o":{"controls":"brightness_presets"}`} {
+		r, saved := newTestReceiver(t)
+		for round := range 2 {
+			hello(t, r)
+			for n, body := range []string{`"op":"begin","pages":1,"tiles":1`, `"op":"page","p":0`, `"op":"tile","slot":0,"i":0,"state":"on",` + tile, `"op":"commit"`} {
+				a := r.Receive(packet(n+1, rev1, body))
+				if a.Applied != (n == 3) {
+					t.Fatalf("round %d packet %d should not resume cached links", round, n)
+				}
+			}
+			if !r.active.Tiles[0].linked {
+				t.Fatal("missing fresh links")
+			}
+		}
+		if len(*saved) != 1 {
+			t.Fatalf("disk writes %d", len(*saved))
+		}
 	}
 }
 

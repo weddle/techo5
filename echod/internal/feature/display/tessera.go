@@ -575,6 +575,9 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	value := t.Value
 	sliding := t.Level != nil && adj.entity == t.Entity && adj.kind == t.Level.Kind
 	controls := tessControlRows(t)
+	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls); ok {
+		return compact
+	}
 	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min {
 		v := l.Value
 		if sliding {
@@ -804,6 +807,7 @@ func tessControlRows(t tessera.Placed) []string {
 	var out []string
 	for _, row := range t.Controls {
 		switch {
+		case row == "presets" && len(t.Presets) == 0:
 		case row == "mode" && len(t.Modes) == 0:
 		case row == "volume" && t.Volume < 0:
 		case row == "stepper" && len(t.Choices) == 0 && t.Level == nil:
@@ -859,6 +863,8 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		return keys(icons, ctls, lit)
 	}
 	switch row {
+	case "presets":
+		return r.tessPresetKeys(a, t, pal, card)
 	case "playback":
 		play := "play"
 		if t.On {
@@ -1058,6 +1064,12 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
+	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":
+		d.openVacuum(t.entity)
+	case t.tess > 0 && t.ctl == "vacuum-routines" && tesseraDomain(t.entity) == "vacuum":
+		if tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
+			d.wake()
+		}
 	case t.tess > 0 && t.ctl != "":
 		d.tessControl(t.tess-1, t.entity, t.ctl)
 	case t.tess > 0 && d.tessManager(t, false):

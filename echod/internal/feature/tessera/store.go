@@ -48,8 +48,9 @@ func (l *Layout) forDisk() *Layout {
 		}
 		for j, raw := range items {
 			var it struct{ K, T string }
-			if json.Unmarshal(raw, &it) != nil || it.K == "text" || it.T == "text" {
+			if json.Unmarshal(raw, &it) != nil || it.K == "text" || it.T == "text" || string(raw) == "{}" {
 				items[j] = json.RawMessage("{}")
+				saved.refresh = true
 			}
 		}
 		saved.Pages[i].Items, _ = json.Marshal(items)
@@ -58,13 +59,14 @@ func (l *Layout) forDisk() *Layout {
 	for i := range saved.Tiles {
 		t := &saved.Tiles[i]
 		switch domain(t.Entity) {
-		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock":
+		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock", "vacuum", "media_player":
 		default:
 			if t.Entity != "screen.text" && t.Entity != "screen.map" {
 				continue
 			}
 		}
 		t.State, t.A, t.X, t.History = "unavailable", nil, nil, nil
+		saved.refresh = true
 	}
 	return &saved
 }
@@ -135,9 +137,9 @@ func Load(path string) (*Layout, error) {
 	if s.Version < 1 || s.Version > storeVersion {
 		return nil, fmt.Errorf("layout file version %d, want %d", s.Version, storeVersion)
 	}
-	if s.Layout != nil && s.Version < storeVersion {
+	if s.Layout != nil {
 		s.Layout = s.Layout.forDisk()
-		s.Layout.refresh = true
+		s.Layout.refresh = s.Layout.refresh || s.Version < storeVersion
 	}
 	return s.Layout, nil
 }

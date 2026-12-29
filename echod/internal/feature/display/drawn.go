@@ -250,6 +250,18 @@ func (d *Display) tileAt(x, y int) *dashTile {
 	for i := range tiles {
 		if image.Pt(x, y).In(tiles[i].r) {
 			t := tiles[i]
+			// Inline keys immediately precede their parent. If a finger
+			// missed between two keys, consume it rather than running the
+			// body's action, e.g. toggling a light between presets.
+			if t.tess > 0 && t.ctl == "" {
+				var keys image.Rectangle
+				for j := i - 1; j >= 0 && tiles[j].tess == t.tess && tiles[j].ctl != ""; j-- {
+					keys = keys.Union(tiles[j].r)
+				}
+				if image.Pt(x, y).In(keys) {
+					return &dashTile{r: keys, tessRev: t.tessRev}
+				}
+			}
 			return &t
 		}
 	}

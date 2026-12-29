@@ -45,6 +45,7 @@ type pending struct {
 	level                           *float64
 	confirm                         bool
 	tilt                            bool
+	preset                          *Preset
 }
 
 // life is how long p stands.
@@ -67,7 +68,9 @@ func (p pending) over(t Tile) Tile {
 		return t
 	}
 	t.State = p.state
-	if p.tilt && p.level != nil {
+	if p.preset != nil {
+		t.A = withPreset(t.A, *p.preset)
+	} else if p.tilt && p.level != nil {
 		t.A = withTilt(t.A, *p.level)
 	} else if p.level != nil {
 		t.A = withLevel(t.A, t.Entity, *p.level)

@@ -25,6 +25,8 @@ type ControlData struct {
 	Keys           map[string][]ControlKey
 	Tilt           *Level
 	NoInline       bool
+	Presets        []Preset
+	linkGrant      uint64
 }
 
 // HA feature bits, as used by Tessera's catalogue and card controls.
@@ -95,6 +97,8 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		return
 	}
 	switch d {
+	case "light":
+		p.Presets = lightPresets(t, a)
 	case "select", "input_select":
 		p.Choices = choices(a["options"], attrs(t.X)["ol"])
 		if o.Sub == "" || o.Sub == "auto" {
@@ -180,6 +184,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		if feature(a, vacuumReturn, true) {
 			p.addKey("buttons", "dock", "home", "vacuum.return_to_base", "", false)
 		}
+		if o.Display != "watch" && (o.Controls == "" || slices.Contains(p.Controls, "buttons")) {
+			p.vacuumLinks(t, a)
+		}
 	}
 	if d == "humidifier" || d == "water_heater" {
 		p.Modes = nil
@@ -250,6 +257,15 @@ func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what str
 		}
 	}
 	switch {
+	case d == "light" && strings.HasPrefix(what, "preset:") && slices.Contains(p.Controls, "presets"):
+		for _, preset := range p.Presets {
+			if preset.ID == what && preset.Enabled {
+				s.applyPreset(i, raw, rev, preset, now)
+				break
+			}
+		}
+	case d == "vacuum" && strings.HasPrefix(what, "routine:") && slices.Contains(p.Controls, "routines"):
+		s.runRoutine(i, raw, rev, p, strings.TrimPrefix(what, "routine:"), now)
 	case strings.HasPrefix(what, "choice:") && slices.Contains(p.Controls, "stepper"):
 		value := strings.TrimPrefix(what, "choice:")
 		if p.hasChoice(value) && (d == "select" || d == "input_select") {

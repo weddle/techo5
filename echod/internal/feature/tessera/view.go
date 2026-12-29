@@ -293,6 +293,13 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			if strings.HasPrefix(p.operation, "press:") {
 				pl.ConfirmPress = true
 				pl.Value = locale.Text(lang, "ui_confirm")
+				for _, c := range pl.Choices {
+					if p.operation == "press:routine:"+c.Value {
+						pl.Value += " " + c.Label
+						pl.Selected = c.Value
+						break
+					}
+				}
 			} else if domain(t.Entity) == "cover" {
 				pl.Value = locale.Text(lang, "tessera_tap_again_to_open")
 			}
@@ -541,8 +548,23 @@ func describe(t Tile, o options, lang string) Placed {
 		if len(o.ButtonTap) != 0 || o.Display == "favorite" {
 			p.NoInline = true
 		}
-		if o.Display == "favorite" {
+		if o.Display == "favorite" && d == "media_player" {
 			p.Controls = nil
+			// A speaker's other track is not the favorite. Only fp explicitly
+			// links this tile to the player's current item.
+			x := attrs(t.X)
+			if playing, _ := num(x, "fp"); playing != 1 {
+				p.On, p.Cover = false, ""
+				if !p.Gone && (o.Sub == "" || o.Sub == "auto") {
+					p.Value = str(x, "fk")
+					if speaker := str(x, "fo"); speaker != "" {
+						if p.Value != "" {
+							p.Value += " · "
+						}
+						p.Value += speaker
+					}
+				}
+			}
 		}
 		if t.Entity == "screen.button" {
 			p.Value = ""
@@ -865,8 +887,14 @@ func controlRows(domain, key string) []string {
 	switch key {
 	case "setpoint_mode":
 		rows = []string{"setpoint", "mode"}
+	case "brightness_presets":
+		rows = []string{"brightness", "presets"}
 	case "volume_playback":
 		rows = []string{"volume", "playback"}
+	case "rooms", "routines", "map_rooms", "map", "floor", "floor_wood":
+		if domain == "vacuum" {
+			rows = []string{"buttons"}
+		}
 	case "buttons_tilt":
 		rows = []string{"buttons", "tilt"}
 	case "position_tilt":
@@ -885,7 +913,7 @@ func controlRows(domain, key string) []string {
 		"humidifier":   {"setpoint", "mode", "slider", "toggle"},
 		"automation":   {"run", "toggle"}, "switch": {"toggle"}, "remote": {"toggle"}, "input_boolean": {"toggle"},
 		"scene": {"run"}, "script": {"run"}, "button": {"run"}, "input_button": {"run"},
-		"light": {"brightness", "toggle"},
+		"light": {"brightness", "toggle", "presets"},
 		"fan":   {"speed", "toggle"},
 	}[domain]
 	var out []string
