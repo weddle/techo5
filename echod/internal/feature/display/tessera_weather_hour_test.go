@@ -88,3 +88,49 @@ func TestTesseraWeatherHourlyDayHeadings(t *testing.T) {
 		t.Errorf("unanchored time got a day %q", got)
 	}
 }
+
+func TestTesseraWeatherHourlyShallowTile(t *testing.T) {
+	// The page bar can leave a two-row tile just short of a chart.
+	tile := tessera.Placed{Hourly: true}
+	for i := range 48 {
+		h := 14 + i
+		tile.Days = append(tile.Days, tessera.Day{Name: fmt.Sprintf("%02d:00", h%24), HourOffset: h, HasOffset: true, HasHigh: true, High: float64(i)})
+	}
+	for _, size := range []image.Point{{231, 209}, {352, 209}, {259, 206}} {
+		box := image.Rectangle{Max: size}.Add(image.Pt(5, 27))
+		for _, n := range []int{6, 48} {
+			v := tile
+			v.Days = v.Days[:n]
+			plan := planTessForecast(box, v)
+			marks := hourMarks(plan.data, v)
+			if plan.down || plan.side || len(marks) < 2 || marks[0] != 0 || marks[len(marks)-1] != n-1 {
+				t.Errorf("%v: lost %d-hour chart in %+v", size, n, plan)
+			}
+			if plan.now.Dy() < 56 || plan.data.Min.Y-plan.now.Max.Y < 8 || !plan.data.In(box) || !plan.now.In(box) {
+				t.Errorf("%v: crowded reading or chart in %+v", size, plan)
+			}
+		}
+	}
+
+	box := image.Rect(0, 0, 231, 209)
+	columns := func(b image.Rectangle, heading int) {
+		t.Helper()
+		plan := planTessForecast(b, tile)
+		if plan.count == 0 || len(hourMarks(plan.data, tile)) != 0 || plan.now.Dy() != heading {
+			t.Errorf("expected unchanged columns in %v, got %+v", b, plan)
+		}
+	}
+	columns(image.Rect(0, 0, 231, 185), 55)
+	columns(image.Rect(0, 0, 189, 205), 62)
+	tile.Days[5].HasHigh = false
+	columns(box, 63)
+	tile.Days[5].HasHigh = true
+	tile.Days[9].HourOffset++
+	columns(box, 63)
+	tile.Days = tile.Days[:8]
+	for i := range tile.Days {
+		tile.Days[i].HasOffset = false
+		tile.Days[i].HasChance = true
+	}
+	columns(box, 63)
+}

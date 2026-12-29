@@ -81,6 +81,8 @@ type tessForecastPlan struct {
 	count      int
 }
 
+const tessMinHourChartHeight = 118
+
 func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 	short := min(box.Dx(), box.Dy())
 	b := box.Inset(min(28, short/20))
@@ -110,6 +112,17 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 		p.now.Max.Y = p.now.Min.Y + head
 		p.data = b
 		p.data.Min.Y = p.now.Max.Y + gap
+		// A few pixels of the current reading can save a whole hourly
+		// curve. Keep the original columns for incomplete data and legacy
+		// clocks with rain chances that a short chart would omit.
+		if need := tessMinHourChartHeight - p.data.Dy(); t.Hourly && t.Days[0].HasOffset && need > 0 && need <= gap/2 {
+			chart := p.data
+			chart.Min.Y -= need
+			if len(hourMarks(chart, t)) > 0 {
+				p.now.Max.Y -= need
+				p.data = chart
+			}
+		}
 	}
 	if p.data.Dy() >= p.data.Dx() && p.data.Dx() >= 88 && p.data.Dy() >= 96 {
 		p.down = true
@@ -494,7 +507,7 @@ func tessConsecutiveHours(a, b tessera.Day) bool {
 // intermediate labels. Fall back to columns for gaps, repeats and bad times.
 func hourMarks(b image.Rectangle, t tessera.Placed) []int {
 	n := len(t.Days)
-	if n < 3 || n > 48 || b.Dx() < 174 || b.Dy() < 118 {
+	if n < 3 || n > 48 || b.Dx() < 174 || b.Dy() < tessMinHourChartHeight {
 		return nil
 	}
 	for i, d := range t.Days {
