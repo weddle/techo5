@@ -8,8 +8,8 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
-// Reuse the screen's key rows but keep all hits local to the Tessera
-// panel. The native Wi-Fi and streamed dashboards have separate inputs.
+// Reuse the screen's letter rows. Tessera has its own punctuation and
+// page controls, separate from Wi-Fi and streamed dashboards.
 func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, key func(image.Rectangle, string, string, string, bool)) {
 	width := min(r.w, 1080)
 	gap := min(8, max(0, (width-240)/22), r.h/70)
@@ -49,11 +49,15 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 		x := left + col*pitch
 		return image.Rect(x, y+row*h, x+n*pitch-gap, y+(row+1)*h-gap)
 	}
-	sym := "123"
+	sym, more := "123", "#+="
 	rows := keyRowsLetters
 	if e.Symbols {
 		sym = "abc"
-		rows = keyRowsSymbols
+		rows = []string{"1234567890", "-_.,!?@#/", `():;'"`}
+		if e.Signs {
+			more = "123"
+			rows = []string{"+-*/=<>%&|", "[]{}~^\\`$", tessera.EditorMarks}
+		}
 	}
 	for row, word := range rows {
 		if e.Shifted && !e.Symbols {
@@ -69,7 +73,9 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 			key(box, "edit:key:"+string(c), "", string(c), false)
 		}
 		if row == 2 {
-			if !e.Symbols {
+			if e.Symbols {
+				key(at(row, 0, start), "edit:signs", "", more, false)
+			} else {
 				key(at(row, 0, 1), "edit:shift", "arrow-up-bold", "", e.Shifted)
 			}
 			key(at(row, start+len(letters), 10-start-len(letters)), "edit:del", "backspace", "", false)

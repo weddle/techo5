@@ -116,3 +116,99 @@ func TestTesseraHelperEditRejectsStaleOrPrivate(t *testing.T) {
 		})
 	}
 }
+
+func TestTesseraEditorCapitalAndSigns(t *testing.T) {
+	const id = "input_text.note"
+	got := calls(t)
+	s := inputFixture(t, false, `"entity":"input_text.note","state":"","a":{"mode":"text","min":2,"max":5},"o":{}`)
+	if !OpenPanel(0, id, rev1) {
+		t.Fatal("no helper panel")
+	}
+	editor := func() *Editor { return s.View(time.Now()).Panel.Editor }
+	editKeys(id, "start")
+	if !editor().Shifted {
+		t.Error("empty helper did not start with capitals")
+	}
+	editKeys(id, "sym", "signs", "sym")
+	if editor().Symbols || !editor().Shifted {
+		t.Error("browsing symbols consumed shift")
+	}
+	editKeys(id, "key:İ", "save")
+	if editor().Shifted || editor().Valid || len(got()) != 0 {
+		t.Fatal("one-shot shift or minimum failed")
+	}
+	editKeys(id, "del")
+	if !editor().Shifted {
+		t.Error("erasing the last letter did not restore shift")
+	}
+	editKeys(id, "shift", "key:a", "sym", "key::", `key:"`, "signs", "key:=", "key:€", "key:£")
+	e := editor()
+	if e.Value != `a:"=€` || e.Cursor != len(e.Value) || !e.Valid || len(got()) != 0 {
+		t.Fatal("wrong punctuation, character limit or early save")
+	}
+	editKeys(id, "save", "save")
+	if c := got(); len(c) != 1 || c[0].Service != "input_text.set_value" || c[0].Data["entity_id"] != id || c[0].Data["value"] != e.Value || !c[0].Secret {
+		t.Fatal("wrong helper save")
+	}
+}
+
+func TestTesseraTaskKeyboardReset(t *testing.T) {
+	managerPeer(t)
+	got, direct := taskEvents(t), calls(t)
+	s, grant := taskActions(t, taskListFixture)
+	edit := func(key string) { EditTask(0, noteList, rev1, "edit:"+key, grant) }
+	editor := func() *Editor { return s.View(time.Now()).Panel.Editor }
+	edit("start")
+	if !editor().Shifted || len(editor().TaskSuggestions()) == 0 {
+		t.Error("missing initial capital or suggestions")
+	}
+	edit("sym")
+	edit("signs")
+	edit("key:°")
+	edit("key:\n")
+	edit("key:☃")
+	if e := editor(); e.Value != "°" || e.Shifted || !e.Valid || len(got()) != 0 {
+		t.Fatal("wrong signs input or implicit add")
+	}
+	EditTask(0, noteList, rev1, "edit:save", grant+1)
+	if len(got()) != 0 {
+		t.Fatal("stale grant added a task")
+	}
+	edit("save")
+	edit("save")
+	if e := editor(); !e.Shifted || e.Symbols || e.Valid || e.Value != "" || len(got()) != 1 || got()[0].Data["t"] != "°" || len(direct()) != 0 {
+		t.Fatal("next task did not start fresh after one explicit add")
+	}
+}
+
+func TestTesseraEditorMarkBoundaries(t *testing.T) {
+	d := draft{rules: taskTitleRules()}
+	d.key("edit:signs", false)
+	d.key("edit:key:€", false)
+	d.key("edit:sym", false)
+	d.key("edit:key:€", false)
+	if d.Value != "" || d.Signs {
+		t.Fatal("accepted a sign outside its page")
+	}
+	d.key("edit:signs", false)
+	for _, bad := range []string{"€£", "ñ", "☃", "\x00", "\xff", "\n"} {
+		d.key("edit:key:"+bad, false)
+	}
+	if d.Value != "" {
+		t.Fatal("accepted an unoffered mark")
+	}
+	d.Value = strings.Repeat("a", taskTitleBytes-len("€"))
+	d.Cursor = len(d.Value)
+	d.key("edit:key:€", false)
+	if !d.Valid || d.Cursor != taskTitleBytes {
+		t.Fatal("expected the whole mark at the task byte limit")
+	}
+	d.key("edit:key:£", false)
+	if d.Valid {
+		t.Fatal("allowed a task over its byte limit")
+	}
+	d.key("edit:signs", false)
+	if d.Signs || !d.Symbols {
+		t.Fatal("signs did not return to digits")
+	}
+}

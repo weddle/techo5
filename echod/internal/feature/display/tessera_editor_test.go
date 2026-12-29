@@ -18,17 +18,25 @@ func TestTesseraTextKeyboardGeometry(t *testing.T) {
 	l := tessOneControl("text.note", "Note", `{"mode":"text","max":255}`, `{}`, "")
 	v := tessera.Place(l, 4, 2)
 	v.Panel = &tessera.Panel{Tile: v.Pages[0].Tiles[0], CanEdit: true}
-	for _, size := range []image.Point{{240, 240}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {768, 1280}, {800, 1280}} {
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {768, 1280}, {800, 1280}} {
 		bounds := image.Rectangle{Max: size}
 		r := newRenderer(image.NewRGBA(bounds))
-		for _, mode := range []string{"closed", "normal", "shift", "symbols"} {
+		for _, mode := range []string{"closed", "normal", "shift", "digits", "signs"} {
 			v.Panel.Editor = nil
 			want := []string{"panel-close", "edit:start"}
 			if mode != "closed" {
 				text := strings.Repeat("台", 240) + "\nHere"
-				v.Panel.Editor = &tessera.Editor{Value: text, Cursor: len(text), Shifted: mode == "shift", Symbols: mode == "symbols", Valid: true}
+				symbols := mode == "digits" || mode == "signs"
+				v.Panel.Editor = &tessera.Editor{Value: text, Cursor: len(text), Shifted: mode == "shift", Symbols: symbols, Signs: mode == "signs", Valid: true}
 				want = []string{"edit:cancel", "edit:del", "edit:save", "edit:left", "edit:right", "edit:sym", "edit:key: "}
-				want = append(want, "edit:key:"+map[string]string{"normal": "a", "shift": "A", "symbols": "5"}[mode])
+				if symbols {
+					want = append(want, "edit:signs")
+				} else {
+					want = append(want, "edit:shift")
+				}
+				for _, ch := range map[string]string{"normal": "a", "shift": "A", "digits": `5:;'"!?`, "signs": "=\\|[]{}<>€£¥·°…"}[mode] {
+					want = append(want, "edit:key:"+string(ch))
+				}
 			}
 			r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
 			zones, _ := r.dash()

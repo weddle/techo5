@@ -13,13 +13,18 @@ import (
 // Editor is the screen's private working copy. Typing never updates an
 // entity or enters the saved layout. Only an explicit, valid save sends.
 type Editor struct {
-	Value                   string `json:"-"`
-	Cursor                  int    // UTF-8 byte boundary
-	Shifted, Symbols, Valid bool
-	Renaming                bool `json:"-"`
-	Sent                    bool `json:"-"` // a local submission, never a manager acknowledgement
-	suggestions             []string
+	Value          string `json:"-"`
+	Cursor         int    // UTF-8 byte boundary
+	Shifted, Valid bool
+	Symbols, Signs bool // Signs is the second symbols page.
+	Renaming       bool `json:"-"`
+	Sent           bool `json:"-"` // a local submission, never a manager acknowledgement
+	suggestions    []string
 }
+
+// EditorMarks is the non-ASCII row on the signs page. Only the displayed
+// marks may be entered directly, without a letter's accent strip.
+const EditorMarks = "€£¥°·…"
 
 type editSource struct {
 	inline uint64 // an in-tile shortcut
@@ -118,14 +123,22 @@ func (d *draft) fits(p Placed) bool {
 func (d *draft) key(key string, accent bool) {
 	switch key {
 	case "edit:shift":
-		d.Shifted = !d.Shifted
+		if !d.Symbols {
+			d.Shifted = !d.Shifted
+		}
 	case "edit:sym":
-		d.Symbols = !d.Symbols
-		d.Shifted = false
+		d.Symbols, d.Signs = !d.Symbols, false
+	case "edit:signs":
+		if d.Symbols {
+			d.Signs = !d.Signs
+		}
 	case "edit:left", "edit:del":
 		_, size := utf8.DecodeLastRuneInString(d.Value[:d.Cursor])
 		if key == "edit:del" {
 			d.Value = d.Value[:d.Cursor-size] + d.Value[d.Cursor:]
+			if d.Value == "" && !d.Symbols {
+				d.Shifted = true
+			}
 		}
 		d.Cursor -= size
 	case "edit:right":
@@ -136,9 +149,12 @@ func (d *draft) key(key string, accent bool) {
 		if !ok || utf8.RuneCountInString(d.Value) >= d.rules.max {
 			return
 		}
-		// The only non-ASCII base key is Turkish capital dotted I.
-		ordinary := len(ch) == 1 && (ch[0] >= ' ' && ch[0] <= '~' || ch == "\n" && !d.rules.todo) || ch == "İ" && d.Shifted
-		if !ordinary && (!accent || !utf8.ValidString(ch) || utf8.RuneCountInString(ch) != 1) {
+		if !utf8.ValidString(ch) || utf8.RuneCountInString(ch) != 1 {
+			return
+		}
+		ordinary := len(ch) == 1 && (ch[0] >= ' ' && ch[0] <= '~' || ch == "\n" && !d.rules.todo)
+		localized := ch == "İ" && d.Shifted && !d.Symbols
+		if !ordinary && !localized && !accent && !(d.Signs && strings.Contains(EditorMarks, ch)) {
 			return
 		}
 		d.Value = d.Value[:d.Cursor] + ch + d.Value[d.Cursor:]
@@ -309,7 +325,7 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 		d := p.draft
 		if d == nil {
 			if key == "edit:start" {
-				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value), suggestions: suggestions}, original: t.State, session: r.session, rules: rules}
+				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value), Shifted: value == "", suggestions: suggestions}, original: t.State, session: r.session, rules: rules}
 				s.clearConfirmationsLocked()
 				s.panel = p
 			}
@@ -345,7 +361,7 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 			todo("add")["t"] = strings.TrimSpace(d.Value)
 			// The title has left the draft. A second tap on Add is now
 			// inert, and a late key callback cannot edit the next item.
-			next = &draft{Editor: Editor{suggestions: suggestions}, rules: rules, session: r.session}
+			next = &draft{Editor: Editor{Shifted: true, suggestions: suggestions}, rules: rules, session: r.session}
 			p.draft = next
 			return
 		}
