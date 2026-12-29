@@ -126,9 +126,10 @@ func (s *tessCamSet) frame(entity string, size image.Point, whole bool, every ti
 		c = &tessCam{tessPicture: newTessPicture(s.cams, size, func(c *tessCam) *tessPicture { return &c.tessPicture })}
 		s.cams[key] = c
 	}
-	c.drawn = now
+	resume := c.hidden(now)
+	c.touch(now)
 	every = cmp.Or(every, tessCamEvery)
-	if c.every != every {
+	if c.every != every || resume {
 		c.every = every
 		s.schedule(key, c, now)
 	}
@@ -142,7 +143,7 @@ func (s *tessCamSet) current(key tessCamKey, c *tessCam, now time.Time) bool {
 	if s.cams[key] != c {
 		return false
 	}
-	if now.Sub(c.drawn) >= tessCamIdle {
+	if c.expired(now, tessCamIdle) {
 		delete(s.cams, key)
 		c.stop()
 		return false
@@ -154,7 +155,7 @@ func (s *tessCamSet) current(key tessCamKey, c *tessCam, now time.Time) bool {
 // retires a camera waiting for a fetch slot or a stalled live decoder.
 func (s *tessCamSet) schedule(key tessCamKey, c *tessCam, now time.Time) {
 	wait := tessCamIdle - now.Sub(c.drawn)
-	if !c.busy {
+	if !c.busy && !c.hidden(now) {
 		every := c.every
 		if c.img == nil && !c.last.IsZero() {
 			every = tessCamRetry
@@ -183,6 +184,14 @@ func (s *tessCamSet) schedule(key tessCamKey, c *tessCam, now time.Time) {
 }
 
 func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
+	s.mu.Lock()
+	now := time.Now()
+	if !s.current(key, c, now) || c.hidden(now) {
+		c.busy = false
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
 	shot, err := s.snapshot(c.ctx, key.entity, key.size, key.whole)
 	if err != nil {
 		slog.Debug("tessera camera: no snapshot", "entity", key.entity, "err", err)
@@ -193,7 +202,7 @@ func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
 		addr, user, pass, live = tessLiveAddr(key.entity)
 	}
 	s.mu.Lock()
-	now := time.Now()
+	now = time.Now()
 	if !s.current(key, c, now) {
 		s.mu.Unlock()
 		return
@@ -201,11 +210,12 @@ func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
 	// A failed refresh clears a previously visible picture.
 	changed := shot != nil || c.img != nil
 	c.img, c.last = shot, now
-	c.busy = live && now.Sub(c.liveFailed) >= tessLiveRetry && s.startLive(key, c, addr, user, pass)
+	visible := !c.hidden(now)
+	c.busy = live && visible && now.Sub(c.liveFailed) >= tessLiveRetry && s.startLive(key, c, addr, user, pass)
 	s.schedule(key, c, now)
 	wake := s.wake
 	s.mu.Unlock()
-	if changed && wake != nil {
+	if changed && visible && wake != nil {
 		wake()
 	}
 }
@@ -273,7 +283,13 @@ func (s *tessCamSet) live(key tessCamKey, c *tessCam, addr, user, pass string) e
 
 func (s *tessCamSet) liveFrame(key tessCamKey, c *tessCam, shot *image.RGBA) bool {
 	s.mu.Lock()
-	if !s.current(key, c, time.Now()) {
+	now := time.Now()
+	if !s.current(key, c, now) {
+		s.mu.Unlock()
+		return false
+	}
+	visible := !c.hidden(now)
+	if !visible && shot != nil {
 		s.mu.Unlock()
 		return false
 	}
@@ -283,7 +299,7 @@ func (s *tessCamSet) liveFrame(key tessCamKey, c *tessCam, shot *image.RGBA) boo
 	}
 	wake := s.wake
 	s.mu.Unlock()
-	if wake != nil {
+	if visible && wake != nil {
 		wake()
 	}
 	return true

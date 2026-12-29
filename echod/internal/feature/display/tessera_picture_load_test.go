@@ -4,12 +4,17 @@ package display
 
 import (
 	"context"
+	"encoding/json"
 	"image"
+	"path/filepath"
 	"strconv"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
 // An occupied decoder must also stop new response bodies piling up,
@@ -148,4 +153,132 @@ func TestTesseraPictureRetirement(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A reconnect can reuse the same entity, output size and artwork mark.
+// Reject both cached output and a completion from the previous peer.
+func TestTesseraPicturePeerChange(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		still, cover, generation := fetchTessStill, fetchTessCover, tessPicturePeer
+		defer func() { fetchTessStill, fetchTessCover, tessPicturePeer = still, cover, generation }()
+		var peer atomic.Uint64
+		tessPicturePeer = peer.Load
+		old, fresh := tessPictureJPEG(t, 0), tessPictureJPEG(t, 220)
+		late := make(chan struct{})
+		load := func(context.Context, string) ([]byte, error) {
+			switch peer.Load() {
+			case 1:
+				<-late
+			case 2:
+				return fresh, nil
+			}
+			return old, nil
+		}
+		fetchTessCover = load
+		fetchTessStill = func(ctx context.Context, e string, _ int) ([]byte, error) { return load(ctx, e) }
+		var wakes atomic.Int32
+		wake := func() { wakes.Add(1) }
+		cams := &tessCamSet{cams: map[tessCamKey]*tessCam{}, wake: wake}
+		covers := &tessCoverSet{covers: map[tessCoverKey]*tessCover{}, wake: wake}
+		draw := func() [2]*image.RGBA {
+			sz := image.Pt(16, 10)
+			return [2]*image.RGBA{
+				cams.frame("image.test", sz, false, 30*time.Second),
+				covers.frame("media_player.test", "track", sz),
+			}
+		}
+		draw()
+		synctest.Wait()
+		for _, p := range draw() {
+			if p == nil || p.RGBAAt(4, 4).R != 0 {
+				t.Error("first peer's picture missing")
+			}
+		}
+		for range 2 {
+			peer.Add(1)
+			if p := draw(); p[0] != nil || p[1] != nil {
+				t.Error("cached output survived a peer change")
+			}
+			synctest.Wait()
+		}
+		close(late)
+		synctest.Wait()
+		for _, p := range draw() {
+			if p == nil || p.RGBAAt(4, 4).R < 200 {
+				t.Error("late response replaced the new peer's picture")
+			}
+		}
+		if n := wakes.Load(); n != 4 {
+			t.Errorf("got %d wakes, want only the first and current pair", n)
+		}
+		synctest.Sleep(tessCoverIdle + time.Second)
+		synctest.Wait()
+	})
+}
+
+// Change pages through the renderer. A momentary overlay keeps the same
+// stream, but the next page must not pay for the previous page's pictures.
+func TestTesseraPicturePageSwitch(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	synctest.Test(t, func(t *testing.T) {
+		cams, covers := tessCams, tessCovers
+		still, cover, addr, open := fetchTessStill, fetchTessCover, tessLiveAddr, openTessLive
+		defer func() {
+			tessCams, tessCovers = cams, covers
+			fetchTessStill, fetchTessCover, tessLiveAddr, openTessLive = still, cover, addr, open
+		}()
+		tessCams = &tessCamSet{cams: map[tessCamKey]*tessCam{}}
+		tessCovers = &tessCoverSet{covers: map[tessCoverKey]*tessCover{}}
+		jpg := tessPictureJPEG(t, 220)
+		var stills, art, opened atomic.Int32
+		fetchTessStill = func(context.Context, string, int) ([]byte, error) {
+			stills.Add(1)
+			return jpg, nil
+		}
+		fetchTessCover = func(context.Context, string) ([]byte, error) {
+			art.Add(1)
+			return jpg, nil
+		}
+		tessLiveAddr = func(string) (string, string, string, bool) { return "stream", "", "", true }
+		openTessLive = func(_ context.Context, _, _, _ string, w, h int, _ bool) (tessLive, error) {
+			opened.Add(1)
+			return &fakeLive{frame: image.NewRGBA(image.Rect(0, 0, w, h)), closed: make(chan struct{})}, nil
+		}
+		slot := func(n int) *int { return &n }
+		layout := &tessera.Layout{Pages: []tessera.Page{{P: 0}, {P: 1}}, Tiles: []tessera.Tile{
+			{I: 0, Slot: slot(0), Entity: "camera.test", State: "idle", O: json.RawMessage(`{"display":"live"}`)},
+			{I: 1, Slot: slot(1), Entity: "image.test", State: "now", O: json.RawMessage(`{"display":"live","refresh":5}`)},
+			{I: 2, Slot: slot(2), Entity: "media_player.test", State: "playing", O: json.RawMessage(`{"display":"cover"}`), X: json.RawMessage(`{"pic":"1234567890"}`)},
+		}}
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+		sc := scene{phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: tessera.Place(layout, 4, 2), tessOn: true}
+		show := func(page int) {
+			sc.now, sc.tessPage = time.Now(), page
+			r.draw(sc)
+			synctest.Wait()
+		}
+		show(0)
+		synctest.Sleep(250 * time.Millisecond)
+		show(1)
+		synctest.Sleep(250 * time.Millisecond)
+		show(0)
+		if stills.Load() != 2 || art.Load() != 1 || opened.Load() != 1 || len(tessLiveSlots) != 1 {
+			t.Error("brief interruption restarted the pictures")
+		}
+		show(1)
+		synctest.Sleep(6 * time.Second)
+		synctest.Wait()
+		if n := len(tessLiveSlots); n != 0 || stills.Load() != 2 {
+			t.Errorf("hidden page kept %d live slots, requested %d stills", n, stills.Load())
+		}
+		show(0)
+		if stills.Load() != 4 || art.Load() != 1 || opened.Load() != 2 || len(tessLiveSlots) != 1 {
+			t.Errorf("after return got %d stills, %d covers and %d stream starts", stills.Load(), art.Load(), opened.Load())
+		}
+		synctest.Sleep(tessCoverIdle + time.Second)
+		synctest.Wait()
+		if len(tessLiveSlots) != 0 || len(tessCams.cams) != 0 || len(tessCovers.covers) != 0 {
+			t.Error("pictures still running after hiding")
+		}
+	})
 }

@@ -241,7 +241,8 @@ func TestTesseraCameraRechecksLiveRoute(t *testing.T) {
 			wakes := 0
 			key := tessCamKey{entity: entity, size: size}
 			cam := &tessCam{every: time.Second}
-			cam.ctx, cam.drawn = context.Background(), time.Now()
+			cam.ctx, cam.peer = context.Background(), tessPicturePeer()
+			cam.touch(time.Now())
 			cam.img = image.NewRGBA(image.Rectangle{Max: size})
 			s := &tessCamSet{cams: map[tessCamKey]*tessCam{key: cam}}
 			s.wake = func() {

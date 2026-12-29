@@ -7,10 +7,20 @@ import (
 	"image"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
 )
+
+// This counter changes on every keyed Home Assistant connection change.
+// It identifies a break in continuity only and grants no access.
+var tessPicturePeer = tessera.AlarmPeerGeneration
+
+// Count completed compositions. A tile last drawn in frame N is still
+// on screen at N+1. No page scan or cache lock is needed on other screens.
+var tessPictureFrames atomic.Uint64
 
 // Each cache holds at most a layout's worth of tiles, with room for a
 // whole 1920×1920 panel in RGBA. Reserve the scaled size before loading
@@ -18,7 +28,8 @@ import (
 const (
 	tessPictureCount = 64
 	tessPictureBytes = 16 << 20
-	tessPictureLoads = 4 // response bodies, including any waiting to decode
+	tessPictureLoads = 4               // response bodies, including any waiting to decode
+	tessPictureGrace = 2 * time.Second // keep playing through a brief interruption
 )
 
 func tessPictureFits(size image.Point) bool {
@@ -32,9 +43,23 @@ type tessPicture struct {
 	cancel context.CancelFunc
 	timer  *time.Timer
 	drawn  time.Time
+	frame  uint64
+	peer   uint64
 	bytes  int
 	img    *image.RGBA
 	busy   bool
+}
+
+func (p *tessPicture) touch(now time.Time) {
+	p.drawn, p.frame = now, tessPictureFrames.Load()
+}
+
+func (p *tessPicture) hidden(now time.Time) bool {
+	return now.Sub(p.drawn) >= tessPictureGrace && tessPictureFrames.Load() > p.frame+1
+}
+
+func (p *tessPicture) expired(now time.Time, idle time.Duration) bool {
+	return now.Sub(p.drawn) >= idle || p.peer != tessPicturePeer()
 }
 
 func (p *tessPicture) stop() {
@@ -65,7 +90,7 @@ func newTessPicture[K comparable, T any](cache map[K]*T, size image.Point, pictu
 		oldest.stop()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return tessPicture{ctx: ctx, cancel: cancel, bytes: cost}
+	return tessPicture{ctx: ctx, cancel: cancel, bytes: cost, peer: tessPicturePeer()}
 }
 
 // Snapshots, maps and covers share one queue. Queue the work before

@@ -803,6 +803,7 @@ func (r *renderer) draw(s scene) {
 	r.customKept = r.keptCustom(s)
 	r.picSky.begin(s.picFx, s.now)
 	defer r.picturesEnd()
+	defer tessPictureFrames.Add(1)
 	defer r.streamingDot(s)  // over everything, the update overlay included: deferred first, drawn last
 	defer r.updateOverlay(s) // Draw update overlay at the end of frame using defer
 	r.skyLast, r.skyKept, r.plainDrawn = false, false, false

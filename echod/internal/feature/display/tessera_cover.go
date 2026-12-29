@@ -95,7 +95,7 @@ func (s *tessCoverSet) frame(entity, mark string, size image.Point) *image.RGBA 
 			}
 		})
 	}
-	c.drawn = now
+	c.touch(now)
 	if c.mark != mark {
 		c.mark, c.img, c.failed = mark, nil, time.Time{}
 	}
@@ -111,7 +111,7 @@ func (s *tessCoverSet) current(key tessCoverKey, c *tessCover, now time.Time) bo
 	if s.covers[key] != c {
 		return false
 	}
-	if now.Sub(c.drawn) >= tessCoverIdle {
+	if c.expired(now, tessCoverIdle) {
 		delete(s.covers, key)
 		c.stop()
 		return false
@@ -121,21 +121,28 @@ func (s *tessCoverSet) current(key tessCoverKey, c *tessCover, now time.Time) bo
 
 func (s *tessCoverSet) fetch(key tessCoverKey, c *tessCover) {
 	s.mu.Lock()
+	now := time.Now()
+	if !s.current(key, c, now) || c.hidden(now) {
+		c.busy = false
+		s.mu.Unlock()
+		return
+	}
 	mark := c.mark // the latest request when a fetch slot is available
 	s.mu.Unlock()
 
 	img, err := s.load(c.ctx, key.entity, key.size)
 	s.mu.Lock()
-	now := time.Now()
+	now = time.Now()
 	if !s.current(key, c, now) {
 		s.mu.Unlock()
 		return
 	}
 	c.busy = false
+	visible := !c.hidden(now)
 	if c.mark != mark {
 		// Go to the back of the queue for the latest cover. Neither a
 		// picture nor an error for the old mark belongs to this one.
-		c.busy = tessPictures.submit(c.ctx, func() { s.fetch(key, c) })
+		c.busy = visible && tessPictures.submit(c.ctx, func() { s.fetch(key, c) })
 		s.mu.Unlock()
 		return
 	}
@@ -148,7 +155,7 @@ func (s *tessCoverSet) fetch(key tessCoverKey, c *tessCover) {
 	c.img = img
 	wake := s.wake
 	s.mu.Unlock()
-	if wake != nil {
+	if visible && wake != nil {
 		wake()
 	}
 }
