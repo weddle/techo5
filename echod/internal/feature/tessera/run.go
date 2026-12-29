@@ -21,6 +21,9 @@ func (p *Placed) runData(t Tile) {
 		r = RunCard{}
 	}
 	p.Run = &r
+	if p.Passive {
+		return
+	}
 	// The key identifies what was shown on finger-down. If a script ends
 	// mid-press, run:stop disappears and the release cannot restart it.
 	switch domain(t.Entity) {
@@ -59,19 +62,22 @@ func (p *Placed) showRunStatus(o options, lang string, now time.Time) {
 		}
 	case "script":
 		if p.State == "on" {
+			p.Value = locale.Text(lang, "ui_running")
+			return
+		}
+		if p.State != "off" {
+			p.Value = "—"
 			return
 		}
 	}
-	if p.Run.Last > 0 {
-		p.Value = p.LastRun(now, lang)
-	}
+	p.Value = p.LastRun(now, lang)
 }
 
 // LastRun respects the dashboard's clock preference and local calendar days.
 // Yesterday can be 23 or 25 hours ago, and can be in another year.
 func (p Placed) LastRun(now time.Time, lang string) string {
 	if p.Run == nil || p.Run.Last <= 0 || p.Run.Last > 1<<32-1 {
-		return locale.Text(lang, "ui_never")
+		return locale.Text(lang, "tessera_never_run")
 	}
 	at := time.Unix(p.Run.Last, 0).In(now.Location())
 	format := "3:04 PM"

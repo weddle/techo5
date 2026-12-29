@@ -137,6 +137,13 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	p.Selected = t.State
 	p.Unit = str(a, "unit_of_measurement")
 	p.NoInline = o.Inline == "none" || o.Display == "watch"
+	// A disabled tile can still show when it ran, but never gets keys.
+	switch d {
+	case "scene", "script", "button", "input_button", "automation":
+		if !p.Gone {
+			p.runData(t)
+		}
+	}
 	if p.Passive {
 		return
 	}
@@ -144,8 +151,6 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		p.linkGrant = t.grant
 	}
 	switch d {
-	case "scene", "script", "button", "input_button", "automation":
-		p.runData(t)
 	case "text", "input_text":
 		p.input = editableText(t, o)
 	case "todo":

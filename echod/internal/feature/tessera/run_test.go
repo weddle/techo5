@@ -88,7 +88,7 @@ func TestRunCardGuardsAndLabels(t *testing.T) {
 		t.Errorf("new year %q", got)
 	}
 	p.Run.Last = 0
-	if got := p.LastRun(now, "en"); got != "Never" {
+	if got := p.LastRun(now, "en"); got != "Never run" {
 		t.Errorf("missing time %q", got)
 	}
 	s := screenOf(t, [5]string{"automation.demo", "on", "{}", `{"tap":"run"}`, `{"last":1767301200,"run":true}`},
@@ -96,5 +96,26 @@ func TestRunCardGuardsAndLabels(t *testing.T) {
 	v := s.View(now)
 	if v.Pages[0].Tiles[0].Value != "Running" || v.Pages[0].Tiles[1].Value != "Office" {
 		t.Fatal("ignored manager running flag or custom subtitle")
+	}
+}
+
+func TestRunCardLiveSubtitleWithoutAManagerTime(t *testing.T) {
+	s := screenOf(t,
+		[5]string{"scene.demo", "unknown", "{}", "{}", ""},
+		[5]string{"script.demo", "off", "{}", `{"tap":"none"}`, ""},
+		[5]string{"button.demo", "unknown", "{}", `{"sub":"none"}`, ""},
+		[5]string{"input_button.demo", "unknown", "{}", `{"tap":"none"}`, `{"last":1767301200}`},
+		[5]string{"script.gone", "unavailable", "{}", "{}", ""},
+		[5]string{"script.bad", "unknown", "{}", "{}", ""})
+	now := time.Unix(1767301200, 0)
+	tiles := s.View(now).Pages[0].Tiles
+	for i, want := range []string{"Never run", "Never run", "", tiles[3].LastRun(now, "en"), "Unavailable", "—"} {
+		p := tiles[i]
+		if p.Value != want {
+			t.Errorf("%s got %q want %q", p.Entity, p.Value, want)
+		}
+		if p.Passive && (len(p.Keys) > 0 || len(panelRows(p)) > 0) {
+			t.Errorf("disabled %s acquired controls", p.Entity)
+		}
 	}
 }
