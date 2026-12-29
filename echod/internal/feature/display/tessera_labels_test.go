@@ -5,6 +5,7 @@ package display
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -156,6 +157,21 @@ func TestTesseraLabelRendering(t *testing.T) {
 			if !bytes.Equal(hidden, render()) {
 				t.Fatal("unavailable state moved")
 			}
+		}
+	}
+}
+
+func TestTesseraLabelsKeepNearlyFittingWordsWhole(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	// A single tile on a 1440×720 Panel leaves 117 pixels beside its
+	// badge. The last letter of the status used to fall onto its own line.
+	for _, name := range []string{"Cover", "Usage today", "Solar today"} {
+		bounds := inkBounds(117, 175, func(r *renderer) {
+			tile := tessera.Placed{Name: name, Value: "Unavailable", Gone: true}
+			r.tessEntityWords(r.dst.Bounds(), tile, 26, false, color.RGBA{}, rgb(0xffffff))
+		})
+		if bounds.Dy() > 22 || bounds.Dy() < 13 || bounds.Dx() < 95 {
+			t.Errorf("%q status should fill one readable line, got %v", name, bounds)
 		}
 	}
 }

@@ -145,6 +145,20 @@ func (r *paint) tessLabelLines(f font.Face, text string, room, rows int, scroll 
 	return lines[from:to]
 }
 
+// Normal wrapping leaves an oversized word on a line of its own. If a
+// modest reduction can keep the word intact, avoid a lone trailing letter.
+func (r *paint) tessTightWord(f font.Face, text string, room int) bool {
+	if len(text) > 384 {
+		return false
+	}
+	for _, line := range r.wrap(f, text, room) {
+		if w := r.width(f, line); w > room && w-room <= room/4 {
+			return true
+		}
+	}
+	return false
+}
+
 // tessEntityWords returns the top of the block so a full-page badge
 // can sit above it even when either label wraps.
 func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, center bool, text, subtle color.RGBA) int {
@@ -183,8 +197,11 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		longName := len(name) > 384 || r.width(title, name) > b.Dx()
 		longValue := len(value) > 384 || value != "" && r.width(sub, value) > b.Dx()
 		// Prefer wrapping to making an entire row tiny for one long word.
-		if size > max(16, px*4/5) && (longName && left < th || longValue && left < sh) {
-			continue
+		if size > max(16, px*4/5) {
+			if longName && (left < th || r.tessTightWord(title, name, b.Dx())) ||
+				longValue && (left < sh || r.tessTightWord(sub, value, b.Dx())) {
+				continue
+			}
 		}
 		top, bottom := 1, 1
 		if longName && left >= th {
