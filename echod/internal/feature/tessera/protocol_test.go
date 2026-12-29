@@ -504,8 +504,10 @@ func TestMessagesAreLoggedByOpAndSize(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(was) })
 	r, _, seq := committed(t)
 	r.Receive(packet(seq+1, rev1, `"op":"state","i":0,"entity":"light.ceiling","name":"Secret name","state":"off"`))
+	r.Receive(strings.Replace(packet(seq+2, rev1, `"op":"ping"`), session, "bbbbaaaa11112222", 1))
 	out := buf.String()
-	if strings.Contains(out, "Secret name") || !strings.Contains(out, "op=state") {
+	if strings.Contains(out, "Secret name") || strings.Contains(out, session) || strings.Contains(out, "bbbbaaaa11112222") ||
+		!strings.Contains(out, "op=state") || !strings.Contains(out, "same_session=false") {
 		t.Errorf("log:\n%s", out)
 	}
 }

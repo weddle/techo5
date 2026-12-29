@@ -459,7 +459,12 @@ func (r *Receiver) Receive(raw string) Answer {
 	if (saved || shown) && r.drawn != nil {
 		r.drawn()
 	}
-	slog.Debug("tessera: answered", "status", answer.Status, "seq", answer.Seq, "rev", answer.Rev, "applied", answer.Applied)
+	// A hello carries its session identifier inside the status itself.
+	logStatus := answer.Status
+	if strings.HasPrefix(logStatus, sessionPrefix) {
+		logStatus = "Session"
+	}
+	slog.Debug("tessera: answered", "status", logStatus, "seq", answer.Seq, "rev", answer.Rev, "applied", answer.Applied)
 	return answer
 }
 
@@ -566,7 +571,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	}
 	if r.session == "" || env.Session != r.session || env.Seq <= r.seq {
 		// Info, not debug: a layout that never arrives is these, a line per try (#387).
-		slog.Info("tessera: out of session", "op", env.Op, "session", env.Session, "seq", env.Seq, "have", r.seq)
+		slog.Info("tessera: out of session", "op", env.Op, "same_session", r.session != "" && env.Session == r.session, "seq", env.Seq, "have", r.seq)
 		return r.answer(StatusResend), false
 	}
 
@@ -653,7 +658,7 @@ func (r *Receiver) hello(env envelope) Answer {
 	if env.Empty {
 		slog.Info("tessera: the add-on has no tiles for this screen yet")
 	}
-	slog.Info("tessera: session granted", "session", r.session)
+	slog.Info("tessera: session granted")
 	return r.answer(sessionPrefix + r.session)
 }
 
