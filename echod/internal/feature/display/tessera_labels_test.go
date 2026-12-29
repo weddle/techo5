@@ -228,3 +228,22 @@ func TestTesseraLabelsWrapHyphenatedNames(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraLabelsKeepSpacedPercentTogether(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	// A 116px tile leaves 64px for text. Both numbers fit at the
+	// end of the status line unless the percent sign stays with them.
+	img := image.NewRGBA(image.Rect(0, 0, 68, 56))
+	r := newRenderer(img)
+	draw := func(value string) []byte {
+		clear(img.Pix)
+		tile := tessera.Placed{Name: "Cover", Value: value, AutoCaption: true}
+		r.tessEntityWords(img.Bounds(), tile, 16, false, color.RGBA{}, rgb(0xffffff))
+		return slices.Clone(img.Pix)
+	}
+	first, second := draw("Open · 62 %"), draw("Open · 72 %")
+	lastLine := 39 * img.Stride
+	if !bytes.Equal(first[:lastLine], second[:lastLine]) || bytes.Equal(first[lastLine:], second[lastLine:]) {
+		t.Error("percentage must move together to the second line")
+	}
+}

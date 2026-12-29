@@ -249,6 +249,13 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		}
 		names := r.tessLabelLines(title, name, b.Dx(), top, paging.Name, paging.Step)
 		values := r.tessLabelLines(sub, value, b.Dx(), bottom, paging.Value, paging.Step)
+		// A locale can put a space before the percent sign. Keep the
+		// whole reading together when it fits after the status separator.
+		if t.AutoCaption && len(values) == 2 && values[1] == "%" {
+			if state, level, ok := strings.Cut(value, " · "); ok && r.width(sub, state+" ·") <= b.Dx() && r.width(sub, level) <= b.Dx() {
+				values[0], values[1] = state+" ·", level
+			}
+		}
 		y := b.Min.Y + (b.Dy()+1-th*len(names)-sh*len(values))/2
 		first := y
 		draw := func(f font.Face, lines []string, h int, ink color.RGBA) {
