@@ -401,20 +401,21 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		r.setDash(zones, r.h)
 		return
 	}
-	cell := r
-	if r.sDen == drawnFor {
-		// Fit the badge, words and inline keys to these cells. A dense
-		// layout can have half the height of an automatic one.
-		scale := min(r.sNum, grid.width*drawnFor/150, grid.height*drawnFor/118)
-		if scale < r.sNum {
-			cell = r.tessPaint(max(scale, 240))
-			pal.rad = cell.sf(18)
-		}
-	}
+	paints := map[int]*paint{r.sNum: r}
 	for _, t := range p.Tiles {
 		box := grid.box(t.Col, t.Row, t.Cols, t.Rows)
+		scale := r.tessScale(box)
+		cell := paints[scale]
+		if cell == nil {
+			cell = r.tessPaint(scale)
+			paints[scale] = cell
+		}
+		theme := pal
+		if cell != r {
+			theme.rad = cell.sf(18)
+		}
 		// A tile's controls go first, for a finger on one to find it rather than the tile.
-		controls := cell.tessTile(box, t, pal, adj, now)
+		controls := cell.tessTile(box, t, theme, adj, now)
 		for i := range controls {
 			controls[i].tessRev = v.Rev
 		}

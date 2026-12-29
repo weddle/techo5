@@ -19,6 +19,24 @@ func (r *paint) tessPaint(scale int) *paint {
 	return p
 }
 
+// Size a tile by the rectangle it actually received. A four-column graph
+// on a dense grid has room for full-size labels, even when a single-cell
+// sensor next to it needs smaller text. Quantize the fallback sizes so
+// adjacent spans can share font faces. The bar and dots keep page scale.
+func (r *paint) tessScale(b image.Rectangle) int {
+	if r.sDen != drawnFor {
+		return r.sNum
+	}
+	limit := min(b.Dx()*drawnFor/150, b.Dy()*drawnFor/118)
+	// A tablet may be only 240 px wide or high. Its whole-page scale
+	// would put six-pixel labels on a perfectly usable 200 px card.
+	base := max(r.sNum, min(960, min(b.Dx(), b.Dy())*5))
+	if limit >= r.sNum && base == r.sNum {
+		return r.sNum
+	}
+	return max(240, min(base, limit)/60*60)
+}
+
 type tessGrid struct {
 	left, top, gap int
 	width, height  int

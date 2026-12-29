@@ -11,6 +11,20 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraScaleFollowsSpan(t *testing.T) {
+	for _, width := range []int{240, 800, 960, 1280, 1920} {
+		r := &paint{sNum: width, sDen: drawnFor}
+		single := r.tessScale(image.Rect(0, 0, 104, 81))
+		square := r.tessScale(image.Rect(0, 0, 218, 172))
+		if single < 240 || single > 81*drawnFor/118 || square <= single || square > 218*drawnFor/150 {
+			t.Errorf("width %d: single %d, square %d", width, single, square)
+		}
+		if wide := r.tessScale(image.Rect(0, 0, 560, 81)); wide > 81*drawnFor/118 {
+			t.Errorf("short row on width %d scales beyond its height: %d", width, wide)
+		}
+	}
+}
+
 func testTessGridView(cols, rows, offset int) tessera.View {
 	clock := &tessera.Face{Kind: "screen.clock", Style: "analog"}
 	x := 4.75
