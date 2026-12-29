@@ -175,6 +175,7 @@ type Tile struct {
 	lampRows    []LampSetting   // immutable, private to this frame
 	outputs     *playerOutputs  // private manager labels for this complete player report
 	following   bool            // reported state belongs to another player, whose identity is never retained
+	taskFrame   uint64          // one full, live list report, never restored from disk
 	playerFrame uint64          // changes with the player or its media, even within the same layout revision
 	untimedAt   time.Time       // first complete untimed playing report for the current title
 
@@ -599,11 +600,13 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		r.dropMembers()
 	}
 	// Detect a heartbeat gap before applying the packet that can end it.
-	// Only a full climate report in this or a later packet can rearm a pair.
+	// Only a full report in this or a later packet can rearm climate
+	// pairs or task removals.
 	now := time.Now()
 	if r.active != nil && !r.feed.until.IsZero() && !now.Before(r.feed.until) && (readingUpdate(env.Op) || env.Op == "begin") {
 		for i := range r.active.Tiles {
 			r.active.Tiles[i].forgetRange()
+			r.active.Tiles[i].taskFrame = 0
 		}
 	}
 	status, saved, activity := r.apply(env, []byte(raw))
@@ -668,6 +671,7 @@ func (r *Receiver) hello(env envelope) Answer {
 				t.climate = nil
 			}
 			t.linked = false
+			t.taskFrame = 0
 			t.floor = nil
 			if t.lampScope != 0 {
 				r.active.relink = true
@@ -812,6 +816,7 @@ func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
 		t.markEnergy(r)
 		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
 		t.playerFrame = t.mediaFrame()
+		t.taskFrame = t.taskReport()
 		t.takeOutputs(r.managerLink() != 0)
 		t.untimedAt = untimedStart(t, nil)
 		t.protect()
@@ -989,6 +994,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	}
 	old.bindLightSettings(domain(t.Entity) == "light" && t.A != nil && r.managerLink() != 0)
 	old.playerFrame = t.mediaFrame()
+	old.taskFrame = t.taskReport()
 	old.takeOutputs(r.managerLink() != 0)
 	old.protect()
 	if old.privateText() {

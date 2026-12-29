@@ -93,7 +93,7 @@ func editableText(t Tile, o options) textRules {
 }
 
 // The manager sets bit 1 for Add and bit 2 for Tick. Rename has its
-// own entry point. Neither remove nor clear is a supported action.
+// own entry point. Removal is confined to a separate confirmation.
 func (doc *Document) todoInput() textRules {
 	if doc == nil || doc.Waiting || doc.Failed {
 		return textRules{}
@@ -230,6 +230,7 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 	var call component.Call
 	var event component.Event
 	var grant uint64
+	var removal uint64
 	var next *draft
 	s.recv.with(func(l *Layout) {
 		s.mu.Lock()
@@ -281,17 +282,30 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 			return event.Data
 		}
 		if domain(entity) == "todo" {
-			if t.grant == 0 || t.grant != p.grant || inline != 0 && o.Inline == "none" {
+			if t.grant == 0 || t.grant != p.grant || inline != 0 && o.Inline == "none" || r.feedStale(time.Now()) {
 				p.draft, p.task = nil, nil
 				return
 			}
-			doc := todoDocument(t.X)
+			doc := t.taskDocument()
 			if via.menu {
 				s.offerTask(p, doc, key)
 				return
 			}
 			if !p.sameTask(doc) {
 				return
+			}
+			if p.draft == nil && via.grant != 0 && key != "" {
+				if approved, handled := s.taskRemoval(p, t, o, doc, key); handled {
+					if approved != nil {
+						removal = doc.taskFrame
+						if approved.Completed > 0 {
+							todo("clear")
+						} else {
+							todo("remove")["n"] = strconv.Itoa(approved.item)
+						}
+					}
+					return
+				}
 			}
 			if p.task != nil {
 				if p.draft == nil {
@@ -369,7 +383,9 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 		p.draft = nil
 	})
 	if event.Name != "" {
-		sent := s.emitManager(grant, event)
+		sent := s.emitManagerIf(grant, event, func(l *Layout) bool {
+			return removal == 0 || i >= 0 && i < len(l.Tiles) && l.Tiles[i].taskFrame == removal && !s.recv.feedStale(time.Now())
+		})
 		if sent && next != nil {
 			s.mu.Lock()
 			if s.panel != nil && s.panel.draft == next && next.Value == "" {

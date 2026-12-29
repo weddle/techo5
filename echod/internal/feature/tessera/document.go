@@ -13,6 +13,8 @@ type Document struct {
 	Waiting, Failed      bool
 	OpenTasks, MoreTasks int
 	todoFlags            int
+	completed            int // explicit list-wide total, only exposed through a clear offer
+	taskFrame            uint64
 	suggestions          []string
 }
 
@@ -54,7 +56,7 @@ func document(t Tile) *Document {
 		}
 		return d
 	case "todo":
-		return todoDocument(t.X)
+		return t.taskDocument()
 	}
 	return templateDocument(t.X)
 }
@@ -77,10 +79,11 @@ func (r TextRow) TaskKey() string {
 func todoDocument(x json.RawMessage) *Document {
 	var data struct {
 		Todo *struct {
-			V, W, F, N, D int
-			I             [][]json.RawMessage
-			S             []string
-			E             json.RawMessage
+			V, W, F int
+			N, D    *int
+			I       [][]json.RawMessage
+			S       []string
+			E       json.RawMessage
 		}
 	}
 	if len(x) == 0 {
@@ -104,6 +107,7 @@ func todoDocument(x json.RawMessage) *Document {
 		d.todoFlags = 0
 	}
 	done := 0
+	coherent := true
 	for _, item := range data.Todo.I[:min(len(data.Todo.I), 40)] {
 		var n, flags int
 		var name string
@@ -116,6 +120,9 @@ func todoDocument(x json.RawMessage) *Document {
 			d.todoFlags = 0
 		}
 		seen[n] = true
+		if len(item) > 4 || flags&1 == 0 && done > 0 || flags&1 != 0 && len(item) != 3 {
+			coherent = false
+		}
 		row := plainRow("task", name)
 		row.item = n
 		switch {
@@ -138,14 +145,22 @@ func todoDocument(x json.RawMessage) *Document {
 		d.Rows = append(d.Rows, row)
 	}
 	d.OpenTasks = len(d.Rows) - done
-	if n := data.Todo.N; n > d.OpenTasks && n <= 1_000_000 {
-		d.MoreTasks = n - d.OpenTasks
-		d.OpenTasks = n
+	n, total := data.Todo.N, data.Todo.D
+	// Both totals must be explicit and consistent before offering a
+	// deletion. Keep older read and edit behavior for partial cards.
+	if !coherent || n == nil || *n < d.OpenTasks || *n > 1_000_000 || total == nil || *total < done || *total > 1_000_000 {
+		d.todoFlags &^= taskRemove | taskClear
+	} else if done > 0 && *n == d.OpenTasks {
+		d.completed = *total
+	}
+	if n != nil && *n > d.OpenTasks && *n <= 1_000_000 {
+		d.MoreTasks = *n - d.OpenTasks
+		d.OpenTasks = *n
 	}
 	// When completed rows are disabled the wire can still include
 	// their count. Do not reveal hidden completions in the overflow.
-	if n := data.Todo.D; done > 0 && n > done && n <= 1_000_000 {
-		d.MoreTasks += n - done
+	if done > 0 && total != nil && *total > done && *total <= 1_000_000 {
+		d.MoreTasks += *total - done
 	}
 	if d.todoFlags&1 != 0 {
 		d.suggestions = taskSuggestions(data.Todo.S)

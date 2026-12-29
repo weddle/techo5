@@ -252,7 +252,10 @@ func (s *Screen) view(now time.Time, page int) View {
 			v.Pages[i].Bar = slices.DeleteFunc(v.Pages[i].Bar, func(item BarItem) bool {
 				return item.Kind == "text" || item.Kind == "ago"
 			})
-			for _, t := range v.Pages[i].Tiles {
+			for j, t := range v.Pages[i].Tiles {
+				if domain(t.Entity) == "todo" {
+					v.Pages[i].Tiles[j].linkGrant = 0
+				}
 				if t.Robot != nil {
 					t.Robot.floor = nil
 				}

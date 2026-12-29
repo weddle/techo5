@@ -105,6 +105,11 @@ func (r *Receiver) managerGrant(now time.Time) uint64 {
 // to the API. Never emit under the receiver lock, and never enqueue a
 // missed event to send on a later connection.
 func (s *Screen) emitManager(grant uint64, event component.Event) bool {
+	return s.emitManagerIf(grant, event, nil)
+}
+
+// An optional final guard checks the originating report under Receiver.mu.
+func (s *Screen) emitManagerIf(grant uint64, event component.Event, valid func(*Layout) bool) bool {
 	if grant == 0 || current.Load() != s {
 		return false
 	}
@@ -113,7 +118,7 @@ func (s *Screen) emitManager(grant uint64, event component.Event) bool {
 	r.with(func(l *Layout) {
 		d := event.Data
 		live = l != nil && d["session"] == r.session && d["rev"] == l.Rev &&
-			d["inbox"] == l.Begin.Inbox && grant == r.managerGrant(time.Now())
+			d["inbox"] == l.Begin.Inbox && grant == r.managerGrant(time.Now()) && (valid == nil || valid(l))
 	})
 	if live {
 		component.Fire.Emit(event)
