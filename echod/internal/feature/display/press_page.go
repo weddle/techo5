@@ -80,6 +80,7 @@ func pageOf(s *scene) pageID {
 // was made on, and notes the page for the next finger to land on.
 func (d *Display) pressScene(s *scene, now time.Time) {
 	s.press = d.pressNow(pageOf(s), now)
+	d.accentFrame(s, now)
 }
 
 // pressRefused is whether a finger landing at at, on the page shown, is on no control to show it on: a

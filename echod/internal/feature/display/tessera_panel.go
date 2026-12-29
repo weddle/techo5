@@ -191,6 +191,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	if p.Editor != nil {
 		r.tessEditor(p.Editor, pad+header+gap, pal, domain == "todo", key)
+		r.drawAccentStrip(adj.accent, pal)
 		r.setDash(zones, r.h)
 		return
 	}

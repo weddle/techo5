@@ -59,6 +59,7 @@ type drawnDrag struct {
 	// held is a finger that stayed put until it was a long press, which acted then (tileHeld): where it
 	// lifts does nothing more.
 	held       bool
+	accent     *heldAccent
 	releaseKey func() // stops a held Tessera remote key on lift
 	// onSheet is a finger that came down on the color sheet: only one of those that moves chooses
 	// where it lifts, so a drag from the page under the sheet does not set what it ends over.
@@ -156,6 +157,7 @@ func (d *Display) wanderedTap(dr drawnDrag, x, y int) bool {
 
 // dashAdjusting is the level a finger is sliding, for the tile to draw it.
 type dashAdjusting struct {
+	accent       *accentStrip
 	entity, kind string
 	value        float64
 }

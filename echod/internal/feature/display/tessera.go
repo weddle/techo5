@@ -944,6 +944,11 @@ func (d *Display) tessMove(x, y int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	dr := &d.dashDrag
+	if dr.accent != nil {
+		dr.accent.strip.at = image.Pt(x, y)
+		d.wake()
+		return
+	}
 	if d.tessHistoryTouch(dr.tile, x) {
 		return
 	}
@@ -977,6 +982,9 @@ func (d *Display) tessMove(x, y int) {
 // page or the one before, of those the dots show. A finger that stayed put until it was a long press
 // opened the tile's sheet then (tileHeld), and lifts on nothing.
 func (d *Display) tessRelease(x, y int) {
+	if d.tessAccentRelease(x, y) {
+		return
+	}
 	if d.cancelLampKey(x, y) {
 		return
 	}

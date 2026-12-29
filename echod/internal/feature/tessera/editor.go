@@ -27,6 +27,7 @@ type textRules struct {
 
 type draft struct {
 	Editor
+	accent            *byte
 	original, session string
 	rules             textRules
 }
@@ -76,7 +77,7 @@ func (doc *Document) todoInput() textRules {
 	return rules
 }
 
-func (d *draft) key(key string) {
+func (d *draft) key(key string, accent bool) {
 	switch key {
 	case "edit:shift":
 		d.Shifted = !d.Shifted
@@ -94,7 +95,12 @@ func (d *draft) key(key string) {
 		d.Cursor += size
 	default:
 		ch, ok := strings.CutPrefix(key, "edit:key:")
-		if !ok || len(ch) != 1 || (ch[0] < ' ' || ch[0] > '~') && (ch != "\n" || d.rules.todo) || utf8.RuneCountInString(d.Value) >= d.rules.max {
+		if !ok || utf8.RuneCountInString(d.Value) >= d.rules.max {
+			return
+		}
+		// The only non-ASCII base key is Turkish capital dotted I.
+		ordinary := len(ch) == 1 && (ch[0] >= ' ' && ch[0] <= '~' || ch == "\n" && !d.rules.todo) || ch == "İ" && d.Shifted
+		if !ordinary && (!accent || !utf8.ValidString(ch) || utf8.RuneCountInString(ch) != 1) {
 			return
 		}
 		d.Value = d.Value[:d.Cursor] + ch + d.Value[d.Cursor:]
@@ -110,7 +116,7 @@ func (d *draft) key(key string) {
 // Edit accepts only the current panel's controls. Recheck the committed
 // target and the original value on every key including Save. A newer state,
 // changed permissions or a new sender session invalidates the draft.
-func Edit(i int, entity, rev, key string) { edit(i, entity, rev, key, 0) }
+func Edit(i int, entity, rev, key string) { edit(i, entity, rev, key, 0, nil) }
 
 // TaskAccess returns only the capabilities of the committed to-do tile.
 func (p Placed) TaskAccess() (grant uint64, add, tick bool) {
@@ -125,11 +131,11 @@ func (p Placed) TaskAccess() (grant uint64, add, tick bool) {
 // a save through this path; those require a focused panel.
 func Task(i int, entity, rev, key string, grant uint64) {
 	if grant != 0 && domain(entity) == "todo" && (key == "edit:start" || strings.HasPrefix(key, "edit:tick:") || strings.HasPrefix(key, "edit:untick:")) {
-		edit(i, entity, rev, key, grant)
+		edit(i, entity, rev, key, grant, nil)
 	}
 }
 
-func edit(i int, entity, rev, key string, inline uint64) {
+func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 	s := current.Load()
 	if s == nil {
 		return
@@ -148,6 +154,12 @@ func edit(i int, entity, rev, key string, inline uint64) {
 		}
 		if p == nil || p.index != i || p.entity != entity || p.rev != rev {
 			return
+		}
+		if accent != nil && (p.draft == nil || p.draft.accent != accent) {
+			return
+		}
+		if p.draft != nil {
+			p.draft.accent = nil
 		}
 		if key == "edit:cancel" {
 			p.draft = nil
@@ -218,7 +230,7 @@ func edit(i int, entity, rev, key string, inline uint64) {
 			return
 		}
 		if key != "edit:save" {
-			d.key(key)
+			d.key(key, accent != nil)
 			return
 		}
 		if !d.Valid {

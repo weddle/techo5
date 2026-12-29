@@ -4,7 +4,6 @@ package display
 
 import (
 	"image"
-	"strings"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
@@ -47,10 +46,11 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 	}
 	for row, word := range rows {
 		if e.Shifted && !e.Symbols {
-			word = strings.ToUpper(word)
+			word = upper(word)
 		}
-		start := (10 - len(word)) / 2
-		for i, c := range word {
+		letters := []rune(word)
+		start := (10 - len(letters)) / 2
+		for i, c := range letters {
 			box := at(row, start+i, 1)
 			if row == 1 {
 				box = box.Add(image.Pt(pitch/2, 0))
@@ -61,7 +61,7 @@ func (r *paint) tessEditor(e *tessera.Editor, top int, pal dashPal, todo bool, k
 			if !e.Symbols {
 				key(at(row, 0, 1), "edit:shift", "arrow-up-bold", "", e.Shifted)
 			}
-			key(at(row, start+len(word), 10-start-len(word)), "edit:del", "backspace", "", false)
+			key(at(row, start+len(letters), 10-start-len(letters)), "edit:del", "backspace", "", false)
 		}
 	}
 	key(at(3, 0, 2), "edit:sym", "", sym, e.Symbols)

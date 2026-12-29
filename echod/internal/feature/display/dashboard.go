@@ -535,7 +535,7 @@ func (d *Display) tileHeld() {
 	if !held {
 		return
 	}
-	if d.tessRemoteHold(t) {
+	if d.tessAccentHold(t) || d.tessRemoteHold(t) {
 		return
 	}
 	d.pressClear() // what it was pressing has answered
