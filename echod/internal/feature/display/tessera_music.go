@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 
+	"golang.org/x/image/font"
+
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
@@ -201,6 +203,39 @@ func tessTrackText(m *tessera.Playback) (string, string) {
 	return title, artist
 }
 
+// A playback-only row has no fader to report the saved level. Fit it
+// after choosing the player name and type size, without removing track
+// text or splitting a localized percentage across lines.
+func (r *paint) tessPlaybackCaption(t tessera.Placed, face font.Face, width, rows int, lines []string) []string {
+	m := t.Media
+	if len(lines) == 0 || !playerTransport(m) || !m.Auto || m.Following || t.Gone || t.Passive || t.Confirm || t.NoInline ||
+		!(t.Volume >= 0 && t.Volume <= 1) || !m.Full && (t.Rows != 1 || t.Cols < 2) {
+		return lines
+	}
+	level := t.Numbers.Percent(int(math.Round(t.Volume * 100)))
+	if m.Muted {
+		level = tr("ui_muted") + " · " + level
+	}
+	// Keep an artist together below the title. Never split a title on
+	// punctuation that might be part of its name.
+	if rows >= 2 && m.Artist != "" && len(m.Title)+len(m.Artist) <= 384 &&
+		t.Value == m.Title+" · "+m.Artist && r.width(face, m.Artist) <= width {
+		if first := m.Title + " · " + level; r.width(face, first) <= width {
+			return []string{first, m.Artist}
+		}
+		if rows >= 3 && r.width(face, m.Title) <= width && r.width(face, level) <= width {
+			return []string{m.Title, m.Artist, level}
+		}
+	}
+	last := len(lines) - 1
+	if joined := lines[last] + " · " + level; r.width(face, joined) <= width {
+		lines[last] = joined
+	} else if rows > len(lines) && r.width(face, level) <= width {
+		lines = append(lines, level)
+	}
+	return lines
+}
+
 func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, center bool) {
 	if t.Media == nil || b.Empty() {
 		return
@@ -216,7 +251,8 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 		name := r.textFacePx(true, min(32, px))
 		sub := r.textFacePx(false, min(22, max(12, px*2/3)))
 		if name != nil && sub != nil && (r.width(name, title) > b.Dx() || r.width(sub, artist) > b.Dx()) {
-			t.Name, t.Value = title, artist
+			// Only the header should carry the playback level.
+			t.Name, t.Value, t.Media = title, artist, nil
 			r.tessEntityWords(b, t, min(36, px), center, p.text, p.sub)
 			return
 		}

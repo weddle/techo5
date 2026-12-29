@@ -317,3 +317,87 @@ func TestTesseraCompactCoverPlaceholder(t *testing.T) {
 		t.Error("placeholder displaced wrapped metadata")
 	}
 }
+
+func TestTesseraPlaybackCaption(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct {
+		width, height, cols, rows int
+		size                      string
+	}{
+		{1280, 800, 4, 3, "wide"}, {1024, 600, 5, 3, "wide"}, {800, 480, 4, 2, "wide"},
+		{1280, 800, 4, 3, "3x1"}, {1280, 800, 4, 3, "full"},
+	} {
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, tc.width, tc.height)))
+		l := tessOneControl("media_player.den", "playing", `{"media_title":"Still Water","volume_level":0.43,"supported_features":53}`,
+			`{"size":"`+tc.size+`","controls":"playback"}`, `{"artist":"Silver Coast"}`)
+		v := tessera.Place(l, tc.cols, tc.rows)
+		tile := &v.Pages[0].Tiles[0]
+		draw := func() ([]byte, []dashTile) {
+			r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+			keys, _ := r.dash()
+			return bytes.Clone(r.dst.Pix), keys
+		}
+		first, keys := draw()
+		for _, level := range []float64{0, 1, -1} {
+			tile.Volume = level
+			next, other := draw()
+			if bytes.Equal(first, next) {
+				t.Errorf("%dpx %s: unchanged playback caption for volume %v", tc.width, tc.size, level)
+			}
+			if !reflect.DeepEqual(keys, other) {
+				t.Errorf("%dpx %s: volume changed playback targets", tc.width, tc.size)
+			}
+		}
+		tile.Volume = .43
+		tile.Media.Artist = "Other"
+		tile.Value = tile.Media.Title + " · " + tile.Media.Artist
+		if other, _ := draw(); bytes.Equal(first, other) {
+			t.Errorf("%dpx %s: missing artist", tc.width, tc.size)
+		}
+	}
+}
+
+func TestTesseraPlaybackCaptionOverride(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	for _, sub := range []string{"none", "text:Keep this", "attr:source"} {
+		l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{"size":"wide","controls":"playback","sub":"`+sub+`"}`, `{"s":"Source","artist":"Guest"}`)
+		v := tessera.Place(l, 4, 3)
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+		first := bytes.Clone(r.dst.Pix)
+		v.Pages[0].Tiles[0].Volume = 1
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Time{})
+		if !bytes.Equal(first, r.dst.Pix) {
+			t.Errorf("%s: volume overrode chosen subtitle", sub)
+		}
+	}
+}
+
+func TestTesseraPlaybackCaptionFit(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	f := r.textFacePx(false, 18)
+	l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{"size":"wide","controls":"playback"}`, `{"artist":"Three"}`)
+	l.Begin.Numbers, l.Begin.PercentSpace = []byte(`"space"`), []byte("true")
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	caption := func(w, rows int) []string {
+		lines := r.tessLabelLines(f, tile.Value, w, rows, false, 0)
+		return r.tessPlaybackCaption(tile, f, w, rows, lines)
+	}
+	width := r.width(f, "One · Two · 30 %")
+	if got := caption(width, 2); !reflect.DeepEqual(got, []string{"One · Two · 30 %", "Three"}) {
+		t.Errorf("spaced percent and artist: %q", got)
+	}
+	one := r.width(f, tile.Value)
+	if got := caption(one, 1); !reflect.DeepEqual(got, []string{tile.Value}) {
+		t.Errorf("volume displaced track on a short row: %q", got)
+	}
+	tile.Media.Muted = true
+	muted := tr("ui_muted") + " · 30 %"
+	if got := caption(max(width, r.width(f, muted)), 3); !reflect.DeepEqual(got, []string{"One · Two", "Three", muted}) {
+		t.Errorf("mute split the artist: %q", got)
+	}
+	if got := caption(500, 2); !reflect.DeepEqual(got, []string{"One · Two · " + muted, "Three"}) {
+		t.Errorf("mute lost saved volume: %q", got)
+	}
+}

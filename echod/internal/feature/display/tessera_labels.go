@@ -256,6 +256,10 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 				values[0], values[1] = state+" ·", level
 			}
 		}
+		if t.Media != nil && sh > 0 && len(t.Controls) == 1 && t.Controls[0] == "playback" {
+			rows := (b.Dy() + 1 - th*len(names)) / sh
+			values = r.tessPlaybackCaption(t, sub, b.Dx(), rows, values)
+		}
 		y := b.Min.Y + (b.Dy()+1-th*len(names)-sh*len(values))/2
 		first := y
 		draw := func(f font.Face, lines []string, h int, ink color.RGBA) {
