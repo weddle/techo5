@@ -635,6 +635,35 @@ func TestTesseraGraphTile(t *testing.T) {
 
 // The top bar's items may use everything beside the title, and start where the title would stand on a page
 // without one.
+func TestTesseraBarHonorsExplicitItems(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	bar := func(items string, now time.Time) []byte {
+		l := tessLayout()
+		l.Pages[0].Items = json.RawMessage(items)
+		if items == "" {
+			l.Pages[0].Items = nil
+		}
+		tessera.Preview(l, 4, 2)
+		v, _ := tessera.Current()
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
+		r.tesseraPage(v, true, 0, dashAdjusting{}, now)
+		return pixels(r.dst, image.Rect(0, 0, showWide, r.s(tessBarH)))
+	}
+	defer tessera.Preview(nil, 0, 0)
+	now := time.Date(2026, 5, 2, 1, 18, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		items string
+		clock bool
+	}{
+		{"", true}, {"null", true}, {"[]", false},
+		{`[{"k":"text","t":"Dry"}]`, false}, {`[{"k":"clock"}]`, true},
+	} {
+		if changed := !slices.Equal(bar(tc.items, now), bar(tc.items, now.Add(time.Minute))); changed != tc.clock {
+			t.Errorf("bar %q changed with the minute = %v", tc.items, changed)
+		}
+	}
+}
+
 func TestTesseraBarUsesTheWidthBesideTheTitle(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	ink := color.RGBA{255, 0, 255, 255}
@@ -685,7 +714,7 @@ func TestTesseraBarKeepsAShortTitleWhole(t *testing.T) {
 					r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
 					v := tessera.View{Columns: 4, Rows: 3, Pages: []tessera.PageView{{Title: title, Bar: bar}}}
 					r.draw(scene{now: now, phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
-					return r.dst, image.Rect(0, 0, r.s(dashSide)+r.width(r.faces().header, title)+r.s(8), r.s(tessBarH))
+					return r.dst, image.Rect(0, 0, r.s(tessSide)+r.width(r.tessBarFace(true, 24), title)+r.s(8), r.s(tessBarH))
 				}
 				full, part := strip(items)
 				alone, _ := strip(0)
@@ -721,7 +750,7 @@ func TestTesseraBarKeepsANamedClockRightWithoutATitle(t *testing.T) {
 		v := tessera.View{Columns: 4, Rows: 3, Pages: []tessera.PageView{{Bar: bar}}}
 		r.draw(scene{now: now, phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
 		w := r.barItem(tessera.BarItem{Kind: "clock"}, 0, 0, dashPal{}, now, false)
-		return r.dst, image.Rect(showWide-r.s(dashSide)-w, 0, showWide, r.s(tessBarH))
+		return r.dst, image.Rect(showWide-r.s(tessSide)-w, 0, showWide, r.s(tessBarH))
 	}
 	named, part := draw(true)
 	auto, _ := draw(false)

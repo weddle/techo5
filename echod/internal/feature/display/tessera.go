@@ -40,9 +40,11 @@ import (
 
 // Sizes, in the Show 5's pixels as the rest of the package's are.
 const (
-	tessBarH  = 64 // the top bar
-	tessDotsH = 44 // the strip of page dots and arrows
-	tessDot   = 10 // a dot's size
+	tessSide  = 12 // the outside margin
+	tessGap   = 9  // between tiles
+	tessBarH  = 46 // the top bar
+	tessDotsH = 39 // the strip of page dots and arrows
+	tessDot   = 7  // a dot's size
 )
 
 // tessSwipe is how far a finger goes across the page to turn it.
@@ -246,7 +248,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		r.setDash(p.dash())
 		return
 	}
-	pal := r.palette(dashboard.Theme{})
+	pal := r.tessPalette()
 	fillCanvas(r.dst, pal.bg)
 	fc := r.faces()
 	if !on || len(v.Pages) == 0 {
@@ -272,9 +274,10 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	var zones []dashTile
 
 	// The top bar: a way back on a detail page, the page's title, its items, and the time.
-	side := r.s(dashSide)
+	side := r.s(tessSide)
 	bar := image.Rect(0, 0, r.w, r.s(tessBarH))
-	base := bar.Min.Y + bar.Dy()/2 + r.s(12)
+	header := r.tessBarFace(true, 24)
+	base := bar.Min.Y + bar.Dy()/2
 	x := side
 	if p.Excluded || p.HomeControl && page != v.Home {
 		back := image.Rect(0, 0, side+r.s(48), bar.Max.Y)
@@ -282,7 +285,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		if p.Excluded {
 			icon, ctl = "chevron-left", "page-back"
 		}
-		r.mdiIconIn(icon, image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y), 40, pal.text)
+		r.mdiIconIn(icon, image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y), 30, pal.text)
 		zones = append(zones, dashTile{r: back, page: v.Home + 1, ctl: ctl})
 		x += r.s(44)
 	}
@@ -291,17 +294,19 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		title = v.Title
 	}
 	if p.Icon != "" {
-		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+r.s(36), bar.Max.Y), 32, pal.accent)
-		x += r.s(44)
+		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+r.s(28), bar.Max.Y), 24, pal.accent)
+		x += r.s(34)
 	}
 	right := r.w - side
-	clock := true
+	// Older layouts left the clock to the client. A page with its own
+	// list of items controls whether a clock appears at all.
+	clock := !p.BarSet
 	for _, it := range p.Bar {
 		clock = clock && it.Kind != "clock"
 	}
 	// From the right: the time, then the layout's items backwards, so that they read in its order towards
 	// the title, as many as fit beside it and the gap after the last one. A title longer than half of the bar gives way, not the items.
-	least := min(x+r.width(fc.header, title)+r.s(16)+r.s(22), r.w/2)
+	least := min(x+r.width(header, title)+r.s(16)+r.s(22), r.w/2)
 	var order []tessera.BarItem
 	if clock {
 		order = append(order, tessera.BarItem{Kind: "clock", Clock24h: v.Clock24h})
@@ -342,7 +347,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			at += w + r.s(22)
 		}
 	}
-	r.text(fc.header, r.fit(fc.header, title, right-x-r.s(16)), x, base+r.s(2), pal.text)
+	r.text(header, r.fit(header, title, right-x-r.s(16)), x, base+tessMidline(header), pal.text)
 
 	// The page dots, when there is more than one page to swipe between.
 	var shown []int
@@ -351,11 +356,11 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			shown = append(shown, i)
 		}
 	}
-	foot := r.s(dashSide)
+	foot := r.s(tessSide)
 	if len(shown) > 1 && !p.Excluded {
 		foot = r.s(tessDotsH)
 		r.footControls(r.h - foot)
-		dot, gap := r.s(tessDot), r.s(14)
+		dot, gap := r.s(tessDot), r.s(9)
 		w := len(shown)*dot + (len(shown)-1)*gap
 		dx := (r.w - w) / 2
 		cy := r.h - foot/2 + r.s(2)
@@ -404,7 +409,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		}
 		theme := pal
 		if cell != r {
-			theme.rad = cell.sf(18)
+			theme.rad = cell.sf(16)
 		}
 		// A tile's controls go first, for a finger on one to find it rather than the tile.
 		controls := cell.tessTile(box, t, theme, adj, now)
@@ -446,28 +451,24 @@ func barText(it tessera.BarItem, now time.Time) string {
 // barItem draws one top-bar item ending at right, its words on base, and says how wide it is; with drawIt
 // false it only measures.
 func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now time.Time, drawIt bool) int {
-	fc := r.faces()
 	text := barText(it, now)
 	c := pal.sub
 	if hex, err := strconv.ParseUint(it.Color, 16, 32); err == nil && len(it.Color) == 6 {
 		c = color.RGBA{uint8(hex >> 16), uint8(hex >> 8), uint8(hex), 255}
 	}
-	face := fc.value
-	if it.Kind == "clock" {
-		face, c = fc.labelBold, pal.text
-	}
+	face := r.tessBarFace(false, 19)
 	w := r.width(face, text)
-	isz := 26
+	isz := 20
 	if it.Icon != "" {
 		w += r.s(isz) + r.s(6)
 	}
 	if drawIt {
 		x := right - w
 		if it.Icon != "" {
-			r.mdiIcon(it.Icon, x, base-r.s(isz)+r.s(4), isz, c)
+			r.mdiIconIn(it.Icon, image.Rect(x, 0, x+r.s(isz), r.s(tessBarH)), isz, c)
 			x += r.s(isz) + r.s(6)
 		}
-		r.text(face, text, x, base, c)
+		r.text(face, text, x, base+tessMidline(face), c)
 	}
 	return w
 }

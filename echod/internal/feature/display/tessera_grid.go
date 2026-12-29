@@ -46,7 +46,7 @@ func (r *paint) tessGrid(cols, rows, foot int) tessGrid {
 	if cols < 1 || rows < 1 {
 		return tessGrid{}
 	}
-	side, top, gap := r.s(dashSide), r.s(tessBarH), r.s(dashGap)
+	side, top, gap := r.s(tessSide), r.s(tessBarH), r.s(tessGap)
 	w := (r.w - 2*side - gap*(cols-1)) / cols
 	h := (r.h - top - foot - gap*(rows-1)) / rows
 	return tessGrid{side, top, gap, w, h}

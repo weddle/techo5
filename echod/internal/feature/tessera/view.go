@@ -44,6 +44,7 @@ type PageView struct {
 	Excluded    bool
 	Tiles       []Placed
 	Bar         []BarItem
+	BarSet      bool // includes an explicitly empty list
 }
 
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
@@ -258,7 +259,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		for i := range items {
 			items[i].Clock24h = v.Clock24h
 		}
-		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: items})
+		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: items, BarSet: len(p.Items) != 0 && string(p.Items) != "null"})
 	}
 	cells := cols * rows
 	lang := screenLang()

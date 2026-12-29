@@ -8,7 +8,6 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
@@ -97,7 +96,7 @@ func (v *lampView) rows() ([]lampRow, tessera.Placed) {
 // its own hit rectangle, including the name above the track.
 func (r *renderer) tessLampSheet(v *lampView) {
 	rows, t := v.rows()
-	p := r.palette(dashboard.Theme{})
+	p := r.tessPalette()
 	if c, ok := tessLightColor(t); ok {
 		p.accent = tessLegible(c, p.card, p)
 		p.active = p.accent
