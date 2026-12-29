@@ -99,3 +99,55 @@ func TestTesseraPlayerReportedFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraPlayerTileKeys(t *testing.T) {
+	keyedLampPeer(t, 1)
+	got := calls(t)
+	const active = `"entity":"media_player.den","state":"playing","a":{"supported_features":1416,"is_volume_muted":false}`
+	for _, tc := range []struct {
+		o             string
+		power, volume bool
+	}{
+		{`{}`, false, false}, {`{"controls":"none","size":"full"}`, false, false}, {`{"size":"full"}`, true, true},
+		{`{"controls":"playback"}`, true, false}, {`{"controls":"volume"}`, true, true},
+		{`{"controls":"volume_playback"}`, true, true}, {`{"tap":"none","controls":"volume"}`, false, false},
+		{`{"tap":"toggle","controls":"volume"}`, false, false}, {`{"controls":"volume","inline":"none"}`, false, false},
+	} {
+		s := inputFixture(t, true, active+`,"o":`+tc.o)
+		scope := s.recv.active.Tiles[0].playerFrame
+		for _, key := range []struct {
+			action  string
+			want    bool
+			service string
+		}{
+			{"turn_off", tc.power, "turn_off"}, {"turn_on", false, ""}, {"mute", tc.volume, "volume_mute"}, {"unmute", false, ""}, {"volume_down", tc.volume, "volume_down"}, {"volume_up", tc.volume, "volume_up"}, {"source", false, ""},
+		} {
+			n := len(got())
+			if PlayerControl(0, libraryPlayer, rev1, scope, "tile:"+key.action, 0) != key.want || (len(got()) > n) != key.want {
+				t.Errorf("%s: unexpected authority for %s", tc.o, key.action)
+				continue
+			}
+			if key.want {
+				c := got()[n]
+				if c.Data["entity_id"] != libraryPlayer || c.Service != "media_player."+key.service || key.action == "mute" && c.Templates["is_volume_muted"] != "{{ true }}" {
+					t.Fatal("misdirected tile key")
+				}
+			}
+		}
+	}
+}
+
+func TestTesseraPlayerTileUnmute(t *testing.T) {
+	keyedLampPeer(t, 1)
+	got := calls(t)
+	const muted = `"entity":"media_player.den","state":"paused","a":{"supported_features":8,"is_volume_muted":true}`
+	s := inputFixture(t, true, muted+`,"o":{"controls":"volume"}`)
+	scope := playerDetails(t).Controls.Scope
+	send := func() bool { return PlayerControl(0, libraryPlayer, rev1, scope, "tile:unmute", 0) }
+	if !send() || len(got()) != 1 || got()[0].Templates["is_volume_muted"] != "{{ false }}" {
+		t.Fatal("unmute missing")
+	}
+	if s.recv.Receive(packet(5, rev1, `"op":"state","i":0,`+muted)).Status != StatusSynced || send() || len(got()) != 1 {
+		t.Fatal("stale unmute accepted")
+	}
+}

@@ -16,14 +16,16 @@ import (
 // PlayerControls belongs to the exact state shown, never to a speaker
 // group, a library entry or a player chosen separately by Music Assistant.
 type PlayerControls struct {
-	Scope           uint64
-	Seek, Step      bool
-	TurnOn, TurnOff bool
-	HasMute         bool
-	Shuffle         bool
-	HasShuffle      bool
-	Repeat, Source  string
-	Sources         []string
+	Scope                 uint64
+	Seek, Step            bool
+	TurnOn, TurnOff       bool
+	Assumed               bool
+	TilePower, TileVolume bool
+	HasMute               bool
+	Shuffle               bool
+	HasShuffle            bool
+	Repeat, Source        string
+	Sources               []string
 }
 
 var playerFrames atomic.Uint64
@@ -146,6 +148,7 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 	// direction. A malformed assumption must never become a toggle.
 	raw, supplied := a["assumed_state"]
 	if assumed, valid := raw.(bool); !supplied || valid {
+		c.Assumed = assumed
 		off := t.State == "off" || t.State == "standby"
 		c.TurnOn = flags&turnOn != 0 && (off || assumed)
 		c.TurnOff = flags&turnOff != 0 && (!off || assumed)
@@ -159,6 +162,20 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 	}
 	if !c.TurnOn && !c.TurnOff && !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && len(c.Sources) == 0 {
 		return nil
+	}
+	// A detail grant alone does not place controls on the tile. Only
+	// the selected rows (or a default full player) can host these keys.
+	if o.Inline == "" || o.Inline == "auto" {
+		switch o.Controls {
+		case "volume", "volume_playback":
+			c.TilePower, c.TileVolume = true, true
+		case "playback":
+			c.TilePower = true
+		case "":
+			if o.Size == "full" && (o.Display == "" || o.Display == "standard" || o.Display == "cover") {
+				c.TilePower, c.TileVolume = true, true
+			}
+		}
 	}
 	return c
 }
@@ -179,6 +196,30 @@ func PlayerControl(i int, entity, rev string, scope uint64, key string, value in
 	c := t.playerControls(tileOptions(t), a, x)
 	if c == nil {
 		return false
+	}
+	if action, inline := strings.CutPrefix(key, "tile:"); inline {
+		// The direction of a tile key is fixed at draw time.
+		if value != 0 {
+			return false
+		}
+		switch action {
+		case "turn_on", "turn_off":
+			if !c.TilePower {
+				return false
+			}
+		case "mute", "unmute", "volume_up", "volume_down":
+			if !c.TileVolume {
+				return false
+			}
+			if action == "mute" {
+				value = 1
+			} else if action == "unmute" {
+				action = "mute"
+			}
+		default:
+			return false
+		}
+		key = action
 	}
 	data := map[string]any{"entity_id": entity}
 	var service string

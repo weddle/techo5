@@ -31,9 +31,6 @@ func (t *Tile) clearPlayer() {
 // default rows for a normal card tap with no explicit controls on the
 // wire. A custom press or an explicit "none" must stay in charge.
 func (p *Placed) fullPlayerRows(t Tile, o options) []string {
-	if !t.playerAwake() || t.Entity == "media_player.all" {
-		return nil
-	}
 	if o.Controls != "" || !p.Detail || o.isPress(t) || o.Ask || o.Guard != "" || len(o.Act) != 0 || o.Inline == "slider" {
 		return p.Controls
 	}
