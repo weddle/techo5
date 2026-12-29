@@ -273,8 +273,9 @@ func (l *Layout) clone() *Layout {
 type Receiver struct {
 	caps         Capabilities
 	manager      managerState
-	peerEpoch    uint64        // current keyed connection epoch at hello
-	touchSession atomic.Uint64 // only to disarm confirmations across session changes
+	peerEpoch    uint64               // current keyed connection epoch at hello
+	touchSession atomic.Uint64        // disarm confirmations and touches across session changes
+	touchLayout  atomic.Pointer[byte] // one identity per committed or restored layout
 
 	// save keeps a layout that has just come into force; newID makes a session. Both are replaced in tests.
 	save  func(*Layout) error
@@ -359,7 +360,7 @@ func (r *Receiver) takes(caps Capabilities) {
 		// A transaction begun against the old grid cannot cross a rotation.
 		r.pending = nil
 		if r.active != nil && !r.validCells(r.active) {
-			r.active = nil
+			r.setActive(nil)
 		}
 	}
 	r.mu.Unlock()
@@ -394,9 +395,16 @@ func (r *Receiver) Restore(l *Layout) {
 		}
 		copy.protectBars()
 		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
-		r.active = copy
+		r.setActive(copy)
 		r.feed = readingFeed{}
 	}
+}
+
+// Invalidate contacts before replacing the active layout, including a
+// fresh transaction with the same revision. Caller holds r.mu.
+func (r *Receiver) setActive(l *Layout) {
+	r.touchLayout.Store(new(byte))
+	r.active = l
 }
 
 // with runs fn on the layout in force, nil while there is none, under the lock: fn must not keep it or
@@ -789,7 +797,8 @@ func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
 			r.pending = nil
 			return r.refuse(errInvalid), false
 		}
-		r.active, r.pending = r.pending, nil
+		r.setActive(r.pending)
+		r.pending = nil
 		r.active.protectBars()
 		r.active.ManagerActions = r.managerLink() != 0
 		r.active.gotPages, r.active.gotTiles = nil, nil

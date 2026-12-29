@@ -22,6 +22,7 @@ type Panel struct {
 }
 
 type panelRef struct {
+	opening     *byte // stable for touches across redraws, new on reopening
 	bar         *BarLink
 	index       int
 	entity, rev string
