@@ -3,6 +3,7 @@
 package display
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"path/filepath"
@@ -135,5 +136,87 @@ func TestTesseraTaskDayUsesLocalDate(t *testing.T) {
 	}
 	if got := taskDay(4, now, "de"); got != "Samstag" {
 		t.Errorf("unlocalized weekday %s", got)
+	}
+}
+
+func TestTesseraTodoSinglePreviewsOnlyRowsThatFit(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	l := tessOneControl("todo.notes", "3", `{}`, `{"size":"single","tap":"none"}`, `{"todo":{"v":1,"f":31,"n":3,"i":[[7,0,"Read book"],[2,0,"Water plants"],[5,0,"Call"]]}}`)
+	p := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	p.Name = "Todo"
+	doc := p.Face.Document
+	if len(doc.Rows) != 3 || p.Cols != 1 || p.Rows != 1 {
+		t.Fatal("expected a single tile with three supplied tasks")
+	}
+	now := time.Now()
+	for _, tc := range []struct{ w, h, visible int }{
+		{303, 233, 2}, {180, 120, 2}, {124, 96, 2}, {124, 64, 1}, {216, 84, 1}, {124, 63, 0}, {123, 96, 0}, {90, 54, 0},
+	} {
+		img := image.NewRGBA(image.Rect(0, 0, tc.w+24, tc.h+24))
+		r := newRenderer(img)
+		b := img.Bounds().Inset(12)
+		draw := func() []byte {
+			clear(img.Pix)
+			if zones := r.tessTaskTile(b, p, r.tessPalette(), now); len(zones) != 0 {
+				t.Fatalf("%v: compact list gained task actions", b.Size())
+			}
+			for y := 0; y < img.Bounds().Dy(); y++ {
+				for x := 0; x < img.Bounds().Dx(); x++ {
+					if !image.Pt(x, y).In(b) && img.RGBAAt(x, y).A != 0 {
+						t.Fatalf("%v: compact list overflow at %d,%d", b.Size(), x, y)
+					}
+				}
+			}
+			return bytes.Clone(img.Pix)
+		}
+		base := draw()
+		for i, row := range doc.Rows {
+			item := &row.Cells[0][0].Text
+			old := *item
+			*item = "Café " + strings.Repeat("long label ", 6)
+			if changed := !bytes.Equal(base, draw()); changed != (i < tc.visible) {
+				t.Errorf("%v: unexpected visibility for row %d", b.Size(), i)
+			}
+			*item = old
+		}
+		p.Name = strings.Repeat("A long name ", 5)
+		before := draw()
+		doc.OpenTasks++
+		if bytes.Equal(before, draw()) {
+			t.Errorf("%v: total hidden by long name", b.Size())
+		}
+		doc.OpenTasks--
+		p.Name = "Todo"
+	}
+}
+
+func TestTesseraTodoSingleDoesNotRevealUnavailableRows(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	l := tessOneControl("todo.notes", "1", `{}`, `{"size":"single"}`, `{"todo":{"v":1,"f":0,"n":1,"i":[[7,0,"Read book"]]}}`)
+	p := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 303, 233)))
+	doc := p.Face.Document
+	draw := func() []byte {
+		clear(r.dst.Pix)
+		if zones := r.tessTaskTile(r.dst.Rect, p, r.tessPalette(), time.Now()); len(zones) != 0 {
+			t.Fatal("unexpected action on a read-only list")
+		}
+		return bytes.Clone(r.dst.Pix)
+	}
+	rows, visible := doc.Rows, draw()
+	doc.Rows = nil
+	countOnly := draw()
+	doc.OpenTasks = 0
+	if bytes.Equal(visible, countOnly) || bytes.Equal(countOnly, draw()) {
+		t.Fatal("expected distinct task, count-only and empty previews")
+	}
+	for _, waiting := range []bool{true, false} {
+		doc.Waiting, doc.Failed = waiting, !waiting
+		doc.Rows = rows
+		before := draw()
+		doc.Rows = nil
+		if !bytes.Equal(before, draw()) {
+			t.Fatal("waiting or failed list showed stale content")
+		}
 	}
 }

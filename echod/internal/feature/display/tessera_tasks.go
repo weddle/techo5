@@ -127,6 +127,24 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		count = status
 	}
 	single := t.Cols <= 1 && t.Rows <= 1 || min(b.Dx(), b.Dy()) < 54
+	// A single cell is a read-only preview even when the list itself
+	// allows edits. Keep the total visible if the title must be cut.
+	if single && len(d.Rows) > 0 && !d.Waiting && !d.Failed && b.Dx() >= 124 && b.Dy() >= 64 {
+		h := min(54, b.Dx()/4, max(30, b.Dy()/3))
+		right := b.Max.X - min(b.Dx()/2, max(h, len(count)*h/2))
+		r.tessLabel(image.Rect(b.Min.X, b.Min.Y, right-4, b.Min.Y+h), t.Name, min(32, h*2/3), true, pal.text, false)
+		r.tessLine(image.Rect(right, b.Min.Y, b.Max.X, b.Min.Y+h), count, min(36, h*2/3), true, pal.accent)
+		b.Min.Y += h + 2
+		// Leave at least 30 px for each complete row.
+		n := min(2, len(d.Rows), b.Dy()/30)
+		rowH := min(56, b.Dy()/max(1, n))
+		for _, row := range d.Rows[:n] {
+			at := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+rowH)
+			r.taskRow(at, row, pal, now, min(rowH/2, max(14, b.Dx()/12)), false)
+			b.Min.Y += rowH
+		}
+		return nil
+	}
 	wide := b.Dx() >= b.Dy()*2 && b.Dx() >= 175
 	if single || wide || (b.Dy() < 96 && !wide) {
 		title := b
