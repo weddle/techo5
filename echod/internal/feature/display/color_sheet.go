@@ -183,7 +183,7 @@ func (d *Display) samePartOnSheet(a, b image.Point) bool {
 	ma, _, ina := d.r.mediaAt(a.X, a.Y)
 	mb, _, inb := d.r.mediaAt(b.X, b.Y)
 	if ina || inb {
-		return ina == inb && ma.kind == mb.kind && ma.index == mb.index
+		return ina == inb && ma.kind == mb.kind && ma.index == mb.index && ma.player == mb.player && ma.id == mb.id
 	}
 	ca, ina := d.r.climateAt(a.X, a.Y)
 	cb, inb := d.r.climateAt(b.X, b.Y)

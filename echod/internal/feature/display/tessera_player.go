@@ -68,6 +68,10 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 		}
 		t = tessera.Placed{Entity: m.entity, Name: n.Name, Volume: n.Volume, State: n.State, On: n.Playing(), Media: &tessera.Playback{Title: n.Title, Artist: n.Artist, State: stateWord(n.State), Previous: true, Play: true, Next: true}}
 	}
+	if v.folder != nil {
+		r.tessBrowse(v.folder, m)
+		return
+	}
 	if m.volume >= 0 && t.Volume >= 0 {
 		t.Volume = m.volume
 	}
@@ -99,6 +103,12 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 		lib := head
 		lib.Min.X = lib.Max.X - h
 		key(lib, mediaPartLibrary, "playlist-music")
+		label.Max.X -= h
+	}
+	if !m.options && v.browsable {
+		lib := label
+		lib.Min.X = lib.Max.X - h
+		key(lib, mediaPartFolders, "folder-music")
 		label.Max.X -= h
 	}
 	if !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "") {

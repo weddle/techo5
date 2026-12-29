@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
 // The media sheet: a finger resting on a media player's tile on the drawn dashboard, and lifting
@@ -37,10 +38,17 @@ const (
 	mediaPartSpeakerPage // the speakers' block, likewise
 	mediaPartLibrary     // the music library, to browse for more than the favorites
 	mediaPartOptions     // separate list of speakers and favorites
+	mediaPartFolders     // manager's media_player.browse_media
+	mediaPartBack
+	mediaPartBrowse
+	mediaPartExpand
+	mediaPartTurn
+	mediaPartRetry
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
 type mediaSheet struct {
+	browser *tessera.Browser
 	opened  *mediaOrigin
 	options bool
 	entity  string
@@ -95,8 +103,10 @@ var sheetTap = func(a dashboard.Action) { sheets().Tap(a) }
 
 // mediaView is the sheet as one frame draws it: the sheet and what the player is doing now.
 type mediaView struct {
-	sheet mediaSheet
-	now   dashboard.MediaNow
+	sheet     mediaSheet
+	now       dashboard.MediaNow
+	browsable bool
+	folder    *tessera.BrowsePage
 }
 
 // mediaWords are the sheet's words, in the screen's language: the two lists, Done, the lists
@@ -170,8 +180,12 @@ func (d *Display) openMediaAt(entity string, opened *mediaOrigin) bool {
 		return false
 	}
 	slog.Info("dashboard media sheet", "entity", entity)
+	var browser *tessera.Browser
+	if opened.tile > 0 {
+		browser = tessera.PlayerBrowser(opened.tile-1, entity, opened.rev)
+	}
 	d.mu.Lock()
-	d.dashMedia = &mediaSheet{opened: opened, entity: entity, name: now.Name, loading: true, grouped: map[string]bool{}, volume: -1}
+	d.dashMedia = &mediaSheet{opened: opened, browser: browser, entity: entity, name: now.Name, loading: true, grouped: map[string]bool{}, volume: -1}
 	d.mu.Unlock()
 	d.wake()
 	go func() {
@@ -211,6 +225,9 @@ func (d *Display) mediaTap(x, y int) bool {
 	}
 	z, _, in := d.r.mediaAt(x, y)
 	if m.opened != nil && m.opened.tile > 0 && (z.player != m.opened || !m.canUse(z.kind)) {
+		return true
+	}
+	if d.browseTap(m, z, false) {
 		return true
 	}
 	tap := func(entity, service string, data map[string]any) {
@@ -265,7 +282,7 @@ func (d *Display) mediaTap(x, y int) bool {
 // whose level follows the finger, and the blocks of favorites and speakers are only swiped.
 func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
-	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions:
+	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
@@ -313,7 +330,8 @@ func (d *Display) mediaViewNow() *mediaView {
 	if m.volume >= 0 {
 		now.Volume = m.volume
 	}
-	return &mediaView{sheet: *m, now: now}
+	folder, browsable := m.browser.View()
+	return &mediaView{sheet: *m, now: now, folder: folder, browsable: browsable}
 }
 
 // mediaSheet draws the media sheet over the drawn dashboard and keeps where its parts are for mediaAt.
@@ -586,6 +604,23 @@ func (d *Display) mediaPageSwipe(from image.Point, x, y int) bool {
 		return false
 	}
 	z, _, in := d.r.mediaAt(from.X, from.Y)
+	if z.player != nil && z.id != "" {
+		dx, dy := x-from.X, y-from.Y
+		if abs(dx) >= d.r.s(pageSwipe) && abs(dx) > abs(dy) {
+			d.mu.Lock()
+			m := d.dashMedia
+			d.mu.Unlock()
+			if m != nil && m.opened == z.player {
+				z.kind = mediaPartTurn
+				z.index = browseCapacity(d.r.w, d.r.h)
+				if dx > 0 {
+					z.index = -z.index
+				}
+				d.browseTap(m, z, false)
+			}
+			return true
+		}
+	}
 	speakers := z.kind == mediaPartSpeaker || z.kind == mediaPartSpeakerPage
 	if !in || (z.kind != mediaPartFavorite && z.kind != mediaPartPage && !speakers) {
 		return false

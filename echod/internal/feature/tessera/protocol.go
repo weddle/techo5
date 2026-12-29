@@ -271,6 +271,8 @@ type Receiver struct {
 	drawn       func()
 	history     func([]byte, uint64) bool
 	historyView uint32
+	browse      *Browser
+	browseView  uint32
 
 	mu         sync.Mutex
 	status     string
@@ -564,6 +566,9 @@ func (r *Receiver) hello(env envelope) Answer {
 				t.lamps = nil
 				r.active.relink = true
 			}
+			if r.peerEpoch != 0 && domain(t.Entity) == "media_player" {
+				r.active.relink = true
+			}
 			// After an answer timeout the sender keeps its acknowledged
 			// values. Request a new transaction for tiles whose links
 			// cannot survive a session boundary, even at the same revision.
@@ -628,6 +633,11 @@ func (r *Receiver) readPage(raw []byte, size int, bar bool) (Page, bool) {
 // apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
 func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	switch env.Op {
+	case "browse":
+		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
+			r.shown = r.browseReply(raw)
+		}
+		return r.status, false
 	case "history":
 		// A late auxiliary reply must not invalidate the current layout
 		// or interrupt one that is still being transferred.
@@ -921,6 +931,9 @@ func (r *Receiver) answer(status string) Answer {
 	features := slices.Clone(r.caps.Features)
 	if r.manager.enabled {
 		features = append(features, "button", "tile_press")
+	}
+	if r.managerLink() != 0 {
+		features = append(features, "media_library")
 	}
 	if features == nil {
 		features = []string{}

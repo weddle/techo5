@@ -42,6 +42,8 @@ type dashTile struct {
 // drawnDrag is a finger moving on the drawn dashboard: undecided until it has moved far enough to
 // say, then a scroll (up or down) or a slide (along a tile with a level).
 type drawnDrag struct {
+	player      *mediaOrigin
+	folder      string
 	at          image.Point
 	startScroll int
 	tile        *dashTile
@@ -300,6 +302,18 @@ func (d *Display) tileAt(x, y int) *dashTile {
 	return nil
 }
 
+// Do not release a hold over a new set of media items after a reply
+// or page change. Each manager folder and local page has a new ID.
+func (p *paint) mediaIdentity() (*mediaOrigin, string) {
+	p.zmu.Lock()
+	defer p.zmu.Unlock()
+	if len(p.mediaZones) == 0 {
+		return nil, ""
+	}
+	z := p.mediaZones[0]
+	return z.player, z.id
+}
+
 // drawnHold is a finger coming down on the drawn dashboard; what it is doing is decided as it moves.
 func (d *Display) drawnHold(x, y int) {
 	if d.roomsUp() {
@@ -314,13 +328,17 @@ func (d *Display) drawnHold(x, y int) {
 	d.mu.Unlock()
 	onSheet := d.onColorSheet(x, y)
 	var slider *sheetSlider
+	var player *mediaOrigin
+	var folder string
 	if onSheet {
+		player, folder = d.r.mediaIdentity()
 		if s, ok := d.sliderAt(x, y); ok {
 			slider = &s
 		}
 	}
 	d.mu.Lock()
 	d.dashDrag.onSheet, d.dashDrag.slider = onSheet, slider
+	d.dashDrag.player, d.dashDrag.folder = player, folder
 	d.mu.Unlock()
 	if slider != nil {
 		d.sliderBegins(*slider)
@@ -406,6 +424,11 @@ func (d *Display) drawnRelease(x, y int) {
 	d.mu.Unlock()
 	if dr.held {
 		return // the long press opened what it opens: the lift is not a tap on that, nor beside it
+	}
+	if dr.onSheet && d.r != nil {
+		if player, folder := d.r.mediaIdentity(); player != dr.player || folder != dr.folder {
+			return
+		}
 	}
 	if dr.moved && !dr.onSheet && d.colorOpen() {
 		return // a drag from the page under the sheet: nothing on the sheet was chosen

@@ -1088,7 +1088,14 @@ func (d *Display) libOpen(what int, e musicassistant.Entry) {
 func (d *Display) libraryHold(x, y int) bool {
 	d.mu.Lock()
 	l := d.dashLibrary
+	player := d.dashMedia
 	d.mu.Unlock()
+	if l == nil && player != nil && player.browser != nil && d.r != nil {
+		z, _, _ := d.r.mediaAt(x, y)
+		if z.player == player.opened && z.kind == mediaPartBrowse {
+			return d.browseTap(player, z, true)
+		}
+	}
 	if l == nil || d.r == nil || l.typing || l.menu.open || l.categories || l.target == "" ||
 		l.player != nil && !l.player.canUse(mediaPartLibrary) {
 		return false
