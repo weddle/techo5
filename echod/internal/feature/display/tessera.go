@@ -1074,7 +1074,7 @@ func (d *Display) tessTapZone(t *dashTile) {
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
 	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":
-		d.openVacuum(t.entity)
+		d.tessRobotSheet(t)
 	case t.tess > 0 && t.ctl == "vacuum-routines" && tesseraDomain(t.entity) == "vacuum":
 		if tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
 			d.wake()

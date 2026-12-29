@@ -277,6 +277,9 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		t.protect()
 		pl := describe(t, o, lang)
 		pl.Clock24h = v.Clock24h
+		if holding && len(p.rooms) > 0 && pl.Robot != nil {
+			pl.showRoomOrder(p.rooms)
+		}
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
 			if t.Entity == "screen.nightstand" {

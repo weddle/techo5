@@ -26,6 +26,7 @@ type ControlData struct {
 	Tilt           *Level
 	NoInline       bool
 	Presets        []Preset
+	Robot          *VacuumTile
 	linkGrant      uint64
 }
 
@@ -185,7 +186,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 			p.addKey("buttons", "dock", "home", "vacuum.return_to_base", "", false)
 		}
 		if o.Display != "watch" && (o.Controls == "" || slices.Contains(p.Controls, "buttons")) {
-			p.vacuumLinks(t, a)
+			p.vacuumLinks(t, o, a)
 		}
 	}
 	if d == "humidifier" || d == "water_heater" {
@@ -247,6 +248,9 @@ func (p Placed) hasChoice(value string) bool {
 // A change between drawing and touch may remove a choice, never retarget it.
 func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what string, now time.Time, call func(string, map[string]string, string)) bool {
 	d := domain(t.Entity)
+	if p.Robot != nil && slices.Contains(p.Controls, "buttons") && s.vacuumControl(i, raw, rev, p, what, now) {
+		return true
+	}
 	for _, row := range p.Controls {
 		for _, key := range p.Keys[row] {
 			if key.ID != what || key.service == "" {

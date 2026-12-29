@@ -14,6 +14,11 @@ import (
 // Presets are valid on a single cell. Reserve the key row before fitting
 // the name, including for a robot with room and routine shortcuts.
 func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, rows []string) ([]dashTile, bool) {
+	if t.Robot != nil && t.Rows > 1 {
+		if zones, ok := r.tessRobot(box, t, pal, card); ok {
+			return zones, true
+		}
+	}
 	d := tesseraDomain(t.Entity)
 	presets := slices.Contains(rows, "presets")
 	buttons := (d == "timer" || d == "vacuum") && slices.Contains(rows, "buttons")

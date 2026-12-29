@@ -46,10 +46,15 @@ type pending struct {
 	confirm                         bool
 	tilt                            bool
 	preset                          *Preset
+	rooms                           []string
+	roomSource                      string
 }
 
 // life is how long p stands.
 func (p pending) life() time.Duration {
+	if len(p.rooms) > 0 {
+		return time.Minute
+	}
 	if p.confirm {
 		return confirmFor
 	}
@@ -58,13 +63,16 @@ func (p pending) life() time.Duration {
 
 // holds is whether p still stands in for what the tile says.
 func (p pending) holds(t Tile, rev string, now time.Time) bool {
+	if len(p.rooms) > 0 && (!t.linked || string(t.X) != p.roomSource) {
+		return false
+	}
 	return (p.grant == 0 || p.grant == t.grant) && rev == p.rev && t.Entity == p.entity && string(t.O) == p.options && !now.Before(p.at) && now.Sub(p.at) < p.life() && t.State == p.was && string(t.A) == p.wasA
 }
 
 // over is t as the screen shows it while p stands: in the state asked for, at the level asked for. A
 // confirm asks for nothing yet.
 func (p pending) over(t Tile) Tile {
-	if p.confirm {
+	if p.confirm || len(p.rooms) > 0 {
 		return t
 	}
 	t.State = p.state
@@ -514,6 +522,10 @@ func Entity(id string) (string, map[string]any, bool) {
 		}
 	}
 	if domain(id) == "vacuum" {
+		// Only the validated manager block supplies these fields.
+		delete(a, "techo5_rooms")
+		delete(a, "techo5_floors")
+		delete(a, "techo5_unmapped")
 		vacuumExtras(attrs(t.X), a)
 	}
 	if domain(id) == "light" && str(a, "color_mode") == "" {
@@ -685,7 +697,7 @@ func vacuumExtras(x, a map[string]any) {
 		}
 		id, _ := row[0].(string)
 		name, _ := row[1].(string)
-		if id == "" {
+		if !vacuumArea.MatchString(id) {
 			continue
 		}
 		if name == "" {
@@ -695,6 +707,8 @@ func vacuumExtras(x, a map[string]any) {
 		if len(row) > 2 {
 			if s, ok := row[2].(string); ok {
 				if n, err := strconv.ParseInt(s, 10, 32); err == nil && n > 0 {
+					icon, _ = mdi.Name(rune(n))
+				} else if n, err := strconv.ParseUint(s, 16, 32); err == nil && n >= 0xf0000 && n <= 0x10ffff {
 					icon, _ = mdi.Name(rune(n))
 				}
 			}

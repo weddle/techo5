@@ -14,6 +14,10 @@ import (
 )
 
 func (d *Display) tessDetail(t *dashTile) {
+	if tesseraDomain(t.entity) == "vacuum" {
+		d.tessRobotSheet(t)
+		return
+	}
 	if !d.tessSheet(t.entity) && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
 		d.wake()
 	}

@@ -146,7 +146,14 @@ var errCoverLarge = errors.New("a cover too large to show")
 func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	b, err := fetchTessCover(ctx, entity)
+	var b []byte
+	var err error
+	robot := tesseraDomain(entity) == "image" || tesseraDomain(entity) == "camera"
+	if robot {
+		b, err = fetchTessRobot(ctx, entity, size.X)
+	} else {
+		b, err = fetchTessCover(ctx, entity)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +177,12 @@ func (s *tessCoverSet) load(entity string, size image.Point) (*image.RGBA, error
 		return nil, err
 	}
 	dst := image.NewRGBA(image.Rectangle{Max: size})
-	picscale.CatmullRom.Scale(dst, dst.Rect, src, cover(src.Bounds(), dst.Rect), xdraw.Src)
+	if robot {
+		// Keep the entire floor visible. The unused margins stay transparent.
+		picscale.CatmullRom.Scale(dst, contain(src.Bounds(), dst.Rect), src, src.Bounds(), xdraw.Src)
+	} else {
+		picscale.CatmullRom.Scale(dst, dst.Rect, src, cover(src.Bounds(), dst.Rect), xdraw.Src)
+	}
 	return dst, nil
 }
 

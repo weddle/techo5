@@ -151,7 +151,7 @@ func capabilities(g grid) Capabilities {
 		AppearanceUpdates: true,
 		TileKeys:          true,
 		Features: []string{
-			"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history",
+			"plugins", "vacuum_card", "vacuum_tile", "short_values", "weather_hours", "media_rows", "energy_history",
 			"text_card", "todo_card", "clock_library", "light_presets",
 			"light_glow", "weather_sky", "cover_window",
 		},

@@ -11,11 +11,16 @@ import (
 // ordered room picker and expose routines only for current, linked buttons.
 // A routine presses the robot's device button once; it is never a service or
 // arbitrary entity supplied by a tap.
-func (p *Placed) vacuumLinks(t Tile, a map[string]any) {
-	vc, _ := attrs(t.X)["vc"].(map[string]any)
+func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
+	x := attrs(t.X)
+	vc, _ := x["vc"].(map[string]any)
+	switch o.Controls {
+	case "map", "rooms", "routines", "map_rooms":
+		p.robotTile(t, o, a, x, vc)
+	}
 	rooms, _ := vc["rooms"].([]any)
 	canPick := len(rooms) > 0 && feature(a, 16384, false)
-	if t.grant != 0 && t.linked {
+	if t.grant != 0 && t.linked && (t.State == "idle" || t.State == "docked") {
 		list, _ := vc["rt"].([]any)
 		seen := map[string]bool{}
 		for _, item := range list {
@@ -57,7 +62,7 @@ func (s *Screen) runRoutine(i int, raw Tile, rev string, p Placed, target string
 		return
 	}
 	_, t, active, ok := s.tile(i, raw.Entity, time.Now())
-	if !ok || active != rev || t.grant == 0 || !t.linked || t.grant != raw.grant || t.State == "unavailable" || string(t.X) != string(raw.X) {
+	if !ok || active != rev || t.grant == 0 || !t.linked || t.grant != raw.grant || t.State != raw.State || string(t.O) != string(raw.O) || string(t.X) != string(raw.X) {
 		return
 	}
 	_, rest, _ := strings.Cut(target, ":")
