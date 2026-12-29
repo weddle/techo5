@@ -36,10 +36,13 @@ const (
 	mediaPartPage        // the favorites' block, where a finger swipes to the next page or back
 	mediaPartSpeakerPage // the speakers' block, likewise
 	mediaPartLibrary     // the music library, to browse for more than the favorites
+	mediaPartOptions     // separate list of speakers and favorites
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
 type mediaSheet struct {
+	opened  *mediaOrigin
+	options bool
 	entity  string
 	name    string
 	lists   dashboard.MediaLists
@@ -158,35 +161,43 @@ func stateWord(state string) string {
 
 // openMedia puts the media sheet up for entity, and asks Home Assistant what it offers.
 func (d *Display) openMedia(entity string) bool {
+	return d.openMediaAt(entity, &mediaOrigin{})
+}
+
+func (d *Display) openMediaAt(entity string, opened *mediaOrigin) bool {
 	now, ok := sheets().MediaNow(entity)
 	if !ok {
 		return false
 	}
 	slog.Info("dashboard media sheet", "entity", entity)
 	d.mu.Lock()
-	d.dashMedia = &mediaSheet{entity: entity, name: now.Name, loading: true, grouped: map[string]bool{}, volume: -1}
+	d.dashMedia = &mediaSheet{opened: opened, entity: entity, name: now.Name, loading: true, grouped: map[string]bool{}, volume: -1}
 	d.mu.Unlock()
 	d.wake()
 	go func() {
 		lists, err := dashboard.LoadMedia(entity, now.Name)
-		d.mu.Lock()
-		if m := d.dashMedia; m != nil && m.entity == entity {
-			n := *m
-			n.lists, n.loading = lists, false
-			if err != nil {
-				n.problem = problemText(err)
-				slog.Warn("dashboard media sheet", "entity", entity, "err", err)
-			}
-			n.grouped = map[string]bool{}
-			for _, member := range lists.Members {
-				n.grouped[member] = true
-			}
-			d.dashMedia = &n
-		}
-		d.mu.Unlock()
-		d.wake()
+		d.mediaLoaded(opened, lists, err)
 	}()
 	return true
+}
+
+func (d *Display) mediaLoaded(opened *mediaOrigin, lists dashboard.MediaLists, err error) {
+	d.mu.Lock()
+	if m := d.dashMedia; m != nil && m.opened == opened {
+		n := *m
+		n.lists, n.loading = lists, false
+		if err != nil {
+			n.problem = problemText(err)
+			slog.Warn("dashboard media sheet", "entity", m.entity, "err", err)
+		}
+		n.grouped = map[string]bool{}
+		for _, member := range lists.Members {
+			n.grouped[member] = true
+		}
+		d.dashMedia = &n
+	}
+	d.mu.Unlock()
+	d.wake()
 }
 
 // mediaTap is a finger lifted at x, y while the media sheet is up, which the sheet always takes. It
@@ -199,11 +210,18 @@ func (d *Display) mediaTap(x, y int) bool {
 		return false
 	}
 	z, _, in := d.r.mediaAt(x, y)
+	if m.opened != nil && m.opened.tile > 0 && (z.player != m.opened || !m.canUse(z.kind)) {
+		return true
+	}
 	tap := func(entity, service string, data map[string]any) {
 		slog.Info("dashboard media", "entity", entity, "service", service)
 		sheetTap(dashboard.Action{Entity: entity, Service: service, Data: data})
 	}
 	switch {
+	case z.kind == mediaPartOptions:
+		d.editMedia(func(n *mediaSheet) { n.options = true })
+	case m.options && (!in || z.kind == mediaPartDone):
+		d.editMedia(func(n *mediaSheet) { n.options = false })
 	case !in || z.kind == mediaPartDone:
 		d.mu.Lock()
 		d.dashMedia = nil
@@ -247,7 +265,7 @@ func (d *Display) mediaTap(x, y int) bool {
 // whose level follows the finger, and the blocks of favorites and speakers are only swiped.
 func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
-	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext:
+	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""

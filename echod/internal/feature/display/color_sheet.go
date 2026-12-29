@@ -127,7 +127,7 @@ func (d *Display) sliderAt(x, y int) (sheetSlider, bool) {
 	}
 	z, _, in := d.r.mediaAt(x, y)
 	if in && z.kind == mediaPartVolume {
-		return sheetSlider{kind: mediaPartVolume, r: z.r, lo: 0, hi: 1}, true
+		return sheetSlider{player: z.player, kind: mediaPartVolume, r: z.r, lo: 0, hi: 1}, true
 	}
 	if in && z.kind == mediaPartSpeaker {
 		d.mu.Lock()
@@ -136,7 +136,7 @@ func (d *Display) sliderAt(x, y int) (sheetSlider, bool) {
 		if m != nil && z.index < len(m.lists.Speakers) {
 			sp := m.lists.Speakers[z.index]
 			if v := m.speakerVolume(sp.Entity); m.grouped[sp.Entity] && v >= 0 {
-				return sheetSlider{kind: mediaPartSpeaker, r: z.r, lo: 0, hi: 1, entity: sp.Entity, from: x, base: v}, true
+				return sheetSlider{player: z.player, kind: mediaPartSpeaker, r: z.r, lo: 0, hi: 1, entity: sp.Entity, from: x, base: v}, true
 			}
 		}
 	}
@@ -240,6 +240,14 @@ func (d *Display) sliderBegins(s sheetSlider) {
 // along it, and the light or the speaker follows it too (sendSlider); final, when the finger lifts,
 // sets where it ended.
 func (d *Display) slideSheet(s sheetSlider, x int, final bool) {
+	if s.player != nil {
+		d.mu.Lock()
+		same := d.dashMedia != nil && d.dashMedia.opened == s.player
+		d.mu.Unlock()
+		if !same {
+			return
+		}
+	}
 	if s.lamp != nil {
 		d.slideLamp(s, x, final)
 		return
@@ -373,7 +381,7 @@ func (d *Display) slide(s sheetSlider, value float64, final, late bool, gen uint
 			// No finger since, and the same light's or player's sheet still up (the media sheet is copied
 			// on each change, so it is known by its player).
 			same := c != nil && d.dashColor != nil && d.dashColor.Entity == c.Entity ||
-				m != nil && d.dashMedia != nil && d.dashMedia.entity == m.entity ||
+				m != nil && d.dashMedia != nil && d.dashMedia.entity == m.entity && d.dashMedia.opened == m.opened ||
 				fn != nil && d.dashFan != nil && d.dashFan.entity == fn.entity
 			again := same && d.sheetSent.gen == gen && !d.sheetSent.sent
 			d.mu.Unlock()
@@ -387,6 +395,12 @@ func (d *Display) slide(s sheetSlider, value float64, final, late bool, gen uint
 // sendSheet sends value to the light, speakers or fan of slider s on sheet c, m or fn.
 func (d *Display) sendSheet(s sheetSlider, value float64, final bool, c *dashboard.LightColor, m *mediaSheet, fn *fanSheet) {
 	kind := s.kind
+	if s.player != nil && (m == nil || m.opened != s.player) {
+		return
+	}
+	if m != nil && m.opened != nil && m.opened.tile > 0 && !m.canUse(kind) {
+		return
+	}
 	log := slog.Debug
 	if final {
 		log = slog.Info

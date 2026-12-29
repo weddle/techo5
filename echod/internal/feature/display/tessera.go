@@ -79,6 +79,13 @@ func (d *Display) tessScene(s *scene) {
 			}
 		}
 	}
+	// Do not keep an old player over a replaced page. The same entity
+	// can be present in several layouts with different input policies.
+	if m := d.dashMedia; m != nil && m.opened != nil && m.opened.tile > 0 {
+		if _, ok := m.sourceTile(v, s.tessPage); !ok {
+			d.dashMedia = nil
+		}
+	}
 }
 
 // tessSheets is the Tessera page's side of the sheets: what an entity is doing, from the tile that
@@ -204,10 +211,11 @@ func (tessSheets) SetPresetMode(entity, preset string) {
 }
 
 // tessSheet opens one of the remaining shared dashboard sheets.
-func (d *Display) tessSheet(entity string) bool {
+func (d *Display) tessSheet(tile *dashTile) bool {
+	entity := tile.entity
 	switch tesseraDomain(entity) {
 	case "media_player":
-		return d.openMedia(entity)
+		return d.openMediaAt(entity, &mediaOrigin{tile: tile.tess, rev: tile.tessRev})
 	case "alarm_control_panel":
 		return d.openAlarm(entity)
 	case "vacuum":

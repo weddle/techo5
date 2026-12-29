@@ -23,7 +23,7 @@ func (d *Display) tessDetail(t *dashTile) {
 		d.tessRobotSheet(t)
 		return
 	}
-	if !d.tessSheet(t.entity) && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
+	if !d.tessSheet(t) && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
 		d.wake()
 	}
 }

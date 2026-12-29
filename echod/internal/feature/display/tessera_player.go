@@ -1,0 +1,251 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"strconv"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+func (m *mediaSheet) sourceTile(v tessera.View, page int) (tessera.Placed, bool) {
+	if page >= 0 && page < len(v.Pages) {
+		for _, t := range v.Pages[page].Tiles {
+			if t.Entity != m.entity || t.Gone || t.Media == nil {
+				continue
+			}
+			if src := m.opened; src != nil && src.tile > 0 && (src.rev != v.Rev || t.I+1 != src.tile || t.Passive) {
+				continue
+			}
+			return t, true
+		}
+	}
+	return tessera.Placed{}, false
+}
+
+// Recheck a pressed key against the live player, including a release
+// delivered after a feature update or a replacement of the layout.
+func (m *mediaSheet) canUse(kind int) bool {
+	if kind == mediaPartDone {
+		return true
+	}
+	if m.opened == nil {
+		return false
+	}
+	t, ok := tessera.CurrentPlayer(m.opened.tile-1, m.entity, m.opened.rev)
+	if !ok {
+		return false
+	}
+	switch kind {
+	case mediaPartPrev:
+		return t.Media.Previous
+	case mediaPartPlay:
+		return t.Media.Play
+	case mediaPartNext:
+		return t.Media.Next
+	case mediaPartVolume:
+		return t.Volume >= 0
+	}
+	return true
+}
+
+// The Tessera detail page reuses the same controls and media actions as
+// the inline player. The optional Music Assistant lists are a separate
+// surface. Grouping a speaker is never a source-selection shortcut.
+func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now time.Time) {
+	if v == nil {
+		r.setMedia(nil, image.Rectangle{})
+		return
+	}
+	m, n := v.sheet, v.now
+	t, ok := m.sourceTile(layout, page)
+	if !ok {
+		if m.opened != nil && m.opened.tile > 0 {
+			r.setMedia(nil, image.Rectangle{})
+			return
+		}
+		t = tessera.Placed{Entity: m.entity, Name: n.Name, Volume: n.Volume, State: n.State, On: n.Playing(), Media: &tessera.Playback{Title: n.Title, Artist: n.Artist, State: stateWord(n.State), Previous: true, Play: true, Next: true}}
+	}
+	if m.volume >= 0 && t.Volume >= 0 {
+		t.Volume = m.volume
+	}
+	t.Controls = []string{"playback", "volume"}
+	p := r.tessPalette()
+	ground := lerp(p.bg, p.accent, .13)
+	p.card = lerp(ground, p.text, .09)
+	fillCanvas(r.dst, ground)
+	pad := min(32, max(5, min(r.w, r.h)/60))
+	b := r.dst.Rect.Inset(pad)
+	h := min(102, max(43, min(r.h*12/100, r.w/6)))
+	head := b
+	head.Max.Y = head.Min.Y + h
+	r.roundFill(head, float64(h)/2, p.card, p.card)
+	var zones []mediaZone
+	key := func(box image.Rectangle, id int, icon string) {
+		fill := lerp(p.card, p.text, .12)
+		a := box.Inset(max(2, h/19))
+		r.roundFill(a, float64(a.Dy())/2, fill, fill)
+		r.tessKeyIcon(icon, a, a.Dy()/2, p.text)
+		zones = append(zones, mediaZone{r: box, kind: id})
+	}
+	label := head
+	back := head
+	back.Max.X = back.Min.X + h
+	key(back, mediaPartDone, "arrow-left")
+	label.Min.X += h + pad
+	if m.lists.MusicAssistant && m.lists.Target != "" {
+		lib := head
+		lib.Min.X = lib.Max.X - h
+		key(lib, mediaPartLibrary, "playlist-music")
+		label.Max.X -= h
+	}
+	if !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "") {
+		settings := label
+		settings.Min.X = settings.Max.X - h
+		key(settings, mediaPartOptions, "speaker-multiple")
+		label.Max.X -= h
+	}
+	label.Max.X -= pad
+	// Keep the title optically centered when there is enough room.
+	if label.Dx() > h*3 {
+		margin := max(label.Min.X, r.w-label.Max.X)
+		label.Min.X, label.Max.X = margin, r.w-margin
+	}
+	title := t.Name
+	if title == "" {
+		title = n.Name
+	}
+	r.tessLine(label, title, min(40, h/2), true, p.text)
+	b.Min.Y = head.Max.Y + pad
+	pages, speakers := 0, 0
+	if m.options {
+		var extra []mediaZone
+		extra, pages, speakers = r.tessMusicChoices(b, m, p)
+		zones = append(zones, extra...)
+	} else {
+		if m.loading && b.Dy() >= 258 {
+			status := b
+			status.Max.Y = status.Min.Y + min(38, b.Dy()/12)
+			r.tessLine(status, mediaWord(3), status.Dy()*2/3, false, p.sub)
+			b.Min.Y = status.Max.Y
+		}
+		w := min(b.Dx(), max(min(b.Dx(), 380), b.Dx()*2/3))
+		b.Min.X += (b.Dx() - w) / 2
+		b.Max.X = b.Min.X + w
+		for _, item := range r.tessPlayerBody(b, t, p, ground, dashAdjusting{}, now) {
+			kind := mediaPartNone
+			switch item.ctl {
+			case "prev":
+				kind = mediaPartPrev
+			case "play":
+				kind = mediaPartPlay
+			case "next":
+				kind = mediaPartNext
+			case "slider":
+				kind = mediaPartVolume
+			}
+			zones = append(zones, mediaZone{r: item.r, kind: kind})
+		}
+	}
+	for i := range zones {
+		zones[i].player = m.opened
+	}
+	if z, ok := r.pressPart(zones, r.dst.Rect); ok && mediaPartActs(z, m) {
+		r.pressOnPart(z.r, p)
+	}
+	r.zmu.Lock()
+	r.mediaPages, r.mediaSpeakerPages = pages, speakers
+	r.mediaZones, r.mediaCard = zones, r.dst.Rect
+	r.zmu.Unlock()
+}
+
+// The same horizontal swipe that pages the native lists pages these two
+// groups independently. Keep full names whenever there is space for them.
+func (r *renderer) tessMusicChoices(body image.Rectangle, m mediaSheet, p dashPal) ([]mediaZone, int, int) {
+	var zones []mediaZone
+	gap := min(20, max(4, min(body.Dx(), body.Dy())/40))
+	choices := func(box image.Rectangle, heading string, kind, region, n, page int) int {
+		if n == 0 || box.Empty() {
+			return 0
+		}
+		top := box
+		top.Max.Y = box.Min.Y + min(64, max(21, box.Dy()/6))
+		box.Min.Y = top.Max.Y + gap
+		cols := min(4, max(1, box.Dx()/235))
+		rows := min(5, max(1, box.Dy()/63))
+		per := rows * cols
+		pages := (n + per - 1) / per
+		page = min(max(0, page), pages-1)
+		if pages > 1 {
+			heading += "   " + strconv.Itoa(page+1) + " / " + strconv.Itoa(pages)
+		}
+		r.tessLabel(top, heading, min(32, top.Dy()*3/4), true, p.text, false)
+		w := (box.Dx() + gap) / cols
+		h := min((box.Dy()+gap)/rows, 116)
+		for i := page * per; i < min(n, (page+1)*per); i++ {
+			j := i - page*per
+			x, y := box.Min.X+j%cols*w, box.Min.Y+j/cols*h
+			at := image.Rect(x, y, x+w-gap, y+h-gap)
+			var name, icon string
+			var active bool
+			level := -1.
+			if kind == mediaPartSpeaker {
+				sp := m.lists.Speakers[i]
+				name, icon, active = sp.Name, "speaker", m.grouped[sp.Entity]
+				level = m.speakerVolume(sp.Entity)
+				if active {
+					icon = "check-circle"
+				}
+			} else {
+				name, icon = m.lists.Favorites[i].Name, "heart-outline"
+				active = m.lit == i && time.Now().Before(m.litUntil)
+			}
+			fill, ink := p.card, p.text
+			if active {
+				fill, ink = p.accent, p.bg
+			}
+			rad := float64(min(22, at.Dy()/3))
+			r.roundFill(at, rad, fill, fill)
+			if level >= 0 {
+				r.roundFillClip(at, rad, at.Min.X+int(float64(at.Dx())*clamp01(level)), lerp(fill, ink, .13))
+			}
+			label := at.Inset(max(2, gap/2))
+			if label.Dx() > 112 {
+				s := min(label.Dx()/4, label.Dy(), 58)
+				mark := label
+				mark.Max.X = mark.Min.X + s
+				r.tessKeyIcon(icon, mark, s*2/3, ink)
+				label.Min.X = mark.Max.X + gap/2
+			}
+			r.tessLabel(label, name, min(30, label.Dy()*2/3), true, ink, false)
+			zones = append(zones, mediaZone{r: at, kind: kind, index: i})
+		}
+		zones = append(zones, mediaZone{r: box, kind: region})
+		return pages
+	}
+	speakers, favorites := body, body
+	if len(m.lists.Speakers) > 0 && len(m.lists.Favorites) > 0 {
+		if body.Dy() < 240 && body.Dx() > 460 {
+			speakers.Max.X -= body.Dx()/2 + gap
+			favorites.Min.X = speakers.Max.X + 2*gap
+		} else {
+			speakers.Max.Y -= body.Dy()/2 + gap
+			favorites.Min.Y = speakers.Max.Y + 2*gap
+		}
+	}
+	groups := choices(speakers, mediaWord(1), mediaPartSpeaker, mediaPartSpeakerPage, len(m.lists.Speakers), m.speakerPage)
+	favs := choices(favorites, mediaWord(0), mediaPartFavorite, mediaPartPage, len(m.lists.Favorites), m.page)
+	if groups+favs == 0 {
+		word := mediaWord(4)
+		if m.problem != "" {
+			word = tr("tessera_unavailable")
+		}
+		if m.problem == mediaWord(10) {
+			word = mediaWord(10)
+		}
+		r.tessLine(body, word, 32, false, p.sub)
+	}
+	return zones, favs, groups
+}

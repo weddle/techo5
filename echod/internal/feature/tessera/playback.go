@@ -12,6 +12,21 @@ type Playback struct {
 	Updated                     int64
 }
 
+// CurrentPlayer checks a player's capabilities again on release. Only
+// read the originating tile, even when a slider generates frequent events.
+func CurrentPlayer(i int, entity, revision string) (Placed, bool) {
+	s := current.Load()
+	if s == nil {
+		return Placed{}, false
+	}
+	_, t, rev, ok := s.tile(i, entity, time.Now())
+	if !ok || rev != revision {
+		return Placed{}, false
+	}
+	p := describe(t, tileOptions(t), screenLang())
+	return p, p.Media != nil && !p.Passive
+}
+
 func playback(t Tile, o options, a map[string]any, lang string) *Playback {
 	x := attrs(t.X)
 	p := &Playback{

@@ -75,19 +75,28 @@ type colorZone struct {
 	key           string
 }
 
+// mediaOrigin is new for each opening so delayed results and held gestures
+// cannot affect another player, even on reopening the same tile.
+type mediaOrigin struct {
+	tile int // one-based Tessera index, zero on the native dashboard
+	rev  string
+}
+
 // mediaZone is a part of the media sheet where it was drawn (media_sheet.go); index is the favorite's
 // or the speaker's.
 type mediaZone struct {
-	r     image.Rectangle
-	kind  int
-	index int
-	id    string // what the part stands for, where an index alone could point at another by the next frame
+	player *mediaOrigin
+	r      image.Rectangle
+	kind   int
+	index  int
+	id     string // what the part stands for, where an index alone could point at another by the next frame
 }
 
 // sheetSlider is a slider on a sheet where it was drawn: the color sheet's band of whites or of
 // colors, the media sheet's volume, or a grouped speaker's volume along its button, from lo at its
 // left end to hi at its right.
 type sheetSlider struct {
+	player   *mediaOrigin
 	lamp     *dashboard.LightColor
 	vertical bool
 	kind     int // colorPartWhite, colorPartHue, mediaPartVolume, mediaPartSpeaker or fanPartSpeed

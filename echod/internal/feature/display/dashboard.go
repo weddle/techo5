@@ -659,7 +659,7 @@ func (r *renderer) dashboardPage(s scene) {
 		} else {
 			r.colorSheet(s.dashColor, dashboard.Theme{})
 		}
-		r.mediaSheet(s.dashMedia, dashboard.Theme{})
+		r.tessPlayer(s.dashMedia, s.tessera, s.tessPage, s.now)
 		r.climateSheet(s.dashClimate, dashboard.Theme{})
 		r.fanSheet(s.dashFan, dashboard.Theme{})
 		r.alarmSheet(s.dashAlarm, dashboard.Theme{})
