@@ -105,7 +105,7 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 		}
 		if active {
 			reverse := w.Closes == "bottom" || w.Kind == "awning"
-			track := r.tessWindowGrip(main, opening, reverse, !blind)
+			track := r.tessWindowGrip(main, opening, reverse, !blind, false)
 			add(main, track, t.Level, reverse)
 		}
 	}
@@ -117,7 +117,7 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 		r.tessBlind(sample, t.Face, card, ink, 0, slats, true, now)
 		// The handle follows raw travel. A 50%-open blind can have
 		// matching visible slats at two different motor positions.
-		add(sample, r.tessWindowGrip(sample, v, false, true), t.Tilt, false)
+		add(sample, r.tessWindowGrip(sample, v, false, true, false), t.Tilt, false)
 	}
 	if keys {
 		list := t.Keys["buttons"]
@@ -143,8 +143,8 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 }
 
 // Return precisely the screen interval traversed by the grip's centre.
-func (r *paint) tessWindowGrip(b image.Rectangle, value float64, reverse, rail bool) image.Rectangle {
-	radius := min(40, max(8, min(b.Dx(), b.Dy())/11))
+func (r *paint) tessWindowGrip(b image.Rectangle, value float64, reverse, rail, moving bool) image.Rectangle {
+	radius := min(28, max(8, min(b.Dx(), b.Dy())/11))
 	track := b
 	x := (b.Min.X + b.Max.X) / 2
 	if rail {
@@ -154,6 +154,9 @@ func (r *paint) tessWindowGrip(b image.Rectangle, value float64, reverse, rail b
 	in := radius + max(1, radius/3)
 	track.Min.Y += in
 	track.Max.Y -= in
+	if moving {
+		return track
+	}
 	f := tessFrac(value, 0, 100)
 	if !reverse {
 		f = 1 - f
@@ -172,6 +175,42 @@ func (r *paint) tessWindowGrip(b image.Rectangle, value float64, reverse, rail b
 // Draw directly at tile resolution. Natural light follows the sunrise and
 // sunset sent for this tile, without fetching or caching picture assets.
 func (r *paint) tessBlind(b image.Rectangle, f *tessera.Face, card, cloth color.RGBA, position, tilt float64, sample bool, now time.Time) {
+	pane, frame := r.tessWindowPane(b, f, card, cloth, now)
+	short := min(b.Dx(), b.Dy())
+	edge, light := lerp(cloth, card, .28), lerp(cloth, color.RGBA{255, 255, 255, 255}, .14)
+	if f.Style == "flat" {
+		edge, light = cloth, cloth
+	}
+	// As the blind rises, blades collect beneath the last extended
+	// slat. Keep the fabric clear of the opening and the side jambs.
+	top := min(24, max(6, b.Dy()/12))
+	step := min(40, max(4, short/8, b.Dy()/24))
+	blade := max(2, int(float64(step)*(1-.87*clamp01(tilt/100))))
+	y0 := b.Min.Y + top
+	if sample {
+		y0 = pane.Min.Y
+	}
+	end := y0 + int(math.Round(float64(pane.Max.Y-y0)*(1-clamp01(position/100))))
+	lip := max(2, top/3)
+	for y := y0; y < end; y += step {
+		r.roundFill(image.Rect(pane.Min.X, y, pane.Max.X, min(end, y+blade)), 0, light, edge)
+	}
+	if sample {
+		return
+	}
+	if end > y0 {
+		for _, x := range []int{pane.Min.X + pane.Dx()/6, pane.Max.X - pane.Dx()/6} {
+			for y := y0; y < end; y++ {
+				r.blendAt(x, y, frame, .56)
+			}
+		}
+		r.roundFill(image.Rect(pane.Min.X, max(y0, end-lip), pane.Max.X, end), 1, light, edge)
+	}
+	header := image.Rect(b.Min.X, b.Min.Y, b.Max.X, y0)
+	r.roundFill(header, float64(top)/2, light, edge)
+}
+
+func (r *paint) tessWindowPane(b image.Rectangle, f *tessera.Face, card, cloth color.RGBA, now time.Time) (image.Rectangle, color.RGBA) {
 	short := min(b.Dx(), b.Dy())
 	rim := max(2, min(12, short/23))
 	frame := lerp(card, color.RGBA{113, 115, 128, 255}, .54)
@@ -215,35 +254,5 @@ func (r *paint) tessBlind(b image.Rectangle, f *tessera.Face, card, cloth color.
 			r.fillRect(image.Rect(x, y0, x+max(1, rim/2), pane.Max.Y), frame)
 		}
 	}
-	edge, light := lerp(cloth, card, .28), lerp(cloth, color.RGBA{255, 255, 255, 255}, .14)
-	if f.Style == "flat" {
-		edge, light = cloth, cloth
-	}
-	// As the blind rises, blades collect beneath the last extended
-	// slat. Keep the fabric clear of the opening and the side jambs.
-	top := min(24, max(6, b.Dy()/12))
-	step := min(40, max(4, short/8, b.Dy()/24))
-	blade := max(2, int(float64(step)*(1-.87*clamp01(tilt/100))))
-	y0 := b.Min.Y + top
-	if sample {
-		y0 = pane.Min.Y
-	}
-	end := y0 + int(math.Round(float64(pane.Max.Y-y0)*(1-clamp01(position/100))))
-	lip := max(2, top/3)
-	for y := y0; y < end; y += step {
-		r.roundFill(image.Rect(pane.Min.X, y, pane.Max.X, min(end, y+blade)), 0, light, edge)
-	}
-	if sample {
-		return
-	}
-	if end > y0 {
-		for _, x := range []int{pane.Min.X + pane.Dx()/6, pane.Max.X - pane.Dx()/6} {
-			for y := y0; y < end; y++ {
-				r.blendAt(x, y, frame, .56)
-			}
-		}
-		r.roundFill(image.Rect(pane.Min.X, max(y0, end-lip), pane.Max.X, end), 1, light, edge)
-	}
-	header := image.Rect(b.Min.X, b.Min.Y, b.Max.X, y0)
-	r.roundFill(header, float64(top)/2, light, edge)
+	return pane, frame
 }

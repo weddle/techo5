@@ -714,7 +714,7 @@ func words(lang, domain, state string, a map[string]any) string {
 			return fmt.Sprintf("%s · %d%%", say("tessera_on"), int(b/255*100+0.5))
 		}
 	case "cover":
-		if p, ok := num(a, "current_position"); ok && state == "open" {
+		if p, ok := coverPercent(a, "current_position"); ok && state == "open" {
 			return fmt.Sprintf("%s · %d%%", say("tessera_open"), int(p+0.5))
 		}
 	case "fan":
@@ -841,7 +841,7 @@ func level(domain, state string, a map[string]any) *Level {
 		if accessCover(a) {
 			return nil
 		}
-		if p, ok := num(a, "current_position"); ok && feature(a, coverPosition, true) {
+		if p, ok := coverPercent(a, "current_position"); ok && feature(a, coverPosition, true) {
 			return &Level{Kind: "position", Value: p, Min: 0, Max: 100, Step: 1}
 		}
 	case "humidifier":
@@ -1134,10 +1134,7 @@ func defaultIcon(domain, state string, a map[string]any) string {
 		}
 		return pick("checkbox-marked-circle", "checkbox-blank-circle-outline")
 	case "cover":
-		if state == "closed" {
-			return "window-shutter"
-		}
-		return "window-shutter-open"
+		return coverIcon(str(a, "device_class"), state)
 	case "lock":
 		if state == "locked" {
 			return "lock"

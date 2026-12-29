@@ -274,6 +274,10 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		return
 	}
 	if v.Panel != nil {
+		if v.Panel.Tile.CoverInfo != nil {
+			r.tessWindowCard(v.Panel, v.Rev, adj, pal, now)
+			return
+		}
 		if r.tessInformation(v.Panel, v.Rev, pal, now) {
 			return
 		}

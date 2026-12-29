@@ -25,6 +25,7 @@ type ControlData struct {
 	Commands       []ControlKey
 	Keys           map[string][]ControlKey
 	Tilt           *Level
+	CoverInfo      *CoverReadings `json:"-"`
 	NoInline       bool
 	Presets        []Preset
 	Robot          *VacuumTile

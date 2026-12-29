@@ -127,3 +127,31 @@ func TestCoverRowsFollowFabricDirection(t *testing.T) {
 		}
 	}
 }
+
+// A position in the header is never itself permission to move a cover.
+func TestCoverReadings(t *testing.T) {
+	for _, tc := range []struct {
+		a, icon   string
+		pos, tilt float64
+		battery   int
+	}{
+		{`{"device_class":"garage","current_position":32,"current_tilt_position":12,"battery_level":19,"supported_features":255}`, "garage-open", 32, -1, 19},
+		{`{"device_class":"blind","current_position":-1,"current_tilt_position":101,"battery_level":900,"supported_features":255}`, "blinds-open", -1, -1, -1},
+		{`{"device_class":"curtain","current_position":55,"current_tilt_position":35,"supported_features":3,"battery_level":0}`, "curtains", 55, 35, 0},
+		{`{"device_class":"gate","current_position":40,"supported_features":3}`, "gate-open", 40, -1, -1},
+	} {
+		s := screenOf(t, [5]string{"cover.test", "open", tc.a, `{"tilt_open":"50"}`, ""})
+		p := s.View(time.Now()).Pages[0].Tiles[0]
+		r := p.CoverInfo
+		if p.Icon != tc.icon || r == nil || r.Tilt != tc.tilt || r.Position != tc.pos || r.Battery != tc.battery || p.Level != nil || p.Tilt != nil {
+			t.Errorf("%s icon %s, readings %+v, unexpected controls %v %v", tc.icon, p.Icon, r, p.Level, p.Tilt)
+		}
+	}
+	for _, raw := range []string{`{"supported_features":"4"}`, `{"supported_features":4.2}`, `{"supported_features":-1}`} {
+		s := screenOf(t, [5]string{"cover.bad", "open", raw, `{"controls":"buttons"}`, ""})
+		p := s.View(time.Now()).Pages[0].Tiles[0]
+		if p.CoverInfo != nil || !p.Passive || len(panelRows(p)) != 0 {
+			t.Error("malformed features exposed motor controls")
+		}
+	}
+}

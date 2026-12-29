@@ -52,13 +52,13 @@ func (w *Window) SlatOpening(v float64) float64 {
 
 func coverWindow(t Tile, o options) *Face {
 	a := attrs(t.A)
-	position, hasPosition := num(a, "current_position")
-	tilt, hasTilt := num(a, "current_tilt_position")
+	position, hasPosition := coverPercent(a, "current_position")
+	tilt, hasTilt := coverPercent(a, "current_tilt_position")
 	if !hasPosition && !hasTilt {
 		return nil
 	}
 	kind, closes := coverDesign(a, o)
-	if hasTilt && (!hasPosition || o.Controls == "tilt") {
+	if hasTilt && !hasPosition {
 		kind, closes, position = "blind", "top", 0
 	}
 	window := &Window{Kind: kind, Closes: closes, Fabric: o.Fabric, Position: position, Tilt: -1, MiddleOpen: o.TiltOpen == "50"}

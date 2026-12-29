@@ -104,7 +104,25 @@ func (c *tessInfo) statusHeader(title, status string, keys ...infoKey) image.Rec
 	for j := len(keys) - 1; j >= 0; j-- {
 		x := name.Max.X
 		y := (inner.Min.Y + inner.Max.Y - size) / 2
-		c.button(image.Rect(x-w, y, x, y+size), keys[j])
+		slot := image.Rect(x-w, y, x, y+size)
+		if k := keys[j]; k.id == "" {
+			// A readout reserves header space without becoming a button.
+			ink := c.pal.sub
+			if k.active {
+				ink = tessLegible(swatches["red"], c.pal.card, c.pal)
+			}
+			icon, label := slot, slot
+			if w > size {
+				icon.Max.X = icon.Min.X + size*2/3
+				label.Min.X = icon.Max.X
+			} else {
+				icon, label = tessBand(slot, 0, 53), tessBand(slot, 53, 100)
+			}
+			c.tessKeyIcon(k.icon, icon, min(40, size/2), ink)
+			c.tessLine(label, k.text, min(28, size/2), true, ink)
+		} else {
+			c.button(slot, k)
+		}
 		name.Max.X = x - w - c.gap
 	}
 	if margin := max(name.Min.X, c.w-name.Max.X); c.w-2*margin >= max(96, c.w/5) {
