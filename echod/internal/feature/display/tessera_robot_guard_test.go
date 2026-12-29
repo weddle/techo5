@@ -148,3 +148,33 @@ func TestTesseraRobotSheetRechecksDrawnAction(t *testing.T) {
 		t.Fatal("a room selection started the whole robot")
 	}
 }
+
+// Check a previously drawn speed against fresh sensor values without
+// sending input. The sheet and its service guard share this list.
+func TestTesseraRobotSheetCurrentSpeed(t *testing.T) {
+	wakeRig(t, true)
+	const attrs = `{"supported_features":32,"fan_speed_list":["low","high"]}`
+	const mode = `{"mode":{"e":"select.robot","s":"cycle","o":["cycle"],"l":["Programme"],"r":"`
+	s := vacuumSheet{entity: "vacuum.robot", opened: &sheetOrigin{tile: 1}}
+	for _, tc := range []struct {
+		role, attributes string
+		allowed          bool
+	}{
+		{"v", attrs, true}, {"m", attrs, false}, {"a", attrs, false},
+		{"b", attrs, true}, {"v", `{"supported_features":0,"fan_speed_list":["low"]}`, false},
+		{"v", `{"supported_features":32}`, false},
+	} {
+		l := tessOneControl(s.entity, "docked", tc.attributes, `{}`, mode+tc.role+`"}}`)
+		tessera.Preview(l, 4, 2)
+		s.opened.rev = l.Rev
+		now, ok := s.robotNow()
+		if !ok || slices.Contains(now.speeds(), "low") != tc.allowed || now.options {
+			t.Fatalf("role %s: stale speed or unexpected linked options", tc.role)
+		}
+		zones, card, screen := vacuumPartsOn(image.Pt(240, 240), &vacuumView{now: now})
+		counts := checkDialog(t, screen, card, zones)
+		if (counts[vacuumPartSpeed] > 0) != tc.allowed || counts[vacuumPartSpeedMore] != 0 {
+			t.Fatalf("role %s: unexpected speed keys %v", tc.role, counts)
+		}
+	}
+}

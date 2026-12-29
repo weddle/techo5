@@ -88,3 +88,91 @@ func TestTesseraRobotSettingsValidateSource(t *testing.T) {
 		t.Fatal("robot settings opened during active run")
 	}
 }
+
+// The device reports fan choices even while mopping. Its own attributes
+// can also carry a fallback list, which must obey the same mode.
+func TestVacuumSheetSuctionByMode(t *testing.T) {
+	s := liveRobot(t, "buttons", "docked", true)
+	const fan = `"fan":{"o":["low","high"],"l":["Quiet","Powerful"]}`
+	const fields = `{"supported_features":32,"fan_speed_list":["fallback"],"techo5_fan_speeds":["fake"],"techo5_fan_words":["Fake"]}`
+	for _, tc := range []struct {
+		name, mode, roles, state string
+		speeds, water            bool
+	}{
+		{"both", "mix", "abmv", "docked", true, true},
+		{"mop", "wet", "abmv", "docked", false, true},
+		{"auto", "smart", "abmv", "docked", false, false},
+		{"dry", "dry", "abmv", "docked", true, false},
+		{"mopping now", "wet", "abmv", "cleaning", false, false},
+		{"vacuuming now", "dry", "abmv", "cleaning", true, false},
+		{"unmatched", "other", "abmv", "docked", false, false},
+		{"missing role", "dry", "abm", "docked", false, false},
+		{"invalid role", "dry", "ab?v", "docked", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := `{"mode":{"e":"select.mode","s":"` + tc.mode + `","o":["smart","mix","wet","dry"],"l":["Auto","Both","Mop","Vacuum"],"r":"` + tc.roles + `"},` + fan + `,"water":{"e":"select.water","s":"mid","o":["mid"],"l":["Medium"]}}`
+			s.recv.with(func(l *Layout) {
+				robot := &l.Tiles[0]
+				robot.A, robot.X, robot.State = json.RawMessage(fields), json.RawMessage(x), tc.state
+			})
+			_, a, ok := SheetEntity(0, "vacuum.demo", rev1)
+			if !ok {
+				t.Fatal("lost the vacuum card")
+			}
+			if tc.speeds {
+				speeds, _ := a["techo5_fan_speeds"].([]any)
+				words, _ := a["techo5_fan_words"].([]any)
+				if len(speeds) != 2 || speeds[0] != "low" || len(words) != 2 || words[0] != "Quiet" {
+					t.Fatal("lost fan choices or translated labels")
+				}
+			} else if a["techo5_fan_speeds"] != nil || a["techo5_fan_words"] != nil || a["fan_speed_list"] != nil {
+				t.Fatal("the mode left a speed source available")
+			}
+			choices := s.View(time.Now()).Pages[0].Tiles[0].VacuumSettings
+			if (len(choices) == 5) != tc.water {
+				t.Fatal("unexpected water choices")
+			}
+		})
+	}
+}
+
+// A direct fan command uses the robot, never the mode select. Disabling
+// linked edits must neither hide its own supported speeds nor free it
+// from the current mode. A stale report cannot keep those speeds alive.
+func TestVacuumSheetSpeedScope(t *testing.T) {
+	s := liveRobot(t, "buttons", "docked", false)
+	update := func(seq int, mode string) {
+		t.Helper()
+		body := `"op":"state","i":0,"entity":"vacuum.demo","state":"docked","a":{"supported_features":32,"fan_speed_list":["low"]}`
+		if mode != "" {
+			body += `,"x":` + strings.Replace(robotOptions, `"s":"vac_and_mop"`, `"s":"`+mode+`"`, 1)
+		}
+		if a := s.recv.Receive(packet(seq, rev1, body)); a.Status != StatusSynced {
+			t.Fatal(a.Status)
+		}
+	}
+	check := func(speeds bool) {
+		t.Helper()
+		_, a, ok := SheetEntity(0, "vacuum.demo", rev1)
+		if !ok || (a["fan_speed_list"] != nil) != speeds || a["techo5_vacuum_options"] != false {
+			t.Fatalf("expected speed availability %v without linked options", speeds)
+		}
+	}
+	update(5, "vacuum")
+	check(true)
+	update(6, "mop")
+	check(false)
+	update(7, "") // a legacy row with only the robot's speed list
+	check(true)
+	update(8, "vac_and_mop")
+	check(true)
+	if _, _, ok := SheetEntity(0, "vacuum.demo", "other"); ok {
+		t.Fatal("accepted another layout")
+	}
+	s.recv.with(func(l *Layout) { s.recv.feed.lost = true })
+	check(false)
+	s.recv.with(func(l *Layout) { l.Tiles[0].O = json.RawMessage(`{"tap":"none"}`) })
+	if _, _, ok := SheetEntity(0, "vacuum.demo", rev1); ok {
+		t.Fatal("opened a view-only vacuum")
+	}
+}

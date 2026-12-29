@@ -654,6 +654,16 @@ func SheetEntity(i int, id, revision string) (string, map[string]any, bool) {
 				options = len(panelRows(p)) > 0
 			}
 		}
+		// A restored or stale feed cannot confirm the current cleaning mode.
+		if !s.preview {
+			live := false
+			s.recv.with(func(l *Layout) {
+				live = t.linked && l != nil && l.Rev == rev && !s.recv.feedStale(time.Now())
+			})
+			if !live {
+				clearVacuumSpeeds(a)
+			}
+		}
 		a["techo5_vacuum_battery"] = battery
 		a["techo5_vacuum_charging"] = charging
 		a["techo5_vacuum_options"] = options
@@ -717,7 +727,9 @@ func entityState(t Tile) (string, map[string]any, bool) {
 		delete(a, "techo5_rooms")
 		delete(a, "techo5_floors")
 		delete(a, "techo5_unmapped")
-		vacuumExtras(attrs(t.X), a)
+		x := attrs(t.X)
+		vacuumSuction(x, a)
+		vacuumExtras(x, a)
 	}
 	if domain(id) == "light" && str(a, "color_mode") == "" {
 		// The add-on sends a light's white only while it is on one, and its hue whatever it is on.
@@ -874,20 +886,9 @@ func snap(v float64, l Level) float64 {
 	return min(max(math.Round(v*1e6)/1e6, l.Min), l.Max)
 }
 
-// vacuumExtras puts what the add-on sends a vacuum's tile beyond its attributes into a, for its sheet:
-// the suction speeds it offers with their words (fan: o the speeds, l their words), and, to a screen
-// that says vacuum_card, the rooms linked to the robot's segments (vc: rooms [area id, name, icon, floor],
-// floors, unmapped). A room's icon comes as its place in the icon font, written as a number, and goes on
-// as an mdi name.
+// vacuumExtras puts the robot's rooms, floors and unmapped marker into
+// the sheet's attributes. Convert each room icon from a number to a name.
 func vacuumExtras(x, a map[string]any) {
-	if fan, ok := x["fan"].(map[string]any); ok {
-		if o, ok := fan["o"].([]any); ok && len(o) > 0 {
-			a["techo5_fan_speeds"] = o
-			if l, ok := fan["l"].([]any); ok {
-				a["techo5_fan_words"] = l
-			}
-		}
-	}
 	vc, ok := x["vc"].(map[string]any)
 	if !ok {
 		return
