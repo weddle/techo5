@@ -76,6 +76,14 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 	side := b.Dx() >= 2*b.Dy() && b.Dx() >= 166
 	if side {
 		head.Max.X = head.Min.X + min(b.Dx()*2/5, b.Dx()-gap-92)
+		// Leave the middle of a wide single-row tile on its body. The
+		// first step, motor or transport key belongs in the right half.
+		if len(rows) == 1 && t.Rows == 1 && b.Dx() >= 224 {
+			switch rows[0] {
+			case "stepper", "buttons", "playback", "setpoint":
+				head.Max.X = head.Min.X + b.Dx()*53/100
+			}
+		}
 		body.Min.X = head.Max.X + gap
 	} else {
 		body.Min.Y += max(16, min(68, b.Dy()/5)) + gap
@@ -158,7 +166,13 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 			title.Value = ""
 		}
 	}
-	r.tessKeyHeader(head, title, pal, card, adj, now)
+	if side && t.Rows == 1 && !t.Confirm && t.Face != nil && t.Face.Window != nil {
+		// A one-row cover uses the entity badge next to its travel
+		// keys. Reserve the window drawing for its larger layouts.
+		r.tessEntityRow(head, title, pal, card)
+	} else {
+		r.tessKeyHeader(head, title, pal, card, adj, now)
+	}
 	var zones []dashTile
 	for _, g := range groups {
 		lo := 0

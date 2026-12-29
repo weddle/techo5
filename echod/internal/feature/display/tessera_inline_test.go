@@ -42,6 +42,34 @@ func inlineTiles() []inlineExample {
 	return examples
 }
 
+func TestTesseraWideCenterBelongsToTheTile(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, tc := range []struct {
+		entity, state, a, controls string
+		count                      int
+	}{
+		{"number.volume", "30", `{"min":0,"max":100,"step":1}`, "stepper", 2},
+		{"cover.shade", "open", `{"current_position":60,"supported_features":15}`, "buttons", 3},
+		{"media_player.living", "playing", `{"media_title":"Song","supported_features":16433}`, "playback", 3},
+	} {
+		l := tessOneControl(tc.entity, tc.state, tc.a, `{"size":"wide","controls":"`+tc.controls+`"}`, "")
+		tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+		for _, sz := range []image.Point{{256, 100}, {383, 136}, {450, 164}, {618, 232}, {933, 221}, {956, 325}} {
+			b := image.Rectangle{Max: sz}
+			r := newRenderer(image.NewRGBA(b))
+			keys := r.tessTile(b, tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+			if len(keys) != tc.count {
+				t.Fatalf("%s %v: %d keys", tc.entity, sz, len(keys))
+			}
+			for _, k := range keys {
+				if k.r.Min.X <= sz.X/2 || !k.r.In(b) || min(k.r.Dx(), k.r.Dy()) < tessMinKey {
+					t.Errorf("%s %v: %s misplaced at %v", tc.entity, sz, k.ctl, k.r)
+				}
+			}
+		}
+	}
+}
+
 func TestTesseraInlineEverySpan(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	examples := inlineTiles()

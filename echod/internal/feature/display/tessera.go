@@ -707,6 +707,11 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		if extra := a.Dx() - a.Dy()*7; extra > 0 {
 			a.Min.X, a.Max.X = a.Min.X+extra/2, a.Max.X-extra/2
 		}
+		if a.Dx() >= 132 && a.Dy() >= 36 {
+			track := lerp(card, pal.sub, .075)
+			r.roundFill(a, float64(min(a.Dx(), a.Dy()))/2, track, track)
+			a = a.Inset(min(5, a.Dy()/16))
+		}
 		w := min(a.Dy()*3/2, max(min(tessMinKey, a.Dx()/3), a.Dx()/4))
 		down, up := image.Rect(a.Min.X, a.Min.Y, a.Min.X+w, a.Max.Y), image.Rect(a.Max.X-w, a.Min.Y, a.Max.X, a.Max.Y)
 		prev, next := "down", "up"
