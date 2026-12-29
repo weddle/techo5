@@ -89,17 +89,32 @@ func clearVacuumSpeeds(a map[string]any) {
 }
 
 func vacuumSuction(x, a map[string]any) {
+	delete(a, "techo5_vacuum_mode")
+	delete(a, "techo5_vacuum_auto")
 	delete(a, "techo5_fan_speeds")
 	delete(a, "techo5_fan_words")
+	fan, _ := x["fan"].(map[string]any)
+	speeds, _ := fan["o"].([]any)
 	if value, present := x["mode"]; present {
 		mode, ok := readVacuumSelect(value, true)
+		if ok {
+			a["techo5_vacuum_mode"] = mode.label
+			// Describe both automatic adjustments only for a robot that
+			// actually reports both. Do not expose either select here.
+			if mode.role == 'a' && len(speeds) > 0 {
+				water, valid := readVacuumSelect(x["water"], false)
+				a["techo5_vacuum_auto"] = valid && water.entity != mode.entity && slices.ContainsFunc(speeds, func(v any) bool {
+					_, named := presetWord(v)
+					return named
+				})
+			}
+		}
 		if !ok || mode.role != 'v' && mode.role != 'b' {
 			clearVacuumSpeeds(a)
 			return
 		}
 	}
-	fan, _ := x["fan"].(map[string]any)
-	if speeds, ok := fan["o"].([]any); ok && len(speeds) > 0 {
+	if len(speeds) > 0 {
 		a["techo5_fan_speeds"] = speeds
 		if labels, ok := fan["l"].([]any); ok {
 			a["techo5_fan_words"] = labels

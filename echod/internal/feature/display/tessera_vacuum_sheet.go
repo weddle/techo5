@@ -67,6 +67,16 @@ func (d *tessDialog) vacuumKey(at image.Rectangle, k vacuumKey) {
 	d.label(at, k.word, px, 2, true, true, ink)
 }
 
+func (c vacuumNow) modeSummary() string {
+	if c.mode == "" {
+		return ""
+	}
+	if c.autoLevels && c.offers(vacuumFanSpeed) {
+		return c.mode + " · " + vacuumWord("auto_levels")
+	}
+	return vacuumWord("cleaning_mode") + " · " + c.mode
+}
+
 // On compact sheets each applicable section gets a usable row before
 // extra rows are spent on more choices. A page turn occupies a real cell.
 // Neither a long list nor changing selections can displace Done.
@@ -94,6 +104,14 @@ func (r *renderer) vacuumDialog(v *vacuumView, pal dashPal) {
 	head := min(112, max(40, min(w, r.h)/6))
 	maxRows := mainRows + footer + wantFloors + wantSpeeds + wantRooms
 	h := head + max(1, maxRows)*min(116, max(68, w/7)) + headCount*40 + min(88, max(24, w/10))
+	summary, modeH := c.modeSummary(), 0
+	if summary != "" {
+		modeH = max(24, head/2)
+		if c.autoLevels && w < 420 {
+			modeH = 36 // room for a two-line explanation
+		}
+		h += modeH
+	}
 	d := r.tessDialog(w, h, pal, false)
 
 	name := c.Name
@@ -103,6 +121,12 @@ func (r *renderer) vacuumDialog(v *vacuumView, pal dashPal) {
 	state := vacuumWord(c.State)
 	if c.battery != "" {
 		state += " · " + c.battery
+	}
+	// Prefer a separate mode line. Fold it into the status on a crowded
+	// sheet before shrinking a single action below its minimum size.
+	if modeH > 0 && d.body.Dy()-head-modeH-d.gap < rows*(tessMinKey+d.gap) {
+		state += " · " + c.mode
+		modeH = 0
 	}
 	left := d.body.Min.X
 	if c.charging || d.body.Dx() > 420 {
@@ -117,6 +141,12 @@ func (r *renderer) vacuumDialog(v *vacuumView, pal dashPal) {
 	}
 	d.header(head, name, state, vacuumWord("done"), vacuumPartDone, false)
 	d.body.Min.X = left
+	if modeH > 0 {
+		at := d.body
+		at.Max.Y = at.Min.Y + modeH
+		d.label(at, summary, min(28, modeH), 2, true, true, pal.sub)
+		d.body.Min.Y = at.Max.Y + d.gap
+	}
 	if rows == 0 {
 		r.finishVacuum(d.zones, d.card, pal)
 		return

@@ -74,8 +74,9 @@ type vacuumNow struct {
 	// Tessera assigns both keys from the tile's transport policy.
 	fromTile          bool
 	run, other        string
-	battery           string
+	battery, mode     string
 	charging, options bool
+	autoLevels        bool
 	// Speed is its suction speed, Speeds the ones it offers and SpeedWords their words, as the add-on
 	// names them (empty where it names none).
 	Speed              string
@@ -309,6 +310,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Cleaning", "docked": "Docked", "idle": "Idle", "paused": "Paused", "returning": "Returning",
 		"error": "Error", "unavailable": "Unavailable", "unknown": "Unknown",
 		"spot": "Spot", "locate": "Locate", "suction": "Suction", "rooms": "Rooms", "more": "More",
+		"cleaning_mode": "Mode", "auto_levels": "Automatic suction and water",
 		"clean_one": "Clean 1 room", "clean_many": "Clean %d rooms", "other_areas": "Other areas",
 		"pick":     "Tap rooms in cleaning order",
 		"unlinked": "To clean by room, link the robot's rooms to areas in its settings in Home Assistant",
@@ -317,6 +319,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Reinigt", "docked": "In der Station", "idle": "Untätig", "paused": "Pausiert", "returning": "Kehrt zurück",
 		"error": "Fehler", "unavailable": "Nicht verfügbar", "unknown": "Unbekannt",
 		"spot": "Spot", "locate": "Orten", "suction": "Saugstärke", "rooms": "Räume", "more": "Mehr",
+		"cleaning_mode": "Modus", "auto_levels": "Saugstärke und Wasser automatisch",
 		"clean_one": "1 Raum reinigen", "clean_many": "%d Räume reinigen", "other_areas": "Andere Bereiche",
 		"pick":     "Räume in Reinigungsreihenfolge antippen",
 		"unlinked": "Für die Reinigung nach Raum die Räume des Roboters in seinen Einstellungen in Home Assistant mit Bereichen verknüpfen",
@@ -325,6 +328,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Limpiando", "docked": "En la base", "idle": "Inactivo", "paused": "En pausa", "returning": "Volviendo",
 		"error": "Error", "unavailable": "No disponible", "unknown": "Desconocido",
 		"spot": "Puntual", "locate": "Localizar", "suction": "Succión", "rooms": "Habitaciones", "more": "Más",
+		"cleaning_mode": "Modo", "auto_levels": "Succión y agua automáticas",
 		"clean_one": "Limpiar 1 habitación", "clean_many": "Limpiar %d habitaciones", "other_areas": "Otras áreas",
 		"pick":     "Toca las habitaciones en orden de limpieza",
 		"unlinked": "Para limpiar por habitación, vincula las habitaciones del robot con áreas en sus ajustes de Home Assistant",
@@ -333,6 +337,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Nettoie", "docked": "Sur la base", "idle": "Inactif", "paused": "En pause", "returning": "Retour à la base",
 		"error": "Erreur", "unavailable": "Indisponible", "unknown": "Inconnu",
 		"spot": "Localisé", "locate": "Localiser", "suction": "Aspiration", "rooms": "Pièces", "more": "Plus",
+		"cleaning_mode": "Mode", "auto_levels": "Aspiration et eau automatiques",
 		"clean_one": "Nettoyer 1 pièce", "clean_many": "Nettoyer %d pièces", "other_areas": "Autres zones",
 		"pick":     "Touchez les pièces dans l'ordre du nettoyage",
 		"unlinked": "Pour nettoyer par pièce, associez les pièces du robot à des zones dans ses paramètres Home Assistant",
@@ -341,6 +346,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Pulizia", "docked": "Alla base", "idle": "Inattivo", "paused": "In pausa", "returning": "Rientro",
 		"error": "Errore", "unavailable": "Non disponibile", "unknown": "Sconosciuto",
 		"spot": "Spot", "locate": "Localizza", "suction": "Aspirazione", "rooms": "Stanze", "more": "Altro",
+		"cleaning_mode": "Modalità", "auto_levels": "Aspirazione e acqua automatiche",
 		"clean_one": "Pulisci 1 stanza", "clean_many": "Pulisci %d stanze", "other_areas": "Altre aree",
 		"pick":     "Tocca le stanze in ordine di pulizia",
 		"unlinked": "Per pulire per stanza, collega le stanze del robot alle aree nelle sue impostazioni di Home Assistant",
@@ -349,6 +355,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Limpando", "docked": "Na base", "idle": "Ocioso", "paused": "Pausado", "returning": "Voltando",
 		"error": "Erro", "unavailable": "Indisponível", "unknown": "Desconhecido",
 		"spot": "Pontual", "locate": "Localizar", "suction": "Sucção", "rooms": "Cômodos", "more": "Mais",
+		"cleaning_mode": "Modo", "auto_levels": "Sucção e água automáticas",
 		"clean_one": "Limpar 1 cômodo", "clean_many": "Limpar %d cômodos", "other_areas": "Outras áreas",
 		"pick":     "Toque nos cômodos na ordem da limpeza",
 		"unlinked": "Para limpar por cômodo, vincule os cômodos do robô a áreas nas configurações dele no Home Assistant",
@@ -357,6 +364,7 @@ var vacuumWords = map[string]map[string]string{
 		"cleaning": "Уборка", "docked": "На базе", "idle": "Простаивает", "paused": "Пауза", "returning": "Возвращается",
 		"error": "Ошибка", "unavailable": "Недоступен", "unknown": "Неизвестно",
 		"spot": "Точечно", "locate": "Найти", "suction": "Мощность", "rooms": "Комнаты", "more": "Ещё",
+		"cleaning_mode": "Режим", "auto_levels": "Автовыбор мощности и подачи воды",
 		"clean_one": "Убрать 1 комнату", "clean_many": "Убрать комнат: %d", "other_areas": "Другие зоны",
 		"pick":     "Нажимайте комнаты в порядке уборки",
 		"unlinked": "Чтобы убирать по комнатам, свяжите комнаты робота с зонами в его настройках Home Assistant",

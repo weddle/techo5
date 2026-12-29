@@ -176,3 +176,32 @@ func TestVacuumSheetSpeedScope(t *testing.T) {
 		t.Fatal("opened a view-only vacuum")
 	}
 }
+
+func TestVacuumSheetModeSummary(t *testing.T) {
+	s := liveRobot(t, "buttons", "docked", true)
+	const mode = `"mode":{"e":"select.cycle","s":"custom","o":["custom"],"l":["Adaptive"],"r":"a"}`
+	const fan = `,"fan":{"o":["quiet"]}`
+	const water = `,"water":{"e":"select.wet","s":"mid","o":["mid"],"l":["Medium"]}`
+	for _, tc := range []struct {
+		x, label string
+		auto     bool
+	}{
+		{mode + fan + water, "Adaptive", true},
+		{mode + fan, "Adaptive", false},
+		{mode + water, "Adaptive", false},
+		{mode + fan + strings.Replace(water, "select.wet", "select.cycle", 1), "Adaptive", false},
+		{strings.Replace(mode, `"r":"a"`, `"r":"m"`, 1) + fan + water, "Adaptive", false},
+		{strings.Replace(mode, "custom", "other", 1), "", false},
+		{"", "", false},
+	} {
+		s.recv.with(func(l *Layout) {
+			l.Tiles[0].X = json.RawMessage("{" + tc.x + "}")
+			l.Tiles[0].A = json.RawMessage(`{"supported_features":32,"techo5_vacuum_mode":"Fake","techo5_vacuum_auto":true}`)
+		})
+		_, a, ok := SheetEntity(0, "vacuum.demo", rev1)
+		label, _ := a["techo5_vacuum_mode"].(string)
+		if !ok || label != tc.label || (a["techo5_vacuum_auto"] == true) != tc.auto {
+			t.Fatalf("unexpected mode %q or automatic levels %v", label, a["techo5_vacuum_auto"])
+		}
+	}
+}

@@ -15,6 +15,7 @@ func TestTesseraVacuumDialog(t *testing.T) {
 				c := base
 				c.Rooms = vacuumRooms(2, false)
 				if rich {
+					c.mode = "Vacuum and mop"
 					c.Rooms = vacuumRooms(37, true)
 					c.Floors = []string{"Ground floor", "Upper floor", "Basement", "Attic", "Other areas"}
 					c.Speeds = []string{"Quiet", "Standard", "Turbo", "Strong", "Max plus", "Silent"}
@@ -69,5 +70,25 @@ func TestTesseraVacuumPages(t *testing.T) {
 	}
 	if len(rooms) != len(c.Rooms) || len(speeds) != len(c.Speeds) {
 		t.Fatalf("parts lost across pages: %d rooms, %d speeds", len(rooms), len(speeds))
+	}
+}
+
+func TestTesseraVacuumModeSummary(t *testing.T) {
+	for lang, words := range vacuumWords {
+		if words["cleaning_mode"] == "" || words["auto_levels"] == "" {
+			t.Fatalf("missing vacuum mode words in %q", lang)
+		}
+	}
+	c := vacuumNow{mode: "Adaptive", autoLevels: true, Features: vacuumFanSpeed}
+	if got := c.modeSummary(); got != "Adaptive · "+vacuumWord("auto_levels") {
+		t.Fatal("automatic levels missing", got)
+	}
+	c.Features = 0
+	if got := c.modeSummary(); got != vacuumWord("cleaning_mode")+" · Adaptive" {
+		t.Fatal("unreported suction", got)
+	}
+	c.mode = ""
+	if c.modeSummary() != "" {
+		t.Fatal("invented mode")
 	}
 }

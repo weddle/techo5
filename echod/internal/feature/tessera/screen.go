@@ -662,6 +662,8 @@ func SheetEntity(i int, id, revision string) (string, map[string]any, bool) {
 			})
 			if !live {
 				clearVacuumSpeeds(a)
+				delete(a, "techo5_vacuum_mode")
+				delete(a, "techo5_vacuum_auto")
 			}
 		}
 		a["techo5_vacuum_battery"] = battery
