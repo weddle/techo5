@@ -16,8 +16,29 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 	if t.Gone {
 		return inactive
 	}
+	d := tesseraDomain(t.Entity)
+	// Keep a selected swatch on the reading and its companion controls.
+	// Security and fault indicators retain their own signal on normal cards.
+	if ink, ok := swatches[t.Background]; ok {
+		switch d {
+		case "sensor", "weather", "text", "input_text", "number", "input_number", "select", "input_select",
+			"climate", "water_heater", "humidifier", "fan":
+			return tessLegible(ink, card, p)
+		}
+		if t.Display == "watch" {
+			return tessLegible(ink, card, p)
+		}
+	}
 	var ink color.RGBA
-	switch tesseraDomain(t.Entity) {
+	switch d {
+	case "text", "input_text", "button", "input_button":
+		ink = p.accent
+	case "scene":
+		ink = swatches["purple"]
+	case "person", "device_tracker":
+		if t.State == "home" {
+			ink = swatches["green"]
+		}
 	case "sensor":
 		ink = rgb(0x44afff)
 		switch t.Icon {
@@ -34,12 +55,24 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 			ink = rgb(0x9698fa)
 		}
 	case "weather":
-		ink = rgb(0x99b6c5)
+		_, ink = weatherGlyph(t.State)
+		switch t.State {
+		case "clear-night":
+			ink = swatches["purple"]
+		case "lightning", "lightning-rainy":
+			ink = boltInk()
+		case "snowy", "hail":
+			ink = snowInk()
+		case "exceptional":
+			ink = swatches["red"]
+		}
 	case "calendar":
 		if t.On {
 			ink = swatches["yellow"]
 		}
-	case "number", "input_number", "select", "input_select":
+	case "select", "input_select":
+		ink = rgb(0x8296eb)
+	case "number", "input_number":
 		ink = rgb(0x2cc6ae)
 	case "lock":
 		switch t.State {
@@ -69,13 +102,18 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 		} else if t.On || t.State == "returning" {
 			ink = swatches["mint"]
 		}
-	case "media_player", "remote":
+	case "media_player":
 		if t.On {
 			ink = rgb(0x21b8fa)
 		}
 	case "alarm_control_panel":
-		if t.State == "triggered" {
+		switch t.State {
+		case "triggered":
 			ink = rgb(0xff6556)
+		case "armed_home", "armed_away", "armed_night", "armed_vacation", "armed_custom_bypass", "armed":
+			ink = swatches["green"]
+		case "pending", "arming", "disarming":
+			ink = swatches["orange"]
 		}
 	}
 	switch {
@@ -164,14 +202,21 @@ func (r *paint) tessFullSummary(b image.Rectangle, t tessera.Placed, p dashPal, 
 }
 
 func (r *paint) tessEntityBadge(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
-	if t.Lamp != nil && !t.Gone && t.On && (t.HS != nil || t.Lamp.NowK > 0) {
+	if t.Lamp != nil && t.Display != "watch" && !t.Gone && t.On && (t.HS != nil || t.Lamp.NowK > 0) {
 		r.tessLampBadge(b, t, p, card)
 		return
 	}
 	ink := tessSignal(t, p, card)
 	shade := lerp(card, ink, .22)
 	r.roundFill(b, float64(b.Dx())/2, shade, shade)
-	r.tessKeyIcon(t.Icon, b, b.Dx()*3/5, ink)
+	size := b.Dx() * 3 / 5
+	if t.Display == "watch" {
+		// Small line icons need more of the disk. Keep the actual light's
+		// hue on ordinary cards, where it also colors the level and keys.
+		size = max(20, size)
+		ink = tessLegible(ink, shade, p)
+	}
+	r.tessKeyIcon(t.Icon, b, size, ink)
 }
 
 // tessEntityRow also labels inline controls, so adding the control doesn't
@@ -207,4 +252,64 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	}
 	px := min(44, max(16, r.s(18), min(w, h)/10))
 	r.tessEntityWords(b, t, px, center, text, p.sub)
+}
+
+// Watch keeps the value prominent under a small identity row. Group both
+// vertically so a shallow strip still has a badge and the ends of a tall
+// tile don't separate the name from the reading.
+func (r *paint) tessWatch(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	w, h := b.Dx(), b.Dy()
+	center := h >= 118 && (t.FullPage || 2*h > 3*w)
+	px := min(40, max(14, r.s(17), min(w, h)/13), max(12, h/4))
+	if center {
+		px = min(px, h/7)
+	}
+	side, above, room := 0, 0, w-4
+	if t.Icon != "" {
+		side = min(max(32, px*2), w/4, h/2)
+		if center {
+			side = min(144, w/2, h/4)
+			above = side + max(2, side/12)
+		} else {
+			room -= side + max(2, side/9)
+		}
+	}
+	title := min((h-above)/2, max(32, px*2))
+	// On narrow columns the name may need three short lines beside
+	// the badge. Give it spare space before clipping a word.
+	if f := r.textFacePx(true, 16); f != nil && (len(t.Name) > 384 || r.width(f, t.Name) > room) {
+		title = max(title, min(h-above-2*px, px*4+6))
+	}
+	reading := min(h-above-title, px*3)
+	if t.Value == "" {
+		reading = 0
+	}
+	y := b.Min.Y + (h-title-reading-above)/2
+	head := image.Rect(b.Min.X, y+above, b.Max.X, y+above+title)
+	if side > 0 {
+		x, top := head.Min.X, head.Min.Y+(title-side)/2
+		if center {
+			x, top = x+(w-side)/2, y
+		} else {
+			head.Min.X += side + max(2, side/9)
+		}
+		r.tessEntityBadge(image.Rect(x, top, x+side, top+side), t, p, card)
+	}
+	value := t.Value
+	t.Value = ""
+	r.tessEntityWords(head, t, px, center, p.text, p.sub)
+	if value == "" {
+		return
+	}
+	b.Min.Y = head.Max.Y
+	b.Max.Y = b.Min.Y + reading
+	// Preserve paging for long subtitles and keep quantities on one line.
+	if face := r.textFacePx(true, 16); face != nil && (len(value) > 384 || r.width(face, value) > w-4) {
+		t.Name, t.Labels.Name = value, t.Labels.Value
+		r.tessEntityWords(b, t, max(16, px), center, p.text, p.sub)
+		return
+	}
+	b.Min.X += 2
+	b.Max.X -= 2
+	r.tessLabel(b, value, px*2+4, true, p.text, center)
 }

@@ -134,13 +134,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			r.tessWeatherWatch(b, t, p, card)
 			return nil, true
 		}
-		if b.Dy() >= 76 {
-			r.mdiIconIn(t.Icon, tessBand(b, 0, 33), min(42, max(14, b.Dy()/6)), p.accent)
-			r.tessLine(tessBand(b, 34, 75), t.Value, r.s(60), true, p.text)
-		} else {
-			r.tessLine(tessBand(b, 0, 58), t.Value, r.s(45), true, p.text)
-		}
-		r.tessLine(tessBand(b, 72, 100), t.Name, r.s(26), false, p.sub)
+		r.tessWatch(b, t, p, card)
 	default:
 		return nil, false
 	}
