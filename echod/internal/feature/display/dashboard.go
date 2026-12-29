@@ -244,7 +244,14 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		s.dash = f.Stream(d.streamSize())
 	}
 	d.dashKeyboardScene(s, streamed && d.r != nil)
+	over := d.overDashboard(s)
 	if want && mode == config.DashboardTessera {
+		// A native sheet, the drawer or an interruption can leave the
+		// dashboard visible underneath. A Tessera panel's own redraw does
+		// not count: its guarded key still needs to accept a second tap.
+		if sheetOpen || over || s.showDrawer || s.showVolume || s.volSlider.open || s.appsPop {
+			tessera.CancelConfirmations()
+		}
 		d.tessScene(s)
 		d.tessSheetViews(s)
 	}
@@ -272,7 +279,6 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		s.dashLibrary = d.libraryViewNow()
 	}
 
-	over := d.overDashboard(s)
 	// A sheet that came up by itself for an alarm still going stays while a voice turn, an add-on's page
 	// or anything else is over the page: its episode is already marked, so it would not come back.
 	d.mu.Lock()

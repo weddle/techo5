@@ -1264,7 +1264,8 @@ func (d *Display) changed(s voice.State) {
 	wasIdle := d.view.Phase == "" || d.view.Phase == "idle"
 	newHeard := s.Heard != "" && s.Heard != d.view.Heard
 	newTurn := s.Phase == "listening" && d.view.Phase != "listening"
-	if newTurn || (wasIdle && s.Phase != "" && s.Phase != "idle") {
+	starting := newTurn || (wasIdle && s.Phase != "" && s.Phase != "idle")
+	if starting {
 		d.tessDockResetLocked()
 		d.turnBegan = now
 		// An add-on page put up in answer to a turn stays under the turns that follow straight on from
@@ -1332,6 +1333,11 @@ func (d *Display) changed(s voice.State) {
 		}
 	}
 	d.mu.Unlock()
+	// Voice cues leave the page interactive. Break an existing pair of
+	// taps at turn start, not on every frame of the same conversation.
+	if starting {
+		tessera.CancelConfirmations()
+	}
 	d.standinDropped(standin, standinClosed)
 	if goHome {
 		dashboard.Get().ClearOverride()

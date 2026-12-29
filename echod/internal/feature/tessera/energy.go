@@ -307,6 +307,7 @@ func (s *Screen) stepEnergy(i int, entity, rev string, grant uint64, view uint32
 			}
 			p = &panelRef{index: i, entity: entity, rev: rev, grant: grant, energy: &energyPanel{root: root, query: q}}
 			p.energy.House = root != "device"
+			s.clearConfirmationsLocked()
 			s.panel = p
 		} else if p == nil || p.index != i || p.entity != entity || p.rev != rev || p.grant != t.grant || p.energy == nil || p.energy.Scope != view || p.energy.root != root {
 			return

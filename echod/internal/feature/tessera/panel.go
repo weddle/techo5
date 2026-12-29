@@ -152,12 +152,9 @@ func OpenPanel(i int, entity, rev string) bool {
 		return false
 	}
 	s.mu.Lock()
-	// Returning from a detail card is never a second tap on a lock.
-	for j, pending := range s.held {
-		if j == i && (pending.confirm || len(pending.rooms) > 0) ||
-			pending.confirm && (domain(pending.entity) == "lock" || p.LockInfo()) {
-			delete(s.held, j)
-		}
+	s.clearConfirmationsLocked()
+	if len(s.held[i].rooms) > 0 {
+		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
 	if p.group != nil {

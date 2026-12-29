@@ -280,11 +280,7 @@ func (s *Screen) sure(i int, raw Tile, rev, operation string, now time.Time) boo
 	p, armed := s.held[i]
 	confirmed := armed && p.confirm && p.operation == operation && p.holds(raw, rev, now)
 	// A confirmation can be consumed once, on the same operation and tile.
-	for j, other := range s.held {
-		if other.confirm {
-			delete(s.held, j)
-		}
-	}
+	s.clearConfirmationsLocked()
 	if !confirmed {
 		s.held[i] = pending{confirm: true, operation: operation}.on(raw, rev, now)
 	}
@@ -294,6 +290,25 @@ func (s *Screen) sure(i int, raw Tile, rev, operation string, now time.Time) boo
 		time.AfterFunc(confirmFor, func() { Changed.Emit(struct{}{}) })
 	}
 	return confirmed
+}
+
+// CancelConfirmations disarms two-step actions when another surface takes
+// focus. The caller is drawing or waking that surface. Retain pending levels,
+// other ordinary feedback and the user's place in any open panel.
+func CancelConfirmations() {
+	if s := current.Load(); s != nil {
+		s.mu.Lock()
+		s.clearConfirmationsLocked()
+		s.mu.Unlock()
+	}
+}
+
+func (s *Screen) clearConfirmationsLocked() {
+	for i, p := range s.held {
+		if p.confirm {
+			delete(s.held, i)
+		}
+	}
 }
 
 // CancelPending clears confirmations and local optimistic changes on navigation.

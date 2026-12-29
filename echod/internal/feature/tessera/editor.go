@@ -219,6 +219,7 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 		if d == nil {
 			if key == "edit:start" {
 				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value), suggestions: suggestions}, original: t.State, session: r.session, rules: rules}
+				s.clearConfirmationsLocked()
 				s.panel = p
 			}
 			return
