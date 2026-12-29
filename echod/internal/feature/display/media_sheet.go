@@ -54,6 +54,7 @@ const (
 	mediaPartSourcePage
 	mediaPartSpeakerTurn
 	mediaPartFavoriteTurn
+	mediaPartMute
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
@@ -313,7 +314,7 @@ func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
 	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry,
 		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder, mediaPartInputs, mediaPartSource, mediaPartSourcePage,
-		mediaPartSpeakerTurn, mediaPartFavoriteTurn:
+		mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
@@ -727,11 +728,10 @@ func mediaHit(zones []mediaZone, card image.Rectangle, x, y, slop int) (mediaZon
 		if z.player != nil && (z.kind == mediaPartBrowse || z.kind == mediaPartExpand) {
 			continue
 		}
-		// On a Tessera player the pagination keys and the speaker or
-		// favorite below them must not take a tap in the gap.
+		// Keep the gaps around Tessera mute and list keys inert.
 		if z.player != nil && z.player.tile > 0 {
 			switch z.kind {
-			case mediaPartSpeaker, mediaPartFavorite, mediaPartSpeakerTurn, mediaPartFavoriteTurn:
+			case mediaPartSpeaker, mediaPartFavorite, mediaPartSpeakerTurn, mediaPartFavoriteTurn, mediaPartMute:
 				continue
 			}
 		}

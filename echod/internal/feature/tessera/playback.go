@@ -11,6 +11,7 @@ type Playback struct {
 	Title, Artist, Album, State string
 	Auto, Full                  bool
 	Previous, Play, Next        bool
+	Muted                       bool `json:"-"`
 	Duration, Position          int
 	Updated                     int64
 	Tint                        [2]color.RGBA
@@ -89,6 +90,7 @@ func playback(t Tile, o options, a map[string]any, lang string) *Playback {
 	if t.State != "playing" && t.State != "paused" && t.State != "buffering" && t.State != "idle" {
 		return p
 	}
+	p.Muted, _ = a["is_volume_muted"].(bool)
 	p.Tint = playerTint(str(x, "g"))
 	p.Title, p.Artist, p.Album = str(a, "media_title"), str(a, "media_artist"), str(x, "album")
 	if n, ok := num(x, "dur"); ok && n > 0 && n <= 10000000 {

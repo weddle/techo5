@@ -23,10 +23,10 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 	if adj.entity == t.Entity && adj.kind == "volume" {
 		v = adj.value
 	}
-	f := clamp01(v / 100)
 	track := at
-	trackFill := lerp(card, p.accent, .2)
 	if vertical {
+		f := clamp01(v / 100)
+		trackFill := lerp(card, p.accent, .2)
 		rad := float64(at.Dx()) * .29
 		r.roundFill(at, rad, trackFill, trackFill)
 		h := int(f*float64(at.Dy()) + .5)
@@ -49,25 +49,45 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 			r.tessLine(label, t.Numbers.Percent(int(v)), at.Dx()/3, true, p.text)
 		}
 	} else {
-		side := min(at.Dy(), at.Dx()/6)
-		icon := at
-		icon.Max.X = icon.Min.X + side
-		r.tessKeyIcon("volume-high", icon, side*2/3, p.text)
-		label := at
-		label.Min.X = label.Max.X - min(at.Dx()/4, side*3/2)
-		r.tessLine(label, t.Numbers.Percent(int(v)), min(28, side/2), true, p.text)
-		track.Min.X, track.Max.X = icon.Max.X+side/4, label.Min.X-side/4
-		mid := at.Min.Y + at.Dy()/2
-		thick := max(2, side/7)
-		bar := image.Rect(track.Min.X, mid-thick, track.Max.X, mid+thick)
-		x := bar.Min.X + int(f*float64(max(0, bar.Dx()-1)))
-		r.roundFill(bar, float64(thick), trackFill, trackFill)
-		r.roundFillClip(bar, float64(thick), x, p.accent)
-		handle := min(side/4, thick*2)
-		r.roundFill(image.Rect(x-handle, mid-handle, x+handle, mid+handle), float64(handle), p.text, p.text)
+		track = r.tessVolumeRail(at, t, p, card, v, true)
 		at = track
 	}
 	return dashTile{r: at, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: &level, tessVertical: vertical, tessTrack: track}
+}
+
+// Show the stored level even when muted. The player can replace the
+// speaker icon with a separate mute key outside this slider.
+func (r *paint) tessVolumeRail(at image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, v float64, speaker bool) image.Rectangle {
+	side := min(at.Dy(), at.Dx()/6)
+	if !speaker {
+		side = min(at.Dy(), max(24, side))
+	}
+	glyph, ink, fill := "volume-high", p.text, p.accent
+	if t.Media != nil && t.Media.Muted {
+		glyph, ink, fill = "volume-off", p.sub, p.sub
+	}
+	track := at
+	if speaker {
+		icon := at
+		icon.Max.X = icon.Min.X + side
+		r.tessKeyIcon(glyph, icon, side*2/3, ink)
+		track.Min.X = icon.Max.X
+	}
+	label := at
+	label.Min.X = label.Max.X - min(at.Dx()/4, side*3/2)
+	r.tessLine(label, t.Numbers.Percent(int(v)), min(28, side/2), true, p.text)
+	track.Min.X += side / 4
+	track.Max.X = label.Min.X - side/4
+	mid := at.Min.Y + at.Dy()/2
+	thick := max(2, side/7)
+	bar := image.Rect(track.Min.X, mid-thick, track.Max.X, mid+thick)
+	x := bar.Min.X + int(clamp01(v/100)*float64(max(0, bar.Dx()-1)))
+	base := lerp(card, p.accent, .2)
+	r.roundFill(bar, float64(thick), base, base)
+	r.roundFillClip(bar, float64(thick), x, fill)
+	handle := min(side/4, thick*2)
+	r.roundFill(image.Rect(x-handle, mid-handle, x+handle, mid+handle), float64(handle), ink, ink)
+	return track
 }
 
 func (r *paint) tessTransport(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, center bool) []dashTile {

@@ -233,3 +233,83 @@ func TestTesseraPlayerElapsedAndTotal(t *testing.T) {
 		t.Fatal("the total label did not follow a new duration")
 	}
 }
+
+func TestTesseraPlayerMuteKey(t *testing.T) {
+	d, v := playerCardSetup(t)
+	m := v.Pages[0].Tiles[0].Media
+	m.Controls = &tessera.PlayerControls{Scope: 9, Step: true, HasMute: true}
+	draw := func() { d.r.tessPlayer(d.mediaViewNow(), v, 0, time.Time{}) }
+	draw()
+	var sent []int
+	old, slide, tap := playerControl, sliderTap, sheetTap
+	defer func() { playerControl, sliderTap, sheetTap = old, slide, tap }()
+	sliderTap = func(a dashboard.Action) { t.Fatalf("mute touched the speaker group or normal controls: %s", a.Service) }
+	sheetTap = sliderTap
+	playerControl = func(i int, entity, rev string, scope uint64, key string, value int) bool {
+		if i != 0 || entity != "media_player.den" || rev != v.Rev || scope != m.Controls.Scope || key != "mute" {
+			t.Fatal("not the originating player and frame")
+		}
+		sent = append(sent, value)
+		return true
+	}
+	button := playerZone(t, d, mediaPartMute)
+	x, y := libMiddle(button)
+	rail := playerZone(t, d, mediaPartVolume).r
+	if rail.Min.X <= button.r.Max.X {
+		t.Fatal("mute touches volume")
+	}
+	d.tessTap(button.r.Max.X, y)
+	d.tessHold(x, y)
+	d.tessMove(rail.Min.X, y)
+	d.tessMove(x, y)
+	d.tessRelease(x, y)
+	d.tessHold(x, y)
+	m.Controls.Scope++
+	draw()
+	d.tessRelease(x, y)
+	d.tessHold(x, y)
+	d.dashMedia.opened = &sheetOrigin{tile: 1, rev: v.Rev}
+	draw()
+	d.tessRelease(x, y)
+	d.tessHold(x, y)
+	if len(sent) != 0 {
+		t.Fatal("edge, canceled drag, stale speaker or early action", sent)
+	}
+	d.tessRelease(x, y)
+	d.tessRelease(x, y)
+	before := slices.Clone(d.r.dst.Pix)
+	m.Muted = true
+	m.Controls.Scope++
+	draw()
+	if bytes.Equal(before, d.r.dst.Pix) || playerZone(t, d, mediaPartMute).r != button.r {
+		t.Fatal("mute should change appearance and keep the same target")
+	}
+	d.tessTap(x, y)
+	if !slices.Equal(sent, []int{1, 0}) {
+		t.Fatal("mute or unmute", sent)
+	}
+}
+
+func TestTesseraPlayerMuteLayouts(t *testing.T) {
+	d, v := playerCardSetup(t)
+	tile := &v.Pages[0].Tiles[0]
+	c := &tessera.PlayerControls{Scope: 10, HasMute: true, HasShuffle: true, Seek: true, Repeat: "one"}
+	tile.Media.Controls = c
+	for _, sz := range placeSizes {
+		d.r = newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		for _, level := range []float64{-1, .36} {
+			for _, step := range []bool{false, true} {
+				tile.Volume, c.Step = level, step
+				d.r.tessPlayer(d.mediaViewNow(), v, 0, time.Time{})
+				checkPlayerLayout(t, d.r)
+				b := playerZone(t, d, mediaPartMute)
+				if b.scope != c.Scope || min(b.r.Dx(), b.r.Dy()) < 32 {
+					t.Fatal("mute target", sz, b)
+				}
+				if level >= 0 && playerZone(t, d, mediaPartVolume).r.Dx() < 48 {
+					t.Fatal("mute squeezed the volume track", sz)
+				}
+			}
+		}
+	}
+}

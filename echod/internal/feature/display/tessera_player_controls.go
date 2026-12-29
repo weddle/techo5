@@ -89,7 +89,7 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 	}
 	// Keep the existing slider's own grouped-speaker rules. The +/- pair
 	// appears only when the player also offers separate volume steps.
-	if t.Volume >= 0 || c.Step {
+	if t.Volume >= 0 || c.Step || c.HasMute {
 		row := bottom(min(68, max(32, h/9), b.Dx()/6))
 		if c.Step {
 			lo, hi := row, row
@@ -98,12 +98,30 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 			key(lo, mediaPartQuieter, "volume-minus", false)
 			key(hi, mediaPartLouder, "volume-plus", false)
 			row.Min.X, row.Max.X = lo.Max.X+gap, hi.Min.X-gap
+		}
+		// Keep mute distinct from volume steps, group volume and track
+		// transport. Only this key can ask to unmute the player.
+		glyph := "volume-high"
+		if t.Media.Muted {
+			glyph = "volume-off"
+		}
+		if c.HasMute {
+			button := row
 			if t.Volume < 0 {
-				r.tessKeyIcon("volume-high", row, row.Dy()/2, p.text)
+				button.Min.X += (row.Dx() - row.Dy()) / 2
 			}
+			button.Max.X = button.Min.X + row.Dy()
+			key(button, mediaPartMute, glyph, t.Media.Muted)
+			if !t.Media.Muted {
+				out[len(out)-1].index = 1
+			}
+			row.Min.X = button.Max.X + gap
+		} else if t.Volume < 0 {
+			r.tessKeyIcon(glyph, row, row.Dy()/2, p.text)
 		}
 		if t.Volume >= 0 {
-			out = append(out, playerParts([]dashTile{r.tessVolume(row, t, p, ground, dashAdjusting{}, false)})...)
+			rail := r.tessVolumeRail(row, t, p, ground, math.Round(t.Volume*100), !c.HasMute)
+			out = append(out, mediaZone{kind: mediaPartVolume, r: rail})
 		}
 	}
 	controls := bottom(min(104, max(38, h/5), b.Dx()/5))
@@ -226,6 +244,8 @@ func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
 		key = "repeat"
 	case mediaPartLouder:
 		key = "volume_up"
+	case mediaPartMute:
+		key, value = "mute", z.index
 	case mediaPartQuieter:
 		key = "volume_down"
 	default:

@@ -17,6 +17,7 @@ import (
 type PlayerControls struct {
 	Scope          uint64
 	Seek, Step     bool
+	HasMute        bool
 	Shuffle        bool
 	HasShuffle     bool
 	Repeat, Source string
@@ -106,6 +107,7 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 	}
 	const (
 		seek         = 2
+		mute         = 8
 		step         = 1024
 		selectSource = 2048
 		shuffle      = 32768
@@ -120,6 +122,10 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 		fallthrough
 	case "idle":
 		c.Step = flags&step != 0
+		// The level is independent of mute. Require the current HA
+		// boolean, even on a player that supports muting.
+		_, known := a["is_volume_muted"].(bool)
+		c.HasMute = known && flags&mute != 0
 		if sh, ok := presetInt(x, "sh", 0, 1); ok && flags&shuffle != 0 {
 			c.HasShuffle, c.Shuffle = true, sh == 1
 		}
@@ -133,13 +139,13 @@ func (t Tile) playerControls(o options, a, x map[string]any) *PlayerControls {
 	if flags&selectSource != 0 {
 		c.Source, c.Sources = playerSources(x)
 	}
-	if !c.Seek && !c.Step && !c.HasShuffle && c.Repeat == "" && c.Source == "" {
+	if !c.Seek && !c.Step && !c.HasMute && !c.HasShuffle && c.Repeat == "" && c.Source == "" {
 		return nil
 	}
 	return c
 }
 
-// PlayerControl accepts a bounded time or an index into the current list.
+// PlayerControl accepts only the current player's specific commands.
 // Recheck the complete frame, layout and manager grant even for the same
 // entity: a single drag may span a change of track or input.
 func PlayerControl(i int, entity, rev string, scope uint64, key string, value int) bool {
@@ -151,8 +157,8 @@ func PlayerControl(i int, entity, rev string, scope uint64, key string, value in
 	if !ok || active != rev || t.playerFrame != scope {
 		return false
 	}
-	x := attrs(t.X)
-	c := t.playerControls(tileOptions(t), attrs(t.A), x)
+	a, x := attrs(t.A), attrs(t.X)
+	c := t.playerControls(tileOptions(t), a, x)
 	if c == nil {
 		return false
 	}
@@ -172,6 +178,12 @@ func PlayerControl(i int, entity, rev string, scope uint64, key string, value in
 	case key == "repeat" && c.Repeat != "":
 		service = "media_player.repeat_set"
 		data["repeat"] = map[string]string{"off": "all", "all": "one", "one": "off"}[c.Repeat]
+	case key == "mute" && c.HasMute && (value == 0 || value == 1):
+		want := value == 1
+		if a["is_volume_muted"] == want {
+			return false
+		}
+		service, data["is_volume_muted"] = "media_player.volume_mute", want
 	case key == "volume_up" && c.Step:
 		service = "media_player.volume_up"
 	case key == "volume_down" && c.Step:
