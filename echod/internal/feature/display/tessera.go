@@ -768,7 +768,14 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		var zones []dashTile
 		for _, k := range list {
 			at := image.Rect(x, a.Min.Y, x+w, a.Max.Y)
-			button(at, k.Icon, k.Lit, k.Disabled)
+			switch {
+			case !k.Disabled && row == "run" && k.ID == "run":
+				r.tessRunKey(at, t.Entity, key, pal.text)
+			case !k.Disabled && row == "toggle" && k.ID == "power" && (t.State == "on" || t.State == "off"):
+				r.tessPowerKey(at, k.Lit, pal, key)
+			default:
+				button(at, k.Icon, k.Lit, k.Disabled)
+			}
 			id := k.ID
 			if k.Disabled {
 				// Consume this touch even if a new state enables the key
