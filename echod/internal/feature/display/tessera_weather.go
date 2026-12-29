@@ -3,6 +3,7 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"math"
@@ -501,6 +502,40 @@ func hourMarks(b image.Rectangle, t tessera.Placed) []int {
 			return nil
 		}
 	}
+	// Long offset forecasts repeat the same clock hours. A uniform stride
+	// can land on the same low every day. Reserve the endpoints and the
+	// turns of the trace first, then fill long stretches between them.
+	if t.Days[0].HasOffset {
+		// An offset supplies whole hours. Budget for a compact clock on
+		// narrow tiles, with a little more space for rain and its unit.
+		cell := max(34, min(84, max(54, b.Dy()/5), b.Dx()*18/100))
+		for _, d := range t.Days {
+			if d.HasRain {
+				cell = max(46, cell)
+				break
+			}
+		}
+		// Leave a half cell at either end and round up to whole hours.
+		step := 1 + ((n-1)*cell-1)/(b.Dx()-cell)
+		marks := []int{0}
+		for i := 1; i < n; i++ {
+			start := marks[len(marks)-1]
+			if i < n-1 {
+				if i-start < step || n-1-i < step {
+					continue
+				}
+				a, v, z := t.Days[i-1].High, t.Days[i].High, t.Days[i+1].High
+				if !(a < v && v >= z || a > v && v <= z) {
+					continue
+				}
+			}
+			parts := max(1, (i-start)/step)
+			for j := 1; j <= parts; j++ {
+				marks = append(marks, start+((i-start)*j+parts/2)/parts)
+			}
+		}
+		return marks
+	}
 	cell := 104
 	if !t.Clock24h {
 		cell = 122
@@ -517,6 +552,47 @@ func hourMarks(b image.Rectangle, t tessera.Placed) []int {
 		marks[i] = (i*(n-1) + (count-1)/2) / (count - 1)
 	}
 	return marks
+}
+
+// Day offsets are relative to the sender's midnight. Neither the local
+// device date nor the first daily forecast establishes that weekday.
+func tessHourHeading(d tessera.Day) string {
+	switch {
+	case !d.HasOffset:
+		return ""
+	case d.HourOffset < 0:
+		return tr("ui_missed_yesterday")
+	case d.HourOffset < 24:
+		return tr("today")
+	case d.HourOffset < 48:
+		return tr("tomorrow")
+	default:
+		return fmt.Sprintf(tr("ui_cal_in_days"), d.HourOffset/24)
+	}
+}
+
+func (r *paint) tessHourCaptions(b image.Rectangle, top int, days []tessera.Day, marks []int, x func(int) int, line, ink color.RGBA) {
+	// The clocks share one day caption so the times stay legible.
+	// A partial first or last day may have room only for its offset.
+	left := b.Min.X
+	for j, i := range marks {
+		right := b.Max.X
+		if j+1 < len(marks) {
+			next := marks[j+1]
+			if tessHourDayMarker(days[i]) == tessHourDayMarker(days[next]) {
+				continue
+			}
+			right = (x(i) + x(next)) / 2
+			r.fillRect(image.Rect(right, b.Min.Y, right+1, b.Max.Y), line)
+		}
+		day := image.Rect(left+2, top, right-2, b.Max.Y)
+		caption := tessHourHeading(days[i])
+		if f := r.textFacePx(false, 12); f != nil && r.width(f, caption) > day.Dx() {
+			caption = tessHourDayMarker(days[i])
+		}
+		r.tessLine(day, caption, day.Dy()*3/4, false, ink)
+		left = right
+	}
 }
 
 func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) bool {
@@ -536,6 +612,12 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	head := tessBand(b, 0, 41)
 	labels := b
 	labels.Min.Y = b.Max.Y - min(52, max(20, b.Dy()/7))
+	offsets := t.Days[0].HasOffset
+	grouped := offsets && (t.Days[0].HourOffset < 0 || t.Days[n-1].HourOffset >= 24)
+	if grouped {
+		head.Max.Y = b.Min.Y + min(132, b.Dy()*35/100)
+		labels = labels.Sub(image.Pt(0, min(34, max(18, b.Dy()/10))))
+	}
 	chart := b
 	chart.Min.Y, chart.Max.Y = head.Max.Y, labels.Min.Y
 	rain := chart
@@ -548,6 +630,9 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		height := min(66, max(24, b.Dy()/6))
 		if chart.Dy()-height < 24 {
 			height = 10
+			if grouped && chart.Dy() >= 38 {
+				height = 20 // four pixels for the bar, sixteen for its amount
+			}
 		}
 		buckets.Min.Y = buckets.Max.Y - height
 		chart.Max.Y = buckets.Min.Y
@@ -566,12 +651,18 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	}
 	if peak >= 0 {
 		depth := min(buckets.Dy(), max(8, buckets.Dy()/3))
+		if buckets.Dy() == 20 {
+			depth = 4
+		}
 		width := max(1, span/(n-1)-1)
 		for i, d := range t.Days {
 			left := x(i) - width/2
 			r.tessRainBar(image.Rect(left, buckets.Min.Y, left+width, buckets.Min.Y+depth), d, peak, low)
 		}
 		buckets.Min.Y += depth
+	}
+	if grouped {
+		r.tessHourCaptions(image.Rect(b.Min.X, labels.Min.Y, b.Max.X, b.Max.Y), labels.Max.Y, t.Days, marks, x, line, p.text)
 	}
 	for _, i := range marks {
 		d, cx := t.Days[i], x(i)
@@ -586,7 +677,15 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 			top = tessBand(top, 54, 100)
 		}
 		r.tessLine(top, tessMeasure(d.High, true, "°"), min(50, head.Dy()*2/5), true, p.text)
-		r.tessHourOrDay(cell(labels), d, t, min(36, labels.Dy()*2/3), p.sub)
+		if offsets {
+			clock := tessForecastLabel(d, t)
+			if !t.Clock24h && half < 19 {
+				clock = strings.Replace(clock, " ", "", 1)
+			}
+			r.tessLine(cell(labels), clock, min(32, labels.Dy()*2/3, half*2/3), false, p.sub)
+		} else {
+			r.tessHourOrDay(cell(labels), d, t, min(36, labels.Dy()*2/3), p.sub)
+		}
 		if peak >= 0 {
 			r.tessRainValue(cell(buckets), d, t, low)
 		}
@@ -603,6 +702,11 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		frac := .5
 		if maxTemp > minTemp {
 			frac = tessFrac(d.High, minTemp, maxTemp)
+		}
+		if offsets && maxTemp > minTemp {
+			// Relative colour follows the same range as the trace, in
+			// either unit, without assuming an absolute heat threshold.
+			ink = tessLegible(lerp(rainInk(), sunInk(), frac), card, p)
 		}
 		pt := image.Pt(x(i), graph.Max.Y-int(math.Round(frac*float64(graph.Dy()))))
 		if i != 0 {
