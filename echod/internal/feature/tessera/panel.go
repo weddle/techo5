@@ -7,6 +7,7 @@ import "time"
 type Panel struct {
 	Tile             Placed
 	Mode             string
+	Calendar         CalendarCursor
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
@@ -18,6 +19,7 @@ type panelRef struct {
 	entity, rev string
 	page        int
 	mode        string
+	calendar    CalendarCursor
 	grant       uint64
 	draft       *draft
 	view        uint32
@@ -33,6 +35,10 @@ func panelRows(p Placed) []string {
 		return []string{"document"}
 	}
 	switch domain(p.Entity) {
+	case "calendar":
+		if p.Face != nil && p.Face.Agenda != nil {
+			return []string{"calendar"}
+		}
 	case "weather":
 		return []string{"weather"}
 	case "sensor", "binary_sensor", "switch", "input_boolean", "person":
@@ -100,6 +106,9 @@ func OpenPanel(i int, entity, rev string) bool {
 	}
 	o := tileOptions(t)
 	p := describe(t, o, screenLang())
+	if domain(entity) == "calendar" && !p.Passive {
+		p.Face = faceOf(t, o)
+	}
 	if len(panelRows(p)) == 0 {
 		return false
 	}
@@ -108,6 +117,9 @@ func OpenPanel(i int, entity, rev string) bool {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
+	if p.Face != nil && p.Face.Agenda != nil {
+		s.panel.mode = p.Face.Agenda.Settings.StartView
+	}
 	if p.Weather != nil && o.Display == "hourly" {
 		s.panel.mode = "hours"
 	}
@@ -155,7 +167,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 						if p.linkGrant != 0 && domain(p.Entity) == "todo" && p.Face != nil {
 							p.input = p.Face.Document.todoInput()
 						}
-						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						v.Panel = &Panel{Tile: p, Page: ref.page, Mode: ref.mode, Calendar: ref.calendar, CanEdit: p.input.max > 0, CanTick: p.input.tick}
 						if h := ref.history; h != nil {
 							if h.Loading && now.Sub(ref.asked) >= historyTimeout {
 								ref.history = &History{Hours: h.Hours, TimedOut: true}
@@ -219,6 +231,10 @@ func PanelNav(i int, entity, rev, what string) {
 				delete(s.held, i)
 			}
 			p.page++
+		default:
+			if domain(entity) == "calendar" {
+				p.calendarNav(what)
+			}
 		}
 	}
 	s.mu.Unlock()

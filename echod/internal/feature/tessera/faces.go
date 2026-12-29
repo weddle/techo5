@@ -76,20 +76,6 @@ type Meter struct {
 	Colors          []color.RGBA
 }
 
-type Agenda struct {
-	Year, Month, Day int
-	Events           []Event
-	More             int
-}
-
-// Start and End are wall-clock minutes relative to the date supplied by HA.
-// An event may start yesterday or end tomorrow.
-type Event struct {
-	Start, End      int
-	Title           string
-	AllDay, Private bool
-}
-
 type Power struct {
 	Sources int       `json:"h"`
 	Watts   []float64 `json:"p"` // solar, grid in/out, battery out/in, household
@@ -132,38 +118,6 @@ func meterOf(t Tile) *Meter {
 		m.Colors = append(m.Colors, color.RGBA{byte(c >> 16), byte(c >> 8), byte(c), 255})
 	}
 	return m
-}
-
-func agendaOf(raw json.RawMessage) *Agenda {
-	var x struct {
-		Cal struct {
-			D []int
-			E [][]json.RawMessage
-			M int
-		}
-	}
-	if json.Unmarshal(raw, &x) != nil || len(x.Cal.D) < 3 {
-		return nil
-	}
-	d := x.Cal.D
-	if d[0] < 1970 || d[0] > 9999 || d[1] < 1 || d[1] > 12 || d[2] < 1 || d[2] > 31 {
-		return nil
-	}
-	a := &Agenda{Year: d[0], Month: d[1], Day: d[2], More: max(0, x.Cal.M)}
-	for _, row := range x.Cal.E {
-		var e Event
-		var flags int
-		if len(row) < 5 || json.Unmarshal(row[0], &e.Start) != nil || json.Unmarshal(row[1], &e.End) != nil ||
-			json.Unmarshal(row[2], &flags) != nil || e.Start < -527040 || e.End > 527040 || e.End <= e.Start {
-			continue
-		}
-		e.AllDay, e.Private = flags&1 != 0, flags&4 != 0
-		if !e.Private {
-			_ = json.Unmarshal(row[4], &e.Title)
-		}
-		a.Events = append(a.Events, e)
-	}
-	return a
 }
 
 // A timer on pause has a duration string, e.g. 0:04:02, rather than a deadline.
@@ -254,6 +208,7 @@ func faceOf(t Tile, o options) *Face {
 		}
 	case "calendar":
 		if a := agendaOf(t.X); a != nil {
+			_ = json.Unmarshal(t.O, &a.Settings)
 			return &Face{Kind: "agenda", Agenda: a}
 		}
 	case "sun":

@@ -29,6 +29,8 @@ type infoKey struct {
 func (r *paint) tessInformation(p *tessera.Panel, rev string, pal dashPal, now time.Time) bool {
 	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(20, min(r.w, r.h)/52))}
 	switch {
+	case p.Tile.Face != nil && p.Tile.Face.Agenda != nil:
+		c.calendarCard(now)
 	case p.Tile.Weather != nil:
 		c.weatherCard()
 	default:
@@ -77,7 +79,11 @@ func (c *tessInfo) header(title string, keys ...infoKey) image.Rectangle {
 	inner := b.Inset(max(2, c.gap/3))
 	back := inner
 	back.Max.X = back.Min.X + back.Dy()
-	c.button(back, infoKey{id: "panel-close", icon: "arrow-left"})
+	close := "panel-close"
+	if c.p.Calendar.Menu || c.p.Calendar.Event != "" {
+		close = "panel-cal-back"
+	}
+	c.button(back, infoKey{id: close, icon: "arrow-left"})
 	name := inner
 	name.Min.X = back.Max.X + c.gap
 	size := inner.Dy()

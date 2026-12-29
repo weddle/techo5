@@ -1,0 +1,225 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"math/bits"
+	"strconv"
+
+	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
+)
+
+func (g *tessCalendar) dayCell(b image.Rectangle, day int, month, selectOnly bool) {
+	loaded := day >= g.a.First && day <= g.a.Last
+	ink := g.pal.text
+	if !loaded {
+		ink = g.pal.sub
+	} else {
+		action := "panel-cal-date:"
+		if selectOnly {
+			action = "panel-cal-at:"
+		}
+		g.hit(b, action+strconv.Itoa(day))
+	}
+	var mask uint8
+	if j := day - g.a.GridOffset; j >= 0 && j < len(g.a.Grid) {
+		mask = g.a.Grid[j] &^ g.p.Calendar.Hidden
+	}
+	first := -1
+	for i, e := range g.a.Events {
+		if !g.hidden(e) && e.Start < (day+1)*1440 && e.End > day*1440 {
+			mask |= 1 << e.Source
+			if first < 0 {
+				first = i
+			}
+		}
+	}
+	bg := g.pal.card
+	if day == g.day && loaded {
+		bg = lerp(bg, g.pal.accent, .17)
+	}
+	g.roundFill(b.Inset(1), float64(min(10, b.Dy()/5)), bg, bg)
+	label := strconv.Itoa(g.date(day).Day())
+	if !month && b.Dx() >= 88 {
+		label = locale.DayAndNumber(g.date(day), screenLang())
+	}
+	line := b
+	line.Max.Y -= min(12, b.Dy()/4)
+	if month && b.Dy() >= 60 && b.Dx() >= 66 && first >= 0 {
+		line.Max.Y = line.Min.Y + line.Dy()/2
+		e := g.a.Events[first]
+		title := image.Rect(b.Min.X+4, line.Max.Y, b.Max.X-4, b.Max.Y-12)
+		g.tessLine(title, g.title(e), min(21, title.Dy()*3/4), false, g.source(e.Source))
+	}
+	if day == g.today {
+		ink = tessLegible(swatches["red"], bg, g.pal)
+	}
+	g.tessLine(line, label, min(30, line.Dy()*3/4), day == g.today, ink)
+	n := bits.OnesCount8(mask)
+	if n > 0 {
+		step := min(10, (b.Dx()-2)/n, b.Dy()/4)
+		x := (b.Min.X + b.Max.X - step*(n-1)) / 2
+		for m := mask; m != 0; m &= m - 1 {
+			g.aaDisc(float64(x), float64(b.Max.Y-min(6, b.Dy()/8)), float64(step)/3, g.source(bits.TrailingZeros8(m)))
+			x += step
+		}
+	}
+}
+
+func (g *tessCalendar) dayStrip(b image.Rectangle, start int) {
+	for i := range 7 {
+		g.dayCell(image.Rect(b.Min.X+i*b.Dx()/7, b.Min.Y, b.Min.X+(i+1)*b.Dx()/7, b.Max.Y), start+i, false, false)
+	}
+}
+
+func (g *tessCalendar) month(b image.Rectangle) {
+	split := b.Dx() >= 955 && b.Dx() > b.Dy()*3/2
+	if split {
+		side := b
+		side.Min.X = b.Max.X - b.Dx()/3
+		b.Max.X = side.Min.X - g.gap
+		label := side
+		label.Max.Y = label.Min.Y + min(58, label.Dy()/5)
+		g.tessLine(label, locale.LongDate(g.date(g.day), screenLang()), min(29, label.Dy()*2/3), true, g.pal.text)
+		side.Min.Y = label.Max.Y + g.gap
+		g.list(side, false)
+	}
+	d := g.date(g.day)
+	first := d.AddDate(0, 0, 1-d.Day())
+	offset := daysBetween(g.base, first) - (int(first.Weekday())+6)%7
+	if g.a.Settings.WeekNumbers {
+		b.Min.X += min(54, b.Dx()/10)
+	}
+	title := min(50, max(0, b.Dy()-6*24), b.Dy()/10)
+	if title >= 16 {
+		for j := range 7 {
+			cell := image.Rect(b.Min.X+j*b.Dx()/7, b.Min.Y, b.Min.X+(j+1)*b.Dx()/7, b.Min.Y+title)
+			g.tessLine(cell, locale.ShortWeekday(g.date(offset+j), screenLang()), min(25, title*3/4), true, g.pal.sub)
+		}
+		b.Min.Y += title
+	}
+	for i := range 6 {
+		y0, y1 := b.Min.Y+i*b.Dy()/6, b.Min.Y+(i+1)*b.Dy()/6
+		if g.a.Settings.WeekNumbers {
+			_, week := g.date(offset + i*7).ISOWeek()
+			g.tessLine(image.Rect(g.gap, y0, b.Min.X, y1), strconv.Itoa(week), min(23, (y1-y0)/2), false, g.pal.sub)
+		}
+		for j := range 7 {
+			cell := image.Rect(b.Min.X+j*b.Dx()/7, y0, b.Min.X+(j+1)*b.Dx()/7, y1)
+			g.dayCell(cell, offset+i*7+j, true, split)
+		}
+	}
+}
+
+// The native calendar's pure layout function separates concurrent events.
+// Its input is built only from this tile. A calendar index is carried as
+// the local row number, without passing names to any calendar service.
+func (g *tessCalendar) week(b image.Rectangle) {
+	start := g.weekStart()
+	head := b
+	head.Max.Y = b.Min.Y + min(68, max(30, b.Dy()/9))
+	if b.Dx() < 550 || b.Dy() < 235 {
+		g.dayStrip(head, start)
+		b.Min.Y = head.Max.Y + g.gap
+		g.list(b, false)
+		return
+	}
+	var events []hass.Event
+	allDay := false
+	first, last := 8, 20
+	inWeek := g.today >= start && g.today < start+7
+	if inWeek {
+		first = max(0, min(13, g.minute/60-1))
+		last = min(24, max(first+11, g.minute/60+1))
+	}
+	for i, e := range g.a.Events {
+		if g.hidden(e) || e.End <= start*1440 || e.Start >= (start+7)*1440 {
+			continue
+		}
+		if e.AllDay || !sameDay(g.when(e.Start), g.when(e.End-1)) {
+			allDay = true
+			continue
+		}
+		events = append(events, hass.Event{Calendar: strconv.Itoa(i), Start: g.when(e.Start), End: g.when(e.End)})
+		first = min(first, g.when(e.Start).Hour())
+		last = max(last, g.when(e.End-1).Hour()+1)
+	}
+	if h := g.a.Settings.Hours; h[0] >= 0 && h[1] <= 24 && h[0] < h[1] {
+		first, last = h[0], h[1]
+	}
+	axis := min(96, b.Dx()/10)
+	head.Min.X += axis
+	g.dayStrip(head, start)
+	b.Min.Y = head.Max.Y + g.gap
+	b.Min.X += axis
+	band := b
+	if allDay {
+		band.Max.Y = band.Min.Y + min(54, max(27, b.Dy()/10))
+		b.Min.Y = band.Max.Y + g.gap
+	}
+	body := b
+	body.Min.Y += 10
+	body.Max.Y -= 5
+	step := float64(body.Dy()) / float64(last-first)
+	y := func(h float64) int { return body.Min.Y + int((h-float64(first))*step) }
+	ink := lerp(g.pal.card, g.pal.sub, .19)
+	g.fillRect(b, g.pal.card)
+	stride := 1 + int(23/step)
+	marker := inWeek && g.minute >= first*60 && g.minute < last*60
+	row := y(float64(g.minute) / 60)
+	for h := first; h < last; h++ {
+		at := y(float64(h))
+		g.fillRect(image.Rect(b.Min.X, at, b.Max.X, at+1), ink)
+		if (h-first)%stride == 0 && (!marker || at+24 <= row || row+24 <= at) {
+			g.tessLine(image.Rect(b.Min.X-axis, at-12, b.Min.X-4, at+12), tessTime(g.when(60*h), g.p.Tile.Clock24h), 20, false, g.pal.sub)
+		}
+	}
+	for j := range 7 {
+		day := start + j
+		x0, x1 := b.Min.X+j*b.Dx()/7, b.Min.X+(j+1)*b.Dx()/7
+		g.fillRect(image.Rect(x0, b.Min.Y, x0+1, b.Max.Y), ink)
+		if day < g.a.First || day > g.a.Last {
+			continue
+		}
+		if allDay {
+			var rows []int
+			for k, e := range g.a.Events {
+				if !g.hidden(e) && (e.AllDay || !sameDay(g.when(e.Start), g.when(e.End-1))) && e.Start < (day+1)*1440 && e.End > day*1440 {
+					rows = append(rows, k)
+				}
+			}
+			slot := image.Rect(x0+1, band.Min.Y, x1-1, band.Max.Y)
+			if len(rows) == 1 {
+				g.entry(rows[0], slot)
+			} else if len(rows) > 1 {
+				g.button(slot, infoKey{id: "panel-cal-date:" + strconv.Itoa(day), text: "+" + strconv.Itoa(len(rows))})
+			}
+		}
+		for _, e := range layoutDay(events, g.date(day), 27/step) {
+			if e.s1 <= float64(first) || e.s0 >= float64(last) {
+				continue
+			}
+			i, _ := strconv.Atoi(e.ev.Calendar)
+			left, right := x0+e.col*(x1-x0)/e.cols, x0+(e.col+1)*(x1-x0)/e.cols
+			top := max(body.Min.Y, y(e.s0))
+			bottom := min(body.Max.Y, max(y(e.s1)-1, top+24))
+			// A tiny sliver or dense overlap is accessible through the
+			// day heading. Never expand a key over another appointment.
+			if bottom-top < 24 || right-left < 28 {
+				continue
+			}
+			g.entry(i, image.Rect(left+2, top, right-2, bottom))
+		}
+	}
+	if marker {
+		x := b.Min.X + (g.today-start)*b.Dx()/7
+		now := tessLegible(swatches["red"], g.pal.card, g.pal)
+		g.fillRect(image.Rect(b.Min.X, row, b.Max.X, row+1), now)
+		g.aaDisc(float64(x+4), float64(row), 4, now)
+		label := image.Rect(b.Min.X-axis, row-12, b.Min.X, row+12)
+		g.roundFill(label, 10, now, now)
+		g.tessLine(label, tessTime(g.when(g.minute), g.p.Tile.Clock24h), 18, true, g.pal.bg)
+	}
+}
