@@ -404,21 +404,25 @@ func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusti
 
 	// The top bar: a way back on a detail page, the page's title, its items, and the time.
 	side := r.s(tessSide)
-	bar := image.Rect(0, 0, r.w, r.s(tessBarH))
+	bar := image.Rect(0, 0, r.w, r.tessBarHeight())
 	basePalette := pal
 	pal = r.tessPlaceBar(bar, p.Sections, pal)
 	header := r.tessBarFace(true, 24)
 	base := bar.Min.Y + bar.Dy()/2
 	x := side
 	if p.Excluded && (len(v.Pages) == 1 || v.Navigation.HideButtons) || !p.Excluded && p.HomeControl && !v.Navigation.HideHome && page != v.Home {
-		back := image.Rect(0, 0, side+r.s(48), bar.Max.Y)
+		back := image.Rect(0, 0, max(tessMinKey, side+r.s(48)), bar.Max.Y)
 		icon, ctl := "home", "page-home"
 		if p.Excluded {
 			icon, ctl = "chevron-left", "page-back"
 		}
-		r.mdiIconIn(icon, image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y), 30, pal.text)
+		mark := image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y)
+		if mark.Dx() < 18 {
+			mark = back
+		}
+		r.mdiIconIn(icon, mark, max(30, r.unscale(18)), pal.text)
 		zones = append(zones, dashTile{r: back, page: v.Home + 1, ctl: ctl})
-		x += r.s(44)
+		x = max(tessMinKey, x+r.s(44))
 	}
 	// The centered microphone or connection indicator belongs to the
 	// device, not this page. Keep the header clear of it on both sides.
@@ -447,9 +451,9 @@ func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusti
 	if title == "" {
 		title = v.Title
 	}
-	if p.Icon != "" && x+r.s(28) <= titleEnd {
-		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+r.s(28), bar.Max.Y), 24, pal.accent)
-		x += r.s(34)
+	if width := max(16, r.s(28)); p.Icon != "" && x+width <= titleEnd {
+		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+width, bar.Max.Y), max(24, r.unscale(16)), pal.accent)
+		x += max(19, r.s(34))
 	}
 	// Older layouts left the clock to the client. A page with its own
 	// list of items controls whether a clock appears at all.

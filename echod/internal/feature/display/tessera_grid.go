@@ -42,11 +42,17 @@ type tessGrid struct {
 	width, height  int
 }
 
+// Reserve the same header on every page, even when a linked reading
+// becomes passive. A tiny Panel needs room for a single row of keys.
+func (r *paint) tessBarHeight() int {
+	return max(tessMinKey, r.s(tessBarH))
+}
+
 func (r *paint) tessGrid(cols, rows, foot int) tessGrid {
 	if cols < 1 || rows < 1 {
 		return tessGrid{}
 	}
-	side, top, gap := r.s(tessSide), r.s(tessBarH), r.s(tessGap)
+	side, top, gap := r.s(tessSide), r.tessBarHeight(), r.s(tessGap)
 	w := (r.w - 2*side - gap*(cols-1)) / cols
 	h := (r.h - top - foot - gap*(rows-1)) / rows
 	return tessGrid{side, top, gap, w, h}

@@ -192,14 +192,14 @@ func TestTesseraBarDialAndIcon(t *testing.T) {
 	for _, size := range []image.Point{{240, 320}, {480, 480}, {960, 480}, {1280, 800}, {1920, 1080}} {
 		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
 		pal := r.tessPalette()
-		right, base := r.w-10, r.s(tessBarH)/2
+		right, base := r.w-10, r.tessBarHeight()/2
 		frame := func(it tessera.BarItem, at time.Time) (int, []byte) {
 			clear(r.dst.Pix)
 			w := r.barItem(it, right, base, pal, at, false)
 			if w != r.barItem(it, right, base, pal, at, true) {
 				t.Fatal("measured width differs from painted width")
 			}
-			return w, pixels(r.dst, image.Rect(right-w, 0, right, r.s(tessBarH)))
+			return w, pixels(r.dst, image.Rect(right-w, 0, right, r.tessBarHeight()))
 		}
 		dial := tessera.BarItem{Kind: "analog"}
 		w, a := frame(dial, now)
@@ -233,6 +233,78 @@ func TestTesseraBarContrast(t *testing.T) {
 				got := barAccent(hue, pal, large)
 				if colorContrast(got, pal.bg) < want || colorContrast(hue, pal.bg) >= want && got != hue {
 					t.Fatalf("bar hue %v on %v became %v for contrast %g", hue, pal.bg, got, want)
+				}
+			}
+		}
+	}
+}
+
+func TestTesseraSmallHeader(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	layout := tessOneControl("switch.fountain", "off", "{}", `{"controls":"toggle"}`, "{}")
+	tile := tessera.Place(layout, 2, 2).Pages[0].Tiles[0]
+	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)
+	for _, size := range []image.Point{{240, 240}, {240, 960}, {480, 800}, {1920, 240}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+		for _, detail := range []bool{false, true} {
+			p := tessera.PageView{HomeControl: true, Title: "Study", BarSet: true, Excluded: detail, Tiles: []tessera.Placed{tile}}
+			v := tessera.View{Rev: "demo", Columns: 2, Rows: 2, Pages: []tessera.PageView{p, p}}
+			v.Navigation.HideButtons = detail
+			var bounds image.Rectangle
+			for _, mode := range []string{"empty", "icon", "digit", "passive"} {
+				page := 1
+				var item tessera.BarItem
+				switch mode {
+				case "empty":
+					page = 0
+				case "icon":
+					item = tessera.BarItem{Kind: "text", Icon: "thermometer"}
+				case "digit", "passive":
+					item = tessera.BarItem{Kind: "text", Text: "7"}
+				}
+				active := mode == "icon" || mode == "digit"
+				if active {
+					item.Link = &tessera.BarLink{Page: 1, Tile: 1, Entity: "sensor.roof"}
+				}
+				if mode != "empty" {
+					v.Pages[page].Bar = []tessera.BarItem{item, {Kind: "clock"}}
+				}
+				r.tesseraPage(v, true, page, dashAdjusting{}, at)
+				keys, _ := r.dash()
+				body := keys[len(keys)-1].r
+				if bounds.Empty() {
+					bounds = body
+				}
+				if bounds != body {
+					t.Errorf("%v %s: tile moved from %v to %v", size, mode, bounds, body)
+				}
+				seen := map[string]bool{}
+				for i, k := range keys {
+					seen[k.ctl] = true
+					if k.ctl == "power" {
+						if !k.r.In(body) || min(k.r.Dx(), k.r.Dy()) < tessMinKey {
+							t.Errorf("%v %s: tile lost its power key %v", size, mode, k.r)
+						}
+						continue
+					}
+					if k.ctl != "bar-card" && k.ctl != "bar-info" && k.ctl != "page-home" && k.ctl != "page-back" {
+						continue
+					}
+					if k.ctl != "bar-info" && min(k.r.Dx(), k.r.Dy()) < tessMinKey || k.r.Max.Y > body.Min.Y {
+						t.Errorf("%v %s: %s area %v above %v", size, mode, k.ctl, k.r, body)
+					}
+					if k.ctl == "bar-info" && (k.tessBar != nil || k.tess != 0) {
+						t.Fatal("unlinked reading gained a target")
+					}
+					for j, other := range keys {
+						if i != j && k.r.Overlaps(other.r) {
+							t.Errorf("%v %s: %s overlaps %s", size, mode, k.ctl, other.ctl)
+						}
+					}
+				}
+				if !seen["power"] || seen["bar-card"] != active || seen["bar-info"] != (mode == "passive") ||
+					seen["page-home"] != (!detail && page == 1) || seen["page-back"] != detail {
+					t.Errorf("%v %s detail=%t: controls %v", size, mode, detail, seen)
 				}
 			}
 		}

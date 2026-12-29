@@ -37,10 +37,10 @@ func tessMidline(f font.Face) int {
 // The bar is shared with a dense page. Keep its type inside its band
 // even at the largest screen text setting.
 func (r *paint) tessBarFace(bold bool, size int) font.Face {
-	for px := max(10, r.s(size)); px >= 8; px -= 2 {
+	for px := max(13, r.s(size)); px >= 8; px -= 2 {
 		if f := r.textFacePx(bold, px); f != nil {
 			m := f.Metrics()
-			if px < 10 || m.Ascent.Ceil()+m.Descent.Ceil() <= r.s(tessBarH)-2 {
+			if px < 10 || m.Ascent.Ceil()+m.Descent.Ceil() <= r.tessBarHeight()-2 {
 				return f
 			}
 		}

@@ -132,7 +132,7 @@ func (r *paint) barDial(b image.Rectangle, now time.Time, ink color.RGBA) {
 // Measure and draw the exact same pieces. Icon-only readings have no
 // trailing separator. Keep labels legible independently of the state hue.
 func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now time.Time, drawIt bool) int {
-	side := min(max(12, r.s(22)), max(1, r.s(tessBarH)-2))
+	side := min(max(16, r.s(22)), max(1, r.tessBarHeight()-2))
 	if it.Kind == "analog" {
 		if drawIt {
 			y := base - side/2
@@ -150,6 +150,12 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 		}
 		w += side + gap
 	}
+	// Center a lone glyph or digit in a full target. Reserve the width
+	// while measuring so no other item can take part of the target.
+	content := w
+	if it.Link != nil && w > 0 {
+		w = max(w, tessMinKey)
+	}
 	if !drawIt || w == 0 {
 		return w
 	}
@@ -157,9 +163,9 @@ func (r *paint) barItem(it tessera.BarItem, right, base int, pal dashPal, now ti
 	if hue, ok := barColor(it); ok {
 		ink = barAccent(hue, pal, it.Icon != "" && side >= 16)
 	}
-	x := right - w
+	x := right - w + (w-content)/2
 	if it.Icon != "" {
-		r.mdiIconIn(it.Icon, image.Rect(x, 0, x+side, r.s(tessBarH)), max(1, r.unscale(side)), ink)
+		r.mdiIconIn(it.Icon, image.Rect(x, 0, x+side, r.tessBarHeight()), max(1, r.unscale(side)), ink)
 		x += side + gap
 		ink = pal.sub
 	}
