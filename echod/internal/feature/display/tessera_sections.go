@@ -24,6 +24,9 @@ func (r *paint) tessSections(g tessGrid, list []tessera.Section, pal dashPal) []
 	}
 	frames := make([]tessSection, 0, len(list))
 	for _, s := range list {
+		if s.Place != "" {
+			continue
+		}
 		b := g.box(s.Col, s.Row, s.Cols, s.Rows)
 		pad := max(1, min(g.gap, g.width/12, g.height/11))
 		// On compact grids a heading must still leave room for a usable

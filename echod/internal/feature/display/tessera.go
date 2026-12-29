@@ -350,6 +350,8 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	// The top bar: a way back on a detail page, the page's title, its items, and the time.
 	side := r.s(tessSide)
 	bar := image.Rect(0, 0, r.w, r.s(tessBarH))
+	basePalette := pal
+	pal = r.tessPlaceBar(bar, p.Sections, pal)
 	header := r.tessBarFace(true, 24)
 	base := bar.Min.Y + bar.Dy()/2
 	x := side
@@ -423,6 +425,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	}
 	r.text(header, r.fit(header, title, right-x-r.s(16)), x, base+tessMidline(header), pal.text)
 
+	pal = basePalette
 	foot, zones := r.tessFooter(v, page, pal, zones)
 
 	// The grid: the cells share what is between the bar and the foot.
@@ -433,7 +436,12 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	}
 	paints := map[int]*paint{r.sNum: r}
 	sections := r.tessSections(grid, p.Sections, pal)
-	for _, t := range p.Tiles {
+	places, grounds := r.tessPlaces(grid, p, pal)
+	for j, t := range p.Tiles {
+		if slot, ok := places[j]; ok {
+			zones = append(zones, r.tessPlace(slot, t, v.Rev, adj, now)...)
+			continue
+		}
 		box, theme := tessSectionCell(grid, sections, t, pal)
 		scale := r.tessScale(box)
 		cell := paints[scale]
@@ -458,6 +466,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		}
 		zones = append(zones, body)
 	}
+	zones = append(zones, grounds...)
 	// No scroll: the page is what fits.
 	for i := range zones {
 		if zones[i].page > 0 {
