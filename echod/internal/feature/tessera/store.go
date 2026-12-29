@@ -70,6 +70,9 @@ func (l *Layout) forDisk() *Layout {
 		t.takeMembers(0)
 		t.instrument = nil
 		t.playerFrame = 0
+		if t.forgetLightSettings() {
+			saved.refresh = true
+		}
 		switch domain(t.Entity) {
 		case "calendar", "todo", "text", "input_text", "person", "device_tracker", "alarm_control_panel", "lock", "vacuum", "media_player":
 		default:

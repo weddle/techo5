@@ -12,12 +12,14 @@ func (r *Receiver) groupLink(kind string) uint64 {
 // A ping can renew the manager lease, but an expired roster still
 // needs fresh data. Also run this on a failed transfer or revocation.
 func (r *Receiver) dropMembers() {
+	r.clearLampPicker()
 	if r.active == nil {
 		return
 	}
 	for i := range r.active.Tiles {
 		t := &r.active.Tiles[i]
-		if t.lamps != nil || t.covers != nil {
+		if t.lamps != nil || t.covers != nil || t.lampScope != 0 {
+			t.lampScope, t.lampRows = 0, nil
 			t.lamps, t.covers = nil, nil
 			r.active.relink = true
 		}

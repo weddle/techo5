@@ -168,6 +168,8 @@ type Tile struct {
 	covers      *coverGroup
 	energyPeer  uint64          // same live keyed connection as the Energy marker
 	instrument  *instrumentLink // one current, fully described console tile
+	lampScope   uint64          // one full state of a parent lamp, never serialized
+	lampRows    []LampSetting   // immutable, private to this frame
 	playerFrame uint64          // changes with the player or its media, even within the same layout revision
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
@@ -257,6 +259,9 @@ func (l *Layout) clone() *Layout {
 		return nil
 	}
 	out.refresh = l.refresh
+	for i := range out.Tiles {
+		out.Tiles[i].forgetLightSettings()
+	}
 	return &out
 }
 
@@ -282,6 +287,7 @@ type Receiver struct {
 	historyView uint32
 	energy      func([]byte, uint64) bool
 	energyView  uint32
+	lampPicker  *LampPicker // the only active device option request
 	browse      *Browser
 	browseView  uint32
 
@@ -417,6 +423,11 @@ func (r *Receiver) Receive(raw string) Answer {
 	r.shown, r.lazy = false, false
 	previous := r.active
 	answer, saved := r.receive(raw)
+	var next *LampPicker
+	if q := r.lampPicker; q != nil && q.more {
+		q.more = false
+		next = q
+	}
 	r.stamp++
 	status, stamp, shown, lazy := r.status, r.stamp, r.shown, r.lazy
 	// Copied only when it is to be kept: states come all day.
@@ -435,6 +446,9 @@ func (r *Receiver) Receive(raw string) Answer {
 		r.keep(gen, applied, lazy)
 	}
 	r.say(stamp, status)
+	if next != nil {
+		next.ask()
+	}
 	if saved && r.applied != nil {
 		r.applied(applied)
 	}
@@ -582,6 +596,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
+	r.clearLampPicker()
 	previous := r.peerEpoch
 	r.peerEpoch = 0
 	if r.manager.enabled {
@@ -597,6 +612,10 @@ func (r *Receiver) hello(env envelope) Answer {
 			t := &r.active.Tiles[i]
 			t.request = nil
 			t.linked = false
+			if t.lampScope != 0 {
+				r.active.relink = true
+				t.lampScope, t.lampRows = 0, nil
+			}
 			t.playerFrame = 0
 			if t.instrument != nil {
 				t.instrument = nil
@@ -685,6 +704,11 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			r.shown = r.energy(raw, r.managerGrant(time.Now()))
 		}
 		return r.status, false
+	case "options":
+		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
+			r.shown = r.lampReply(raw)
+		}
+		return r.status, false
 	case "browse":
 		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
 			r.shown = r.browseReply(raw)
@@ -729,6 +753,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
 		t.markEnergy(r)
+		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
 		t.playerFrame = t.mediaFrame()
 		t.protect()
 		t.takeMembers(r.groupLink(domain(t.Entity)))
@@ -805,6 +830,14 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles &&
 		a.ManagerActions == linked && (!linked || a.Begin.Inbox == b.Inbox) {
 		r.pending = nil
+		// An applied begin renews the manager generation even at the
+		// same revision. A previous gesture cannot cross that boundary.
+		r.clearLampPicker()
+		for i := range a.Tiles {
+			if a.Tiles[i].lampScope != 0 {
+				a.Tiles[i].lampScope = lightFrames.Add(1)
+			}
+		}
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
 		// is the revision's, and stays. A begin that counts them differently is a layout sent again.
@@ -883,6 +916,10 @@ func (r *Receiver) state(raw []byte, short bool) string {
 			old.markEnergy(r)
 		}
 	}
+	if q := r.lampPicker; q != nil && q.ref.Index == t.I {
+		r.clearLampPicker()
+	}
+	old.bindLightSettings(domain(t.Entity) == "light" && t.A != nil && r.managerLink() != 0)
 	old.playerFrame = t.mediaFrame()
 	old.protect()
 	link := uint64(0)
