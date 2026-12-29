@@ -32,93 +32,189 @@ func tessLightAt(f *tessera.Face, now time.Time) artTime {
 	}
 }
 
+// Keep the title, reading and description on a clear part of the sky.
+// A narrow column has more space for the scene above the temperature.
+type skyLayout struct {
+	title, reading, condition, scene image.Rectangle
+}
+
+func planSky(box image.Rectangle) skyLayout {
+	short := min(box.Dx(), box.Dy())
+	a := box.Inset(max(2, min(32, short/15)))
+	if a.Empty() {
+		return skyLayout{}
+	}
+	p := skyLayout{title: a, reading: a, condition: a, scene: box}
+	if box.Dy()*4 > box.Dx()*5 {
+		// Leave the complete width to names and numbers on tall tiles.
+		p.title.Max.Y = a.Min.Y + min(a.Dy()/4, max(32, short/3))
+		p.condition.Min.Y = a.Max.Y - min(a.Dy()/4, max(24, short/4))
+		p.reading.Max.Y = p.condition.Min.Y
+		p.reading.Min.Y = p.reading.Max.Y - min(a.Dy()*2/5, short*2/3)
+		p.scene.Min.Y = p.title.Max.Y + 1
+		p.scene.Max.Y = p.reading.Min.Y - 1
+	} else {
+		edge := box.Min.X + min(box.Dx()*3/4, box.Dx()/3+short/2)
+		if box.Dx() < 94 {
+			edge = box.Max.X
+		}
+		p.title.Max.X = min(edge-2, a.Max.X)
+		p.reading.Max.X, p.condition.Max.X = p.title.Max.X, p.title.Max.X
+		line := min(a.Dy()/3, max(16, a.Dy()/6))
+		p.title.Max.Y = a.Min.Y + line
+		p.condition.Min.Y = a.Max.Y - line
+		p.reading.Min.Y = p.title.Max.Y
+		p.reading.Max.Y = p.condition.Min.Y
+		p.scene.Min.X = edge
+	}
+	if a.Dy() < 48 {
+		p.title, p.reading = a, a
+		p.title.Max.Y = a.Min.Y + min(16, a.Dy()/2)
+		p.reading.Min.Y = p.title.Max.Y
+		p.scene, p.condition = image.Rectangle{}, image.Rectangle{}
+	}
+	if p.scene.Dx() < 16 || p.scene.Dy() < 16 {
+		p.scene = image.Rectangle{}
+	}
+	return p
+}
+
+// Every row under the type is a quiet gradient, including on light skins.
+// Do not brighten this area with moving flakes, the sun or a second glyph.
+func skyBackdrop(c color.RGBA) color.RGBA {
+	for colorContrast(rgb(0xffffff), c) < 4.7 {
+		c = lerp(c, rgb(0x091932), .16)
+	}
+	return c
+}
+
 func (r *paint) tessSky(b image.Rectangle, t tessera.Placed, p dashPal, now time.Time) {
 	k := artKey{when: tessLightAt(t.Face, now), cond: artCondFor(t.State)}
 	if t.State == "clear-night" {
 		k.when = artNight
 	}
+	plan := planSky(b)
 	top, horizon := k.skyColors()
+	// Give overcast conditions distinct, quiet gradients of their own.
+	if k.when != artNight {
+		switch k.cond {
+		case artRain:
+			top = lerp(top, rgb(0x17334a), .68)
+		case artSnow:
+			top = lerp(top, rgb(0x415580), .48)
+			horizon = lerp(horizon, rgb(0x9ec3db), .42)
+		case artCloudy:
+			top = lerp(top, rgb(0x17446f), .70)
+			horizon = lerp(horizon, rgb(0x62a9dd), .6)
+		}
+	}
+	top, horizon = skyBackdrop(top), skyBackdrop(horizon)
+	white := rgb(0xffffff)
+	r.roundFill(b, p.rad, top, horizon)
+	if a := plan.scene; !a.Empty() && t.State != "" && t.State != "unknown" {
+		r.clipped(a, func() {
+			r.tessSkyArt(a, t, k, now)
+			// Fade the weather into the untouched part of the gradient.
+			// No extra surface or animation timer is needed.
+			side := a.Min.X != b.Min.X
+			fade := min(46, min(a.Dx(), a.Dy())/4)
+			for y := a.Min.Y; y < a.Max.Y; y++ {
+				base := lerp(top, horizon, float64(y-b.Min.Y)/float64(b.Dy()))
+				if side {
+					for i := range fade {
+						r.blendAt(a.Min.X+i, y, base, 1-float64(i)/float64(fade))
+					}
+				} else if d := min(y-a.Min.Y, a.Max.Y-1-y); d < fade {
+					for x := a.Min.X; x < a.Max.X; x++ {
+						r.blendAt(x, y, base, 1-float64(d)/float64(fade))
+					}
+				}
+			}
+		})
+		r.roundPicture(b, p.rad, p.bg)
+	}
+	reading, condition := weatherWords(t.Value)
+	if reading == "" {
+		reading, condition = condition, ""
+	}
+	title := plan.title
+	if t.Icon != "" && !strings.HasPrefix(t.Icon, "weather-") && title.Dx() >= 106 {
+		badge := title
+		badge.Max.X = title.Min.X + min(50, title.Dy(), title.Dx()/4)
+		r.tessKeyIcon(t.Icon, badge, badge.Dx()*4/5, white)
+		title.Min.X = badge.Max.X + 4
+	}
+	size := min(44, max(14, min(b.Dx(), b.Dy())/10))
+	t.Value = ""
+	r.tessEntityWords(title, t, size, false, white, white)
+	r.tessLabel(plan.reading, reading, 320, false, white, false)
+	r.tessLabel(plan.condition, condition, max(12, size*9/10), false, white, false)
+}
+
+func (r *paint) tessSkyArt(a image.Rectangle, t tessera.Placed, k artKey, now time.Time) {
 	fx := pictureFx(fxFor(t.State))
 	cloud, speed := .52, 1.
-	if a := t.Face.Air; a != nil {
-		if a.Cloud != nil {
-			cloud = clamp01(*a.Cloud / 100)
+	if air := t.Face.Air; air != nil {
+		if air.Cloud != nil {
+			cloud = clamp01(*air.Cloud / 100)
 		}
-		if a.Wind != nil {
-			speed += clamp01(*a.Wind / 15)
+		if air.Wind != nil {
+			speed += clamp01(*air.Wind / 15)
 		}
-		if a.Rain != nil && *a.Rain >= 8 && fx == fxRain {
+		if air.Rain != nil && *air.Rain >= 8 && fx == fxRain {
 			fx = fxPour
 		}
 	}
-	navy := color.RGBA{10, 22, 40, 255}
-	white := color.RGBA{255, 255, 255, 255}
-	bright := color.RGBA{255, 213, 131, 255}
-	top, horizon = lerp(top, navy, .32), lerp(horizon, navy, .57)
-	r.roundFill(b, p.rad, top, horizon)
-	r.clipped(b, func() {
-		seconds := float64(now.UnixMilli()) / 1000
-		if !weatherAnimation.Load() {
-			seconds = 0
-		}
-		if k.when == artNight && !k.overcast() {
-			r.stars(seconds, b)
-		}
-		w, h := float64(b.Dx()), float64(b.Dy())
-		x, y := float64(b.Min.X)+.75*w, float64(b.Min.Y)+.22*h
-		if !k.overcast() {
-			if k.when == artNight {
-				bright = color.RGBA{223, 232, 255, 255}
-			}
-			rad := min(h, w) * .097
-			artGlow(r.dst, x, y, rad*2.4, bright, .32)
-			artDisc(r.dst, x, y, rad, bright, .98)
-		}
-		if k.cond != artClear {
-			// A few soft clouds, moving at the ordinary dashboard frame rate.
-			scale := min(42, min(w, h)*.105)
-			mask := cloudShape(scale)
-			for i := range 1 + int(4*cloud) {
-				xx := float64(b.Min.X) + wrap(rnd(i, 7)*w+seconds*speed*2, w+6*scale) - 3*scale
-				yy := float64(b.Min.Y) + h*(.09+.22*rnd(i, 4))
-				blendMask(r.dst, mask, int(xx)-mask.Rect.Dx()/2, int(yy)-mask.Rect.Dy()/2, white, .20+.13*rnd(i, 3))
-			}
-		}
-		// A dashboard with active controls must not flash during a storm.
-		if fx != fxNone {
-			switch fx {
-			case fxRain, fxPour:
-				drops := 24
-				if fx == fxPour {
-					drops = 46
-				}
-				r.rain(seconds, b, drops, 1, .42)
-			case fxSnow, fxSleet:
-				r.snow(seconds, b, 31, .58)
-				if fx == fxSleet {
-					r.rain(seconds, b, 18, 1, .3)
-				}
-			default:
-				if !weatherAnimation.Load() {
-					now = time.Unix(0, 0)
-				}
-				r.sky(fx, now, b, image.Rectangle{})
-			}
-		}
-	})
-	r.roundPicture(b, p.rad, p.bg)
-	a := b.Inset(max(2, min(b.Dx(), b.Dy())/20))
-	icon := tessBand(a, 0, 28)
-	icon.Max.X = icon.Min.X + icon.Dx()/3
-	r.mdiIconIn(t.Icon, icon, min(64, max(10, r.unscale(min(icon.Dx(), icon.Dy())))), white)
-	reading, condition, _ := strings.Cut(t.Value, " · ")
-	r.tessLine(tessBand(a, 27, 71), reading, 128, true, white)
-	if condition == "" {
-		condition = t.Name
-	} else if a.Dx() > a.Dy()*2 && t.Name != "" {
-		condition = t.Name + " · " + condition
+	if !weatherAnimation.Load() {
+		now = time.Unix(0, 0)
 	}
-	r.tessLine(tessBand(a, 71, 100), condition, r.s(27), false, white)
+	seconds := float64(now.UnixMilli()) / 1000
+	w, h := float64(a.Dx()), float64(a.Dy())
+	if !k.overcast() {
+		x, y := float64(a.Min.X)+w*.54, float64(a.Min.Y)+h*.32
+		rad := min(92, min(w, h)*.18)
+		if h > w*2 {
+			y = float64(a.Min.Y) + h*.44
+		}
+		bright := rgb(0xffe6ac)
+		if k.when == artNight {
+			r.stars(seconds, a)
+			bright = rgb(0xdfebff)
+		}
+		artGlow(r.dst, x, y, rad*2.5, bright, .64)
+		r.aaDisc(x, y, rad, bright)
+	}
+	if k.cond != artClear {
+		scale := min(42, min(w, h)*.14)
+		mask := cloudShape(scale)
+		for i := range 1 + int(4*cloud) {
+			x := float64(a.Min.X) + wrap(rnd(i, 7)*w+seconds*speed*2, w+6*scale) - 3*scale
+			y := float64(a.Min.Y) + h*(.2+.39*rnd(i, 4))
+			blendMask(r.dst, mask, int(x)-mask.Rect.Dx()/2, int(y)-mask.Rect.Dy()/2, rgb(0xffffff), .18+.16*rnd(i, 3))
+		}
+	}
+	// No flashes on a page of interactive controls. Small drifting dots
+	// also stay recognizable when only a sliver of sky fits in the cell.
+	switch fx {
+	case fxRain, fxPour:
+		n := 15
+		if fx == fxPour {
+			n = 31
+		}
+		r.rain(seconds, a, n, 1, .5)
+	case fxSnow, fxSleet:
+		for i := range min(60, max(10, int(w*h/500))) {
+			depth := rnd(i, 2)
+			x := float64(a.Min.X) + wrap(rnd(i, 1)*w+math.Sin(seconds*.6+rnd(i, 4)*6.28)*w*.08, w)
+			y := float64(a.Min.Y) + wrap(rnd(i, 3)*h+seconds*h*(.04+.1*depth), h)
+			r.fxLine(x, y, x, y, 1+depth*min(5, w/26), rgb(0xffffff), .35+.5*depth)
+		}
+		if fx == fxSleet {
+			r.rain(seconds, a, 9, 1, .35)
+		}
+	default:
+		r.sky(fx, now, a, image.Rectangle{})
+	}
 }
 
 // Draw only in the reserved window, including while the slats are dragged.

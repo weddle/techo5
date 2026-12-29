@@ -621,8 +621,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	}
 	// Current weather and an explicit forecast may both receive days.
 	// A wide span alone is not an instruction to replace the reading.
-	if len(t.Days) > 0 && (t.Display == "forecast" || t.Display == "hourly") && !t.Gone && !t.Confirm && (t.Rows > 1 || t.Cols > 1) {
-		r.tessForecast(b, t, pal, card)
+	if tesseraDomain(t.Entity) == "weather" && !t.Gone && !t.Confirm && r.tessWeatherTile(b, t, pal, card) {
 		return nil
 	}
 	r.tessSummary(b, t, pal, card, adj)

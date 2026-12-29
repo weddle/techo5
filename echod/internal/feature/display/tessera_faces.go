@@ -121,6 +121,10 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	case "screen.energy_today", "screen.solar_today":
 		r.tessEnergyDay(b, t, p, card)
 	case "watch":
+		if tesseraDomain(t.Entity) == "weather" {
+			r.tessWeatherWatch(b, t, p, card)
+			return nil, true
+		}
 		if b.Dy() >= 76 {
 			r.mdiIconIn(t.Icon, tessBand(b, 0, 33), min(42, max(14, b.Dy()/6)), p.accent)
 			r.tessLine(tessBand(b, 34, 75), t.Value, r.s(60), true, p.text)
