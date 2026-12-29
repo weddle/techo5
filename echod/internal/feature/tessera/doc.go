@@ -5,6 +5,6 @@
 //
 // What is here is the protocol, the entities the add-on looks for, and the layout as the screen draws it
 // (View) with what a tap on a tile asks of Home Assistant. The layout is kept, in memory and on disk; the
-// display draws it as the dashboard page while the Dashboard setting is Tessera. Off unless somebody turns
-// it on, and only on the Show: the Dot has no screen, and the Spot's round one wants a layout of its own.
+// display draws it as the dashboard page while the Dashboard setting is Tessera. This is an opt-in feature
+// for rectangular displays, including Panel. Manager callbacks have a separate, default-off permission.
 package tessera

@@ -563,8 +563,9 @@ You need the Tessera add-on installed in Home Assistant.
    The device restarts. After that it has a second device in Home Assistant, "*name* tessera", with
    the entities Tessera looks for: **Tile settings**, **Screen firmware**, **Device name**,
    **Screen layout** and **Screen features**.
-2. Open Tessera. The device is listed as a screen. Its grid is 4 by 2 on the Show 5, 4 by 3 on the
-   Show 8 and 5 by 3 on the Skylight. On a tablet it follows the screen: 3 cells on the short side
+2. Open Tessera. The device is listed as a screen. Its grid is 4 by 2 on the Show 5 and Smart Clock,
+   4 by 3 on the Show 8 and ThinkSmart, and 5 by 3 on the Skylight and Smart Display.
+   On a tablet it follows the screen. There are 3 cells on the short side
    (2 below 600 pixels) and as many on the long side as fit, so 4 by 3 on a 2560x1600 tablet. A
    tablet's first start with Tessera on tells the add-on a Show 8's grid until the screen opens.
    For more or bigger tiles, pick another grid in **Tessera grid** (the device's **Configuration**
@@ -576,97 +577,147 @@ You need the Tessera add-on installed in Home Assistant.
 4. Set **Dashboard** to *Tessera*. The layout is now the dashboard page: swipe in from the left edge
    to open it, or turn on **Dashboard when idle** to have it in place of the clock.
 
-Taps call Home Assistant actions from the device, so the device needs **Allow the device to perform
-Home Assistant actions** turned on in its ESPHome integration options.
+For direct controls, enable **Allow the device to perform Home Assistant actions** in the ESPHome
+integration options. Test a non-sensitive switch first. A blocked service call can include its
+arguments in Home Assistant's logs. Avoid entering sensitive text or codes.
+The [optional manager actions](#optional-manager-actions) use a separate event path.
 
-On the page:
+### Pages, tiles and details
 
-- The top bar has the page's title, its items from Tessera, and the time. The items take the room beside
-  the title; on a page without a title they start at the left, and the time stays at the right.
-- Tap the arrows beside the page dots along the foot, tap a dot, or swipe left or right to go to
-  another page. A detail page has a back arrow at the top left.
-- Tap a tile to do what it's for: lights, switches, fans, input booleans, automations and remotes turn on or
-  off; a cover opens, closes or stops; a scene or script runs; a button is pressed; a media player
-  plays or pauses (on Music Assistant's player when it is the one playing, as its play/pause key does).
-  Sensors show their value and unit, large.
-- A sensor's tile set in Tessera to show a graph (its **Display** *Graph*) also draws the sensor's last
-  hours as a line, as the drawn dashboard's graph cards do: beside the value on a tile two cells wide and
-  one row high, above it on a taller tile, beside the icon on a single cell. A tile too small for a line
-  shows just the value.
-- A remote's tile turns it on or off. Tessera's remote card, with its activities and keypad, isn't drawn
-  here, and a remote's key set to *Perform action* does nothing on a tap.
-- Tap a thermostat to open its controls: the temperature with − and +, its modes, and its presets
-  when it has any.
-- Tap or long-press a vacuum to open its keys: *Start* (*Pause* while it cleans, or *Stop* if it
-  can't pause) and *Dock*, which sends it back to its dock, with what it is doing above them. A vacuum
-  whose integration doesn't report `supported_features` gets *Start* and *Dock* only; an unavailable
-  one opens no sheet. Where the vacuum offers them, the sheet also has *Spot*, *Locate* and its
-  suction levels, a page at a time when they don't all fit (*More* shows the next). A vacuum that cleans by area (Home
-  Assistant 2026.3 or later) shows its rooms: tap them in the order they should be cleaned, each shows
-  its place, and *Clean N rooms* sends them to `vacuum.clean_area`. The rooms are the areas linked to
-  the robot's segments in its entity settings in Home Assistant (*Map vacuum segments to areas*), on
-  the map it is on now; rooms on more than one floor show one floor at a time. Until any are linked,
-  the sheet says where to link them. A key is there only when the vacuum's integration offers it.
-- Locks: a tap on an unlocked lock locks it. A tap on a locked lock asks first: the tile turns red
-  and says *Tap again to unlock*. Tap again within 4 seconds to unlock. If the lock's tile in
-  Tessera is set to lock only, a tap never unlocks it.
-- Garage doors, gates and doors (a cover whose device class is garage, gate or door) ask first in the
-  same way: a tap on a closed one, or on its open key, turns the tile red and says *Tap again to open*.
-  Tap again within 4 seconds to open it. Closing one takes a single tap.
-- Press and hold a tile to open the same sheets the drawn dashboard has: a light's whites and colors,
-  a thermostat's or a fan's controls, a media player's controls, volume, Music Assistant favorites and speakers.
-  The favorites and speakers are read with the device's Home Assistant token, as on the drawn
-  dashboard, and the favorites need it to belong to an administrator.
-- Slide a finger along a light to set its brightness, along a fan to set its speed, along a cover to
-  set its position, or along a thermostat to set its temperature.
-- A camera's tile set in Tessera to show the camera (its display `live`) shows it filling the tile, or
-  all of the picture with fit `contain`, with its name along the foot over a shade (none with overlay
-  `none`). It is the camera's latest snapshot, fetched with the device's Home Assistant token every few
-  seconds while the page is up (the tile's refresh, where it gives one), so it needs the
-  `home_assistant` action, as the drawn dashboard does. Where the camera view plays the camera live
-  over RTSP (**Live camera video** on, and go2rtc's stream or a picture address on the setup page; see
-  [Cameras](setup.md#4-cameras)), the tile plays it live too, at a few frames a second. Until the first
-  picture comes, and for a camera tile not set to show the camera, it is an icon and a name. Tap it to
-  put the camera up on its own. The device says `own_pictures` in its **Screen features**, the word for
-  a screen that fetches its cameras' pictures itself. Tessera doesn't take that word yet: it offers
-  cameras only to its own boards that draw pictures, and turns a layout with a camera down
-  ([#356](https://github.com/HuskerMinion/techo5/issues/356)).
-- A media player's tile two cells wide or two rows high shows the cover of what it plays, or has paused
-  or stopped on, filling the tile behind its words, as Tessera's own screens draw a large media card. The cover is
-  fetched through Home Assistant's proxy for the player with the device's Home Assistant token, as a
-  camera's snapshot is, so it needs the `home_assistant` action too. Until it comes, and for a player
-  with no picture, the tile is drawn as before.
-- A weather tile two cells wide or two rows high shows the forecast: days side by side, or one a line
-  on a tile one cell wide.
-- Bigger tiles show the controls Tessera gives them (the tile's **Controls** in the editor): a
-  thermostat's − and + and its modes, a media player's back, play/pause and next or its volume, a
-  cover's open, stop and close or its position, a light's brightness, a fan's speed. A tile two or
-  more cells wide and one row high gets its first control beside its name. Press and hold still opens
-  the full sheet.
-- The play/pause, next and back keys, on a tile or its sheet, go to Music Assistant's player when it is the
-  one playing, as on the drawn dashboard, so every grouped speaker follows.
-- A tile shows what you asked for at once, then whatever Home Assistant says. Tile backgrounds from
-  Tessera are drawn as tints, in the device's own colors.
-- A reading on a tinted background draws its icon, graph and bar in that background's color. A light
-  that is on is drawn in its own color, its `rgb_color` or the warmth of its white, and a binary sensor
-  that is on has an outline.
-- A tile too low for its icon above its words, on a grid of many rows, has its words beside the icon.
-- A tap beside the tiles, where there is none, starts a voice turn while **Tap on the clock** is
-  *Assist*, as a tap on the clock does.
-- Two of Tessera's plugins are drawn by the device itself: **World clock** (up to three places, each
-  with its dial, or its time in digits, and how far it is from here; a tap on the tile turns the dials
-  to digits and back) and **Custom card** (the parts a template sensor lists in its `elements`
-  attribute: values, bars, rings, rows and text). The device names them as its own when the add-on
-  asks, so the add-on sends it their tiles; install the plugin in Tessera to have it in the editor. A
-  tile of any other plugin says *Plugin missing*, and a Custom card's `image` part shows its number,
-  as the device takes no pictures from plugins.
+The page keeps the grid you chose in Tessera. A tile may occupy one cell, a wide, tall or square
+block, a custom span such as 3×2 or a whole page. The receiver accepts up to eight pages and
+64 tiles. The manager still checks which layouts and controls it can deliver to this screen.
 
-What the device tells Tessera it takes: every tile size its grid has room for (single, wide, tall,
-square, the whole page, and spans like 3x2), and up to eight pages. Tessera leaves out everything
-else. A tile Tessera sets to open its card on a tap opens the sheet, where there is one.
+- The top bar follows the layout, including an explicitly empty list of items. A section can
+  group tiles under an icon, title and live reading. Its contrast can apply to the background
+  alone or include the tiles. Ungrouped tiles keep their original cells. A sidebar can show a
+  trend or a task summary. A console can offer keys and dials. Drag a dial to adjust it.
+- Swipe sideways inside the dashboard or use the arrows at the bottom. Tap the dots or swipe
+  up from the footer to open the page chooser. Swipe down to close it. The page's **Show in Dock**
+  option controls its inclusion in this chooser. A page can stay in the swipe order when hidden
+  from the Dock. A detail page has a Back control. In the open Dock, swipe sideways for more
+  pages or swipe up again to go Home.
+- Start navigation inside the page, away from a control or a side edge. Swipe over the name
+  beside a slider or stepper to turn the page. On a plain dimmer the entire face can adjust
+  brightness. Sliders, lists and open sheets have their own gestures. The clock's upward
+  gesture is separate. A tap in empty space can still start Assist when **Tap on the clock**
+  is *Assist*. Tapping a header reading with no link does nothing.
+- Home Assistant can [select a page by title, number or ID or display it for a limited time](actions.md#show-a-page-for-an-activity).
+  Select an ID if a page title might change or be repeated.
 
-Not drawn yet: meters, the alarm card, Tessera's alerts and screensaver. The sheets' changes go to Home Assistant as the device's own actions, the
-same way taps do. The layout is kept on the device, so a restart doesn't lose it.
+The screen's configuration entities control **Page buttons**, **Show home button** and
+**Swipe between pages**. These start on. The Home button also needs a layout that includes it.
+Keep a way to move between pages if you hide the footer. **Loop pages**, **Back to page 1**
+and **Back to page 1 on standby** start off. Both return settings use your layout's Home page.
+Set **Back to page 1 after** between 30 and 3600 seconds (default 120). The dashboard's
+**Return after** setting still controls when the entire dashboard closes.
+
+A tile's tap setting matters. With the automatic action, a light or switch toggles and a scene
+runs. A cover, media player or remote opens its controls. An explicit *Details* action opens the
+available card. A disabled control stays inert. A key drawn on a tile has its own action.
+Small spans may put controls in the detail view. The manager may also change which rows it
+sends. For example, a single-row light tile with brightness and presets may receive only
+presets. Use a taller tile for both rows. Custom actions work only for recognized operations
+and fields. Number increments and selector steps use the tile's entity without extra fields.
+
+- **Lights.** Hold a light to open its card. A dimmable light has a brightness control. The color
+  picker, white temperature range and presets depend on the light. An on/off-only light has no
+  color or brightness controls. In Glow, the fill and the reading show the same level.
+- **Climate.** Choose a thermostat mode or adjust a supported target. A temperature range has
+  separate low and high targets. Fans, humidifiers and water heaters get their own controls
+  when the integration reports them.
+- **Covers and locks.** Position, slat tilt and motion are separate. Opening an access cover
+  or unlocking a lock requires confirmation. Repeat the same action within four seconds.
+  A lock-only tile cannot unlock. An ordinary cover tile does not start moving just because you
+  opened its card. Holding a lock for details only shows its state. The detail card cannot
+  send an unlock, open a latch or collect a PIN.
+- **Music.** Select a supported cover or full-player layout in Tessera. Cover art for the current
+  player comes through Home Assistant's proxy and requires the device's Home Assistant connection.
+  Until a picture arrives the player uses a music symbol. Playback, track and volume controls
+  depend on the player. A separate mute key appears when the current player supports mute and
+  reports its state. Muting keeps the volume reading. An input list, shuffle and repeat appear
+  on supported players. Changing the source can move playback on some integrations. The
+  optional [Music Assistant](setup.md) library and speaker groups are separate from the
+  Home Assistant folders described below. The player labels these destinations when there is
+  room. Use the arrows to page through speakers without adjusting their volume.
+- **Remote.** The activity and keypad controls follow the commands supplied for this remote.
+  Only supported direction and volume keys repeat when held. Release or leave the card to stop.
+- **Vacuum.** Tap the tile to see the available controls. Where cleaning by area is supported,
+  link the robot's segments to Home Assistant areas first. Select rooms in order and confirm the
+  selection. Available options depend on the robot and its current state. A map requires picture
+  data from a compatible manager.
+- **Readings and helpers.** Sensors can show values, meters and supplied graphs. Number helpers
+  use the reported range and step. Decimal and percent conventions affect numeric display only.
+  A select sends the chosen option's actual value. In a supported plain-text field, hold a letter
+  for accented characters, slide to one and lift. Moving away cancels the choice. Password
+  fields are unavailable for editing. Held Backspace repeats in the active editor.
+  The screen discards an unsaved draft if it detects that its source disconnected.
+- **Energy.** A large tile can show the routes reported by Home Assistant, with dots or
+  directional lines. The dots advance on normal dashboard refreshes. Smaller tiles and
+  readings without flow data use a summary. The diagram never guesses where power went.
+- **Time and planning.** Weather, Sun and agenda cards use the values supplied by the manager.
+  A missing forecast or calendar range can limit the available choices. Calendar events are
+  read-only. Check the last update before relying on a room or availability display.
+  The clock's information page includes local calendar progress and the age of the last
+  valid time sample from Home Assistant. The device can still use another time source.
+
+### Optional manager actions
+
+**Tessera manager actions** starts off. Enable it only if you trust the manager and the
+actions behind your tiles. It allows manager-defined behavior, including actions whose
+effects cannot be inferred from a button's label. Review the tile's tap and hold actions
+before enabling it. Home Assistant can forward ESPHome events to the manager even when
+direct service calls are disabled. To disable these callbacks, turn off **Tessera manager
+actions**. Disabling direct service calls alone is insufficient.
+
+The device needs a single keyed Home Assistant peer address and a fresh session. After a
+connection change or a change to this setting, wait for the manager to deliver a current
+layout. A previously saved layout alone does not authorize these requests.
+
+With a compatible manager and a current connection, the additional functions include the
+following.
+
+- Linked buttons and favorites can invoke the action configured in the manager.
+- Tap a linked header reading to see its details without running the tile's normal tap action.
+- Supported light and blind groups can offer individual member controls. A light's settings
+  can include effects, selectors and number controls reported for the parent tile. Select a
+  named choice and confirm it. Group members do not inherit the parent's extra controls.
+- A supported sensor detail can request recorder history. Energy tiles can request usage,
+  generation, storage or device reports for different periods. A device-specific energy sensor
+  stays scoped to that device.
+- Selecting a compact calendar entry can request the full title, place and notes. No detail
+  request is made for a private, hidden or ambiguous entry.
+- A to-do list can offer Add, check, uncheck and rename. A suggestion fills the draft. Press
+  Add to submit it and keep typing to add another item. A check can remain in place briefly
+  while the list updates. Saving a renamed item replaces its whole title, including any
+  characters the selected font could not show. Deleting tasks and clearing a list are unavailable.
+- On an eligible player the folder button browses Home Assistant media. Tap a playable item to
+  play it. Hold an expandable album or use its arrow to open the tracks. Back retraces the folders.
+  This browser uses icons when the manager supplies an artwork reference without a usable image.
+  The separate Music Assistant browser can show library covers.
+
+The layout is saved locally. A warning by the page title means that displayed readings may
+be old. This can happen while the device still has a working Home Assistant connection.
+Wait for the manager to update the screen before relying on the readings. Event details,
+group members, task data and resolved section readings need a fresh update after a restart.
+Keep sensitive text out of page names, labels and header readings. A header can arrive as plain text without
+any source or privacy information. The device cannot tell whether such a string is private.
+
+### Limits of the preview
+
+This is a native TECHO5 renderer. It uses the device's text font, icon library and controls.
+The factory theme gives these pages a neutral background. Choosing another theme or skin can
+change type and color. A tile may use a different arrangement from the editor to keep its
+controls legible and reachable.
+
+The device's own alarm, notification, camera and idle interfaces remain in use. Some features
+require a recognized board or a picture transport in the manager. The stock manager can refuse
+a camera, image, map or call even if a corresponding view exists locally. A substituted robot
+control view does not establish that its map is available.
+
+The built-in plugin renderers are **World clock** and **Custom card**. Install the corresponding
+plugin in Tessera to offer it in the editor. The device does not load third-party firmware
+modules or arbitrary images from plugins.
 
 Turn **Tessera screen** off to stop. The device restarts and no longer offers the tessera device.
 If Home Assistant still lists it as unavailable, delete it from the device's page.
