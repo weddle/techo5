@@ -59,6 +59,21 @@ func TestTesseraStaleHeader(t *testing.T) {
 	}
 }
 
+func TestTesseraStaleHeaderFitsBesideNetworkStatus(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	pill := image.Rect(260, 3, 540, 28)
+	v := tessera.View{Columns: 4, Rows: 3, FeedStale: true, Pages: []tessera.PageView{{BarSet: true}}}
+	draw := func(title string) []byte {
+		v.Pages[0].Title = title
+		r.tesseraLayout(v, true, 0, dashAdjusting{}, time.Now(), pill)
+		return pixels(r.dst, image.Rect(pill.Max.X, 0, r.w, r.s(tessBarH)))
+	}
+	if bytes.Equal(draw(""), draw("Kitchen")) {
+		t.Fatal("title lost beside the stale and network indicators")
+	}
+}
+
 func TestTesseraHeaderCards(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)

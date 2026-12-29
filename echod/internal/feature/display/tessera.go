@@ -450,6 +450,14 @@ func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusti
 		drawItem(it, right-w, right)
 		right -= w + r.s(22)
 	}
+	// When the stale notice and system pill leave only a few letters,
+	// keep an unadorned title whole in the unused space on the right.
+	if v.FeedStale && itemStart > 0 && p.Icon == "" && !left {
+		width := r.width(header, title) + r.s(16)
+		if width > titleEnd-x && width <= right-itemStart {
+			x, titleEnd = right-width, right
+		}
+	}
 	right = min(right, titleEnd)
 	if left {
 		at := x
