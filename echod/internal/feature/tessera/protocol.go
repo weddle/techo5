@@ -256,9 +256,9 @@ func (l *Layout) clone() *Layout {
 // sent, and the status. Safe for use from several goroutines, as Home Assistant may call the action
 // while an earlier call is still being answered.
 type Receiver struct {
-	caps     Capabilities
-	manager  managerState
-	lampLink uint64 // current keyed connection epoch at hello
+	caps      Capabilities
+	manager   managerState
+	peerEpoch uint64 // current keyed connection epoch at hello
 
 	// save keeps a layout that has just come into force; newID makes a session. Both are replaced in tests.
 	save  func(*Layout) error
@@ -522,7 +522,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 		return r.answer(StatusResend), false
 	}
 
-	if r.lampLink != 0 && (r.lampLink != lampLink() || !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace) {
+	if r.peerEpoch != 0 && (r.peerEpoch != peerEpoch() || !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace) {
 		r.dropLamps()
 	}
 	status, saved := r.apply(env, []byte(raw))
@@ -552,15 +552,15 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
-	r.lampLink = 0
-	if r.caps.GroupLamps && r.manager.enabled {
-		r.lampLink = lampLink()
+	r.peerEpoch = 0
+	if r.manager.enabled {
+		r.peerEpoch = peerEpoch()
 	}
 	if r.active != nil {
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
 			t.linked = false
-			if t.lamps != nil || r.lampLink != 0 && domain(t.Entity) == "light" {
+			if t.lamps != nil || r.caps.GroupLamps && r.peerEpoch != 0 && domain(t.Entity) == "light" {
 				t.lamps = nil
 				r.active.relink = true
 			}

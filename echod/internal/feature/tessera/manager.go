@@ -4,10 +4,39 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/hapeers"
 )
+
+// A screen_message call has no peer handle. Require a single keyed
+// address and revoke the link on a connection change, even a reconnect
+// from the same address. The API still owns HA's action permission.
+var peerChanges atomic.Uint64
+
+func init() {
+	hapeers.Default.Changed.Listen(func(struct{}) { peerChanges.Add(1) })
+}
+
+func peerEpoch() uint64 {
+	n := peerChanges.Load()
+	if len(hapeers.Default.List(0)) != 1 || peerChanges.Load() != n {
+		return 0
+	}
+	return n + 1
+}
+
+// managerLink checks the keyed connection captured at hello. The receiver
+// lock must be held. A current link alone does not authorize an action:
+// also check managerGrant against the layout that produced the input.
+func (r *Receiver) managerLink() uint64 {
+	if r.manager.enabled && r.peerEpoch != 0 && r.peerEpoch == peerEpoch() {
+		return r.peerEpoch
+	}
+	return 0
+}
 
 // The manager normally pings every two minutes. A held layout is useful to
 // read after losing the link, but neither a cached button nor a stale key
@@ -28,7 +57,7 @@ func (r *Receiver) managerEnabled(on bool) {
 		return
 	}
 	r.manager.enabled = on
-	r.lampLink = 0
+	r.peerEpoch = 0
 	r.manager.seen = time.Time{}
 	r.session, r.request, r.seq, r.pending = "", "", 0, nil
 	if r.active != nil {

@@ -3,32 +3,12 @@ package tessera
 import (
 	"encoding/json"
 	"strings"
-	"sync/atomic"
 	"time"
-
-	"github.com/HuskerMinion/techo5/echod/internal/lib/hapeers"
 )
 
-// A screen_message call has no peer handle. Require a single keyed
-// address and revoke the link on a connection change, even a reconnect
-// from the same address. The API still owns HA's action permission.
-var lampEpoch atomic.Uint64
-
-func init() {
-	hapeers.Default.Changed.Listen(func(struct{}) { lampEpoch.Add(1) })
-}
-
-func lampLink() uint64 {
-	n := lampEpoch.Load()
-	if len(hapeers.Default.List(0)) != 1 || lampEpoch.Load() != n {
-		return 0
-	}
-	return n + 1
-}
-
 func (r *Receiver) groupLink() uint64 {
-	if r.caps.GroupLamps && r.manager.enabled && r.lampLink != 0 && r.lampLink == lampLink() {
-		return r.lampLink
+	if r.caps.GroupLamps {
+		return r.managerLink()
 	}
 	return 0
 }
@@ -169,7 +149,7 @@ func (m lampItem) placed(lang string) Placed {
 }
 
 func (t Tile) liveLamps() bool {
-	return t.grant != 0 && t.linked && t.lamps != nil && t.lamps.link == lampLink()
+	return t.grant != 0 && t.linked && t.lamps != nil && t.lamps.link == peerEpoch()
 }
 
 // LampMember is one view of a parent’s controls, never a new tile.
