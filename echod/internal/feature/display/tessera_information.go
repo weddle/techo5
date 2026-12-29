@@ -39,6 +39,8 @@ func (r *paint) tessInformation(p *tessera.Panel, rev string, pal dashPal, now t
 		c.calendarCard(now)
 	case p.Tile.Weather != nil:
 		c.weatherCard()
+	case tesseraDomain(p.Tile.Entity) == "todo" && p.Editor == nil && p.Tile.Face != nil && p.Tile.Face.Document != nil:
+		c.tasksCard(now)
 	default:
 		return false
 	}

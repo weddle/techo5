@@ -9,16 +9,20 @@ import (
 // A template arrives as rows already rendered by HA. It never executes on
 // the screen. Task numbers are opaque manager handles, never HA UIDs.
 type Document struct {
-	Rows            []TextRow
-	Waiting, Failed bool
-	todoFlags       int
+	Rows                 []TextRow
+	Waiting, Failed      bool
+	OpenTasks, MoreTasks int
+	todoFlags            int
+	suggestions          []string
 }
 
 type TextRow struct {
-	Kind  string
-	Cells [][]TextRun
-	Due   *int // days relative to the date supplied by HA
-	item  int
+	Kind        string
+	Cells       [][]TextRun
+	Due         *int // days relative to the date supplied by HA
+	item        int
+	Checking    bool // optimistic update, waiting for this handle's new state
+	DoneSection bool // keep a newly checked item in place during a batch
 }
 
 type TextRun struct {
@@ -58,7 +62,7 @@ func document(t Tile) *Document {
 // TaskKey binds the requested state to the actual item. A new task at the
 // same position, or a changed state on the same item, cannot take this tap.
 func (r TextRow) TaskKey() string {
-	if r.item == 0 {
+	if r.item == 0 || r.Checking {
 		return ""
 	}
 	switch r.Kind {
@@ -73,14 +77,19 @@ func (r TextRow) TaskKey() string {
 func todoDocument(x json.RawMessage) *Document {
 	var data struct {
 		Todo *struct {
-			V, W, F int
-			I       [][]json.RawMessage
+			V, W, F, N, D int
+			I             [][]json.RawMessage
+			S             []string
+			E             json.RawMessage
 		}
 	}
 	if len(x) == 0 {
 		return &Document{Waiting: true}
 	}
 	if json.Unmarshal(x, &data) != nil || data.Todo == nil || data.Todo.V != 1 {
+		return &Document{Failed: true}
+	}
+	if data.Todo.W < 0 || len(data.Todo.E) > 0 {
 		return &Document{Failed: true}
 	}
 	if data.Todo.W != 0 {
@@ -91,7 +100,11 @@ func todoDocument(x json.RawMessage) *Document {
 		d.todoFlags = data.Todo.F
 	}
 	seen := make(map[int]bool)
-	for _, item := range data.Todo.I {
+	if len(data.Todo.I) > 40 {
+		d.todoFlags = 0
+	}
+	done := 0
+	for _, item := range data.Todo.I[:min(len(data.Todo.I), 40)] {
 		var n, flags int
 		var name string
 		if len(item) < 3 || json.Unmarshal(item[0], &n) != nil || n <= 0 || json.Unmarshal(item[1], &flags) != nil ||
@@ -108,6 +121,8 @@ func todoDocument(x json.RawMessage) *Document {
 		switch {
 		case flags&1 != 0:
 			row.Kind = "done"
+			row.DoneSection = true
+			done++
 		case flags&2 != 0:
 			row.Kind = "late"
 		}
@@ -115,9 +130,25 @@ func todoDocument(x json.RawMessage) *Document {
 			var days *int
 			if json.Unmarshal(item[3], &days) == nil && days != nil && *days >= -9999 && *days <= 9999 {
 				row.Due = days
+				if *days < 0 {
+					row.Kind = "late"
+				}
 			}
 		}
 		d.Rows = append(d.Rows, row)
+	}
+	d.OpenTasks = len(d.Rows) - done
+	if n := data.Todo.N; n > d.OpenTasks && n <= 1_000_000 {
+		d.MoreTasks = n - d.OpenTasks
+		d.OpenTasks = n
+	}
+	// When completed rows are disabled the wire can still include
+	// their count. Do not reveal hidden completions in the overflow.
+	if n := data.Todo.D; done > 0 && n > done && n <= 1_000_000 {
+		d.MoreTasks += n - done
+	}
+	if d.todoFlags&1 != 0 {
+		d.suggestions = taskSuggestions(data.Todo.S)
 	}
 	return d
 }

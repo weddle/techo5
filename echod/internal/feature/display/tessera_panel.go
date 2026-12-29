@@ -7,7 +7,6 @@ import (
 	"image"
 	"math"
 	"strconv"
-	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -153,11 +152,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		titleEnd -= header + 2*gap
 	}
 	if p.CanEdit && p.Editor == nil {
-		icon := "pencil"
-		if domain == "todo" {
-			icon = "plus"
-		}
-		key(image.Rect(right-header, pad, right, pad+header), "edit:start", icon, "", true)
+		key(image.Rect(right-header, pad, right, pad+header), "edit:start", "pencil", "", true)
 		titleEnd -= header + 2*gap
 	}
 	title, subtitle := t.Name, t.Value
@@ -202,13 +197,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	if t.Face != nil && t.Face.Document != nil {
 		h := min(header, r.h/6)
 		base := r.h - pad - h
-		var task func(image.Rectangle, string)
-		if p.CanTick {
-			task = func(at image.Rectangle, key string) {
-				zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: key, tessPanel: true, tessRev: rev})
-			}
-		}
-		page, pages := r.tessDocument(image.Rect(left, pad+header+gap, right, base-gap), t, pal, time.Now(), p.Page, task)
+		page, pages := r.tessDocument(image.Rect(left, pad+header+gap, right, base-gap), t, pal, p.Page)
 		if pages > 1 {
 			if page > 0 {
 				key(image.Rect(left, base, left+2*h, base+h), "panel-prev", "chevron-left", "", false)

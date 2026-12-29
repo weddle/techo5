@@ -3,8 +3,10 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +65,75 @@ func TestTesseraListBackgroundOpensOnlyDetails(t *testing.T) {
 				t.Errorf("wrong blank hit for %s %#v", id, tc)
 			}
 		}
+	}
+}
+
+func TestTesseraTaskPageTargetsStayBoundToItemAcrossSizes(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	var rows []string
+	for i := 0; i < 40; i++ {
+		rows = append(rows, fmt.Sprintf(`[%d,%d,"Long repeated item name, identical across many rows",-2]`, 200-i, i/25))
+	}
+	payload := fmt.Sprintf(`{"todo":{"v":1,"f":31,"n":25,"d":23,"i":[%s]}}`, strings.Join(rows, ","))
+	l := tessOneControl("todo.notes", "25", `{}`, `{"size":"square"}`, payload)
+	v := tessera.Place(l, 4, 2)
+	p := v.Pages[0].Tiles[0]
+	doc := p.Face.Document
+	if len(doc.Rows) != 40 || doc.MoreTasks != 8 || doc.Rows[24].DoneSection || !doc.Rows[25].DoneSection {
+		t.Fatalf("bad task overflow or completed section")
+	}
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {768, 1280}, {800, 1280}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: size}))
+		v.Panel = &tessera.Panel{Tile: p, CanTick: true, CanEdit: true}
+		seen := make(map[string]bool)
+		for page := 0; page < 40; page++ {
+			v.Panel.Page = page
+			r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+			zones, _ := r.dash()
+			next, back := false, false
+			for j, z := range zones {
+				if !z.tessPanel || !z.r.In(r.dst.Bounds()) || min(z.r.Dx(), z.r.Dy()) < 24 {
+					t.Fatalf("%v page %d task key %s out of bounds", size, page, z.ctl)
+				}
+				for _, prior := range zones[:j] {
+					if z.r.Overlaps(prior.r) {
+						t.Fatalf("%v page %d overlaps %s and %s", size, page, z.ctl, prior.ctl)
+					}
+				}
+				switch z.ctl {
+				case "panel-next":
+					next = true
+				case "panel-prev":
+					back = true
+				case "panel-close", "edit:start":
+				default:
+					if seen[z.ctl] || len(seen) >= len(doc.Rows) || z.ctl != doc.Rows[len(seen)].TaskKey() {
+						t.Fatalf("%v page %d wrong task handle %s", size, page, z.ctl)
+					}
+					seen[z.ctl] = true
+				}
+			}
+			if back != (page > 0) {
+				t.Fatal("bad task page control")
+			}
+			if !next {
+				break
+			}
+		}
+		if len(seen) != 40 {
+			t.Errorf("%v only %d items reachable", size, len(seen))
+		}
+	}
+}
+
+func TestTesseraTaskDayUsesLocalDate(t *testing.T) {
+	now := time.Date(2026, 12, 29, 23, 58, 0, 0, time.FixedZone("UTC+5", 5*60*60))
+	for delta, want := range map[int]string{-2: "Sun, Dec 27", -1: "Yesterday", 0: "Today", 1: "Tomorrow", 4: "Saturday", 7: "Tue, Jan 5"} {
+		if got := taskDay(delta, now, ""); got != want {
+			t.Errorf("day %d = %s", delta, got)
+		}
+	}
+	if got := taskDay(4, now, "de"); got != "Samstag" {
+		t.Errorf("unlocalized weekday %s", got)
 	}
 }

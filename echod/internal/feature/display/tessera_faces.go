@@ -72,15 +72,11 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	}
 	switch f.Kind {
 	case "document":
-		var zones []dashTile
-		var task func(image.Rectangle, string)
-		if grant, add, tick := t.TaskAccess(); add || tick {
-			task = func(at image.Rectangle, id string) {
-				zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessGrant: grant})
-			}
+		if tesseraDomain(t.Entity) == "todo" {
+			return r.tessTaskTile(b, t, p, now), true
 		}
-		r.tessDocument(b, t, p, now, -1, task)
-		return zones, true
+		r.tessDocument(b, t, p, -1)
+		return nil, true
 	case "sky":
 		r.tessSky(box, t, p, now)
 	case "screen.clock", "screen.nightstand":

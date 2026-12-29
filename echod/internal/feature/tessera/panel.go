@@ -1,6 +1,7 @@
 package tessera
 
 import (
+	"slices"
 	"strings"
 	"time"
 )
@@ -195,6 +196,9 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 func (s *Screen) panelView(v *View, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.tasks) > 0 {
+		s.taskView(v, now)
+	}
 	ref := s.panel
 	if ref == nil {
 		return
@@ -232,7 +236,7 @@ func (s *Screen) panelView(v *View, now time.Time) {
 							v.Panel.History = ref.history
 						}
 						if d := ref.draft; d != nil {
-							if d.rules == p.input && d.original == p.State {
+							if d.rules == p.input && d.original == p.State && (!d.rules.todo || p.Face != nil && p.Face.Document != nil && slices.Equal(d.suggestions, p.Face.Document.suggestions)) {
 								copy := d.Editor
 								v.Panel.Editor = &copy
 							} else {

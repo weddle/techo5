@@ -99,6 +99,7 @@ type Screen struct {
 
 	mu        sync.Mutex
 	held      map[int]pending
+	tasks     map[int]*taskFeedback
 	panel     *panelRef
 	eventView uint32
 }
@@ -296,6 +297,7 @@ func CancelPending() {
 	if s := current.Load(); s != nil {
 		s.mu.Lock()
 		clear(s.held)
+		clear(s.tasks)
 		s.panel = nil
 		s.mu.Unlock()
 	}

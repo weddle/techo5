@@ -2,6 +2,7 @@ package tessera
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ type Editor struct {
 	Value                   string `json:"-"`
 	Cursor                  int    // UTF-8 byte boundary
 	Shifted, Symbols, Valid bool
+	suggestions             []string
 }
 
 type textRules struct {
@@ -165,6 +167,7 @@ func edit(i int, entity, rev, key string, inline uint64) {
 		}
 		rules := editableText(t, o)
 		value := t.State
+		var suggestions []string
 		todo := func(action string) map[string]string {
 			event = component.Event{Name: "esphome.screen_todo", Data: map[string]string{
 				"inbox": l.Begin.Inbox, "session": r.session, "rev": rev, "entity": entity, "i": strconv.Itoa(i), "a": action,
@@ -178,6 +181,7 @@ func edit(i int, entity, rev, key string, inline uint64) {
 			}
 			doc := todoDocument(t.X)
 			rules, value = doc.todoInput(), ""
+			suggestions = doc.suggestions
 			if rules.tick && p.draft == nil && key != "" {
 				for _, row := range doc.Rows {
 					if key == row.TaskKey() {
@@ -185,7 +189,9 @@ func edit(i int, entity, rev, key string, inline uint64) {
 						if row.Kind == "done" {
 							action = "untick"
 						}
-						todo(action)["n"] = strconv.Itoa(row.item)
+						if s.startTask(t, rev, doc, row, time.Now()) {
+							todo(action)["n"] = strconv.Itoa(row.item)
+						}
 						return
 					}
 				}
@@ -198,13 +204,17 @@ func edit(i int, entity, rev, key string, inline uint64) {
 		d := p.draft
 		if d == nil {
 			if key == "edit:start" {
-				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value)}, original: t.State, session: r.session, rules: rules}
+				p.draft = &draft{Editor: Editor{Value: value, Cursor: len(value), suggestions: suggestions}, original: t.State, session: r.session, rules: rules}
 				s.panel = p
 			}
 			return
 		}
-		if d.session != r.session || d.original != t.State || d.rules != rules {
+		if d.session != r.session || d.original != t.State || d.rules != rules || rules.todo && !slices.Equal(d.suggestions, suggestions) {
 			p.draft = nil
+			return
+		}
+		if rules.todo && strings.HasPrefix(key, "edit:suggest:") {
+			d.selectSuggestion(key)
 			return
 		}
 		if key != "edit:save" {

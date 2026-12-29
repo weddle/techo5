@@ -6,11 +6,9 @@ import (
 	"image"
 	"image/color"
 	"strconv"
-	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
-	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
 // Use the drawn dashboard's native word wrapping and font metrics. HA has
@@ -26,9 +24,6 @@ func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int
 		room := width
 		if row.Kind != "h" && row.Kind != "p" {
 			room -= step
-		}
-		if row.Due != nil {
-			room -= min(width/3, step*4)
 		}
 		var runs []dashboard.TextRun
 		used := 0
@@ -69,7 +64,7 @@ func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int
 
 // tessDocument fits the first rows on the tile. Its local detail shows all
 // the rows, using the same paging keys as a choice panel.
-func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now time.Time, page int, task func(image.Rectangle, string)) (int, int) {
+func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, page int) (int, int) {
 	doc := t.Face.Document
 	if doc == nil || b.Empty() {
 		return 0, 1
@@ -79,42 +74,8 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now
 	if !detail && t.Entity != "screen.text" {
 		h := min(max(18, r.s(30)), b.Dy()/3)
 		header := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+h)
-		title := t.Name
-		if tesseraDomain(t.Entity) == "todo" && !doc.Waiting && !doc.Failed {
-			// One cell is a count. A wide cell can put the first tasks
-			// beside it. Taller lists keep the title over the items.
-			single := t.Cols <= 1 && t.Rows <= 1
-			if single || b.Dx() >= 2*b.Dy() {
-				header = b
-				if !single {
-					header.Max.X = header.Min.X + header.Dx()/3
-					b.Min.X = header.Max.X + max(4, r.s(6))
-				}
-				r.tessLine(tessBand(header, 0, 50), t.Name, r.s(24), true, p.accent)
-				r.tessLine(tessBand(header, 50, 100), t.Value, r.s(38), true, p.text)
-				if single {
-					return 0, 1
-				}
-			} else {
-				_, add, _ := t.TaskAccess()
-				if task != nil && add && b.Dy() >= 96 && b.Dx() >= 92 {
-					h = max(h, 28)
-					header.Max.Y = header.Min.Y + h
-					btn := image.Rect(header.Max.X-h, header.Min.Y, header.Max.X, header.Max.Y)
-					header.Max.X = btn.Min.X - 2
-					r.tessKeyIcon("plus", btn, h*4/5, p.accent)
-					task(btn, "edit:start")
-				}
-				r.tessLine(header, title+" · "+t.Value, r.s(23), true, p.accent)
-				b.Min.Y += h + max(2, r.s(4))
-			}
-			if _, _, tick := t.TaskAccess(); !tick {
-				task = nil
-			}
-		} else {
-			r.tessLine(header, title, r.s(23), true, p.accent)
-			b.Min.Y += h + max(2, r.s(4))
-		}
+		r.tessLine(header, t.Name, r.s(23), true, p.accent)
+		b.Min.Y += h + max(2, r.s(4))
 	}
 	if doc.Failed || doc.Waiting || len(doc.Rows) == 0 {
 		s := "—"
@@ -125,8 +86,6 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now
 			s = tr("ui_loading")
 		case t.Entity == "screen.text":
 			return 0, 1
-		case tesseraDomain(t.Entity) == "todo":
-			s = t.Value
 		}
 		r.tessLine(b, s, r.s(24), false, p.sub)
 		return 0, 1
@@ -143,15 +102,6 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now
 	}
 	step, asc := r.lineStep(mf.body)
 	step = max(step, asc+mf.body.Metrics().Descent.Ceil()+1)
-	if task != nil {
-		if !detail && b.Dx() < 76 {
-			task = nil
-		} else {
-			step = max(step, 32)
-			asc += (step - (mf.body.Metrics().Ascent.Ceil() + mf.body.Metrics().Descent.Ceil())) / 2
-			asc = min(asc, step-mf.body.Metrics().Descent.Ceil())
-		}
-	}
 	rows := r.tessRows(doc.Rows, mf, b.Dx(), step)
 	per := max(1, b.Dy()/step)
 	pages := max(1, (len(rows)+per-1)/per)
@@ -170,34 +120,14 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now
 		ink := p.text
 		icon := ""
 		switch row.Kind {
-		case "li", "task":
+		case "li":
 			icon = "circle-small"
-		case "done":
-			ink, icon = p.sub, "check"
-		case "late":
-			ink, icon = tessLegible(swatches["red"], p.card, p), "clock-alert-outline"
 		case "h", "th":
 			ink = p.accent
-		}
-		if id := row.TaskKey(); task != nil && id != "" {
-			task(rect, id)
-			icon = "checkbox-blank-circle-outline"
-			if row.Kind == "done" {
-				icon = "check-circle"
-			}
-			if r.press.on && r.press.at.In(rect) {
-				r.roundFill(rect, float64(step/4), p.card, p.card)
-			}
 		}
 		if icon != "" {
 			r.mdiIconIn(icon, image.Rect(rect.Min.X, y, rect.Min.X+step, y+step), r.unscale(step*3/4), ink)
 			rect.Min.X += step
-		}
-		if row.Due != nil && rect.Dx() > step*7 {
-			when := locale.ShortDate(now.AddDate(0, 0, *row.Due), screenLang())
-			w := min(rect.Dx()/3, step*4)
-			r.tessLine(image.Rect(rect.Max.X-w, y, rect.Max.X, y+step), when, px-2, false, ink)
-			rect.Max.X -= w
 		}
 		if !detail && pages > 1 && i == end-start-1 {
 			n := "+" + strconv.Itoa(len(rows)-end)
@@ -224,10 +154,6 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, now
 				c := tessTone(run.Tone, ink, p)
 				label := r.fit(face, run.Text, right-left)
 				r.text(face, label, left, y+asc, c)
-				if row.Kind == "done" && label != "" {
-					line := y + asc - face.Metrics().Ascent.Ceil()/3
-					r.fillRect(image.Rect(left, line, left+r.width(face, label), line+1), c)
-				}
 				left += r.width(face, label)
 				if label != run.Text {
 					break
