@@ -290,6 +290,7 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 			s.tessDock, s.tessDockOffset = m.position(s.tessera, s.tessPage, d.r.w, d.r.h, s.tessDock)
 		}
 	}
+	d.tessLabels.advance(s, over || s.showDrawer || s.tessDock != 0 || s.dashSheetUp())
 	// Either way the page wants every finger as it moves: streamed, to scroll the page under it;
 	// drawn, to scroll and to slide a tile's level. The rest of the screen wants swipes.
 	// Not while the keyboard is over the streamed page: a key pressed with a finger that slid a little

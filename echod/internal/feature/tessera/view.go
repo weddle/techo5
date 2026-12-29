@@ -65,7 +65,8 @@ func (p Page) navigation() PageView {
 type Placed struct {
 	Numbers              NumberFormat `json:"-"`
 	Clock24h             bool
-	I                    int // its place in the layout, for a tap to name it
+	Labels               LabelPaging `json:"-"`
+	I                    int         // its place in the layout, for a tap to name it
 	Col, Row, Cols, Rows int
 
 	Entity, Name string
@@ -205,9 +206,33 @@ type options struct {
 	// Sub is the tile's second line as the editor set it: auto (the line worked out here), none (an
 	// empty line), text:<words>, or attr:<name>, a value of the entity the add-on sends finished, in the
 	// state's extras as s (#1048).
-	Sub string `json:"sub"`
+	Sub        string          `json:"sub"`
+	NameScroll json.RawMessage `json:"name_scroll"`
+	SubScroll  json.RawMessage `json:"sub_scroll"`
 	// Plugin is a plugin tile's own options, with the defaults of its manifest.
 	Plugin json.RawMessage `json:"plugin"`
+}
+
+// LabelPaging describes the two ordinary lines in a fresh view. Step is
+// assigned locally to visible tiles only, never stored or sent to the owner.
+type LabelPaging struct {
+	Name, Value bool
+	Step        int
+}
+
+func labelPaging(t Tile, o options) LabelPaging {
+	// The sender removes the default "on" independently for each line.
+	// Keep commands, security states, custom buttons and personal text still.
+	if t.State != "unavailable" && !o.isPress(t) && o.Tap != "action" && o.Tap != "run" {
+		switch domain(t.Entity) {
+		case "sensor", "binary_sensor", "switch", "input_boolean", "number", "input_number",
+			"select", "input_select", "light", "fan", "climate", "humidifier", "water_heater",
+			"weather", "sun", "timer", "media_player":
+			on := func(v json.RawMessage) bool { return len(v) == 0 || string(v) == `"on"` }
+			return LabelPaging{Name: on(o.NameScroll), Value: on(o.SubScroll)}
+		}
+	}
+	return LabelPaging{}
 }
 
 // lockOnly is the guard of a lock a tap only locks.
@@ -565,6 +590,7 @@ func describe(t Tile, o options, lang string) Placed {
 	state := t.State
 	p.State = state
 	p.Gone = state == "unavailable"
+	p.Labels = labelPaging(t, o)
 	p.On = lit(d, state)
 	if d == "light" {
 		lamp := lampOf(a)

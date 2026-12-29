@@ -6,8 +6,6 @@ import (
 	"image"
 	"image/color"
 
-	"golang.org/x/image/font"
-
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
@@ -138,7 +136,7 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	ink := tessSignal(t, p, card)
 	w, h := b.Dx(), b.Dy()
 	side := min(104, max(30, r.s(46), min(w, h)/4), w/3, h)
-	center := w < 145 && h >= 80 || h > w*3/2
+	center := w < 145 && h >= 68 || h > w*3/2
 	show := t.Icon != "" && side >= 18 && (w >= 85 || center)
 	if center {
 		side = min(144, h*43/100, w/2)
@@ -169,42 +167,5 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		text = lerp(card, p.text, .78)
 	}
 	px := min(44, max(16, r.s(18), min(w, h)/10))
-	if t.Value == "" || b.Dy() < 31 {
-		name := t.Name
-		if t.Confirm && t.Value != "" || t.Gone || name == "" {
-			name = t.Value
-		}
-		r.tessLabel(b, name, px, true, text, center)
-		return
-	}
-	// Choose the two faces together so the baselines align across a row
-	// and an accessibility scale cannot make the labels cross.
-	var title, sub font.Face
-	for _, size := range [...]int{44, 40, 36, 32, 28, 26, 24, 22, 20, 18, 16, 14, 12} {
-		if size > px {
-			continue
-		}
-		title, sub = r.textFacePx(true, size), r.textFacePx(false, max(12, size*9/10))
-		if title == nil || sub == nil {
-			continue
-		}
-		gap := tessBaselineGap(title, sub, size+2)
-		total := title.Metrics().Ascent.Ceil() + gap + sub.Metrics().Descent.Ceil()
-		if total > b.Dy() || size > max(16, px*4/5) && r.width(title, t.Name) > b.Dx() {
-			continue
-		}
-		y := b.Min.Y + (b.Dy()-total)/2 + title.Metrics().Ascent.Ceil()
-		line := func(f font.Face, s string, base int, c color.RGBA) {
-			s = r.fit(f, s, b.Dx())
-			x := b.Min.X
-			if center {
-				x += (b.Dx() - r.width(f, s)) / 2
-			}
-			r.text(f, s, x, base, c)
-		}
-		line(title, t.Name, y, text)
-		line(sub, t.Value, y+gap, p.sub)
-		return
-	}
-	r.tessLabel(b, t.Value, px, true, text, center)
+	r.tessEntityWords(b, t, px, center, text, p.sub)
 }

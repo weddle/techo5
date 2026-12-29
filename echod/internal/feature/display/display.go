@@ -283,6 +283,7 @@ type Display struct {
 	dashAwayUntil time.Time       // the idle dashboard put away, the clock up until then
 	dashScroll    int             // how far down the drawn dashboard is scrolled
 	tessPage      int             // the Tessera page's page shown (tessera.go)
+	tessLabels    tessLabelClock  // visible page lifetime, never the text
 	tessRev       string          // the revision of the Tessera layout it was shown on
 	tessID        string          // a reordered page keeps its ID
 	tessTrail     []string        // up to eight IDs for nested detail pages
