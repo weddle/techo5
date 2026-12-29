@@ -196,6 +196,20 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 			title.Value = ""
 		}
 	}
+	// A second line or a wrapped reading can miss by just a few pixels.
+	// Spend at most half of each inset without moving any control.
+	if !side && t.AutoCaption && !t.Confirm && !t.Gone && reading == "" &&
+		(t.Lamp != nil || t.Face != nil && t.Face.Window != nil || tesseraDomain(t.Entity) == "vacuum") {
+		want := 31 // two lines at the smallest label size
+		if head.Dy() >= want && head.Dx() < 145 {
+			want = 56 // a 16px title and two 14px status lines beside the badge
+		}
+		if need := want - head.Dy(); need > 0 && need <= pad/2+gap/2 {
+			up := max(need-gap/2, (need+1)/2)
+			head.Min.Y -= up
+			head.Max.Y += need - up
+		}
+	}
 	if !side && !t.Confirm && !t.Gone && t.Lamp != nil && head.Dx() >= 112 && head.Dy() >= 96 {
 		r.tessLampHeading(head, title, pal, card, adj)
 	} else if !side && len(rows) == 1 && tessRoomySummary(head, t) {
@@ -545,7 +559,21 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 		r.tessLine(tessBand(current, 46, 100), reading, min(32, b.Dy()*2/5), true, pal.text)
 		return
 	}
-	if b.Dy() < 84 || b.Dx() < 100 {
+	top := b
+	top.Max.Y = b.Min.Y + min(140, max(38, b.Dy()*38/100))
+	// A short heading can fit two 14px title lines and one 12px
+	// status above a full-width reading. Keep the usual larger type
+	// if the value already fits beside the 30px badge, gap and insets.
+	const compactHeight = 51
+	compact := b.Dx() >= 100 && b.Dx() < 145 && b.Dy() >= compactHeight+25 && top.Dy() < 56
+	if compact {
+		if b.Dy() < 84 {
+			compact = r.width(r.textFacePx(true, 14), now+" "+reading) <= b.Dx()
+		} else {
+			compact = t.Icon != "" && r.width(r.textFacePx(false, 14), t.Value) > b.Dx()-40
+		}
+	}
+	if !compact && (b.Dy() < 84 || b.Dx() < 100) {
 		if b.Dy() >= 32 {
 			// A narrow column needs the full second line for the reading.
 			// Keep the power word when the appliance is off.
@@ -560,9 +588,12 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 		}
 		return
 	}
-	top := b
-	top.Max.Y = b.Min.Y + min(140, max(38, b.Dy()*38/100))
-	r.tessEntityRow(top, t, pal, card)
+	if compact {
+		top.Max.Y = top.Min.Y + max(compactHeight, top.Dy())
+		r.tessEntityWords(r.tessHeadingBadge(top, t, pal), t, 14, false, pal.text, pal.sub)
+	} else {
+		r.tessEntityRow(top, t, pal, card)
+	}
 	b.Min.Y = top.Max.Y
 	if b.Dy() < 75 {
 		r.tessLine(b, now+" "+reading, min(36, b.Dy()*3/5), true, pal.text)

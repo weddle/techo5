@@ -1,0 +1,89 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"bytes"
+	"image"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+func TestTesseraShortControlHeadings(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	// Change only the trailing number. A clipped caption paints exactly the
+	// same pixels, even though the control below it still works.
+	for _, tc := range []struct {
+		entity, name, controls, state, attrs, extras, first, last string
+		width, height, keys                                       int
+	}{
+		{"cover.room", "Cover", "buttons", "open", blindMotion, "", "Open · 60%", "Open · 70%", 116, 105, 3},
+		{"cover.room", "Cover", "tilt", "open", blindMotion, "", "Open · 60%", "Open · 70%", 116, 109, 1},
+		{"vacuum.room", "Vacuum", "buttons", "docked", `{"supported_features":8192}`, `{"bat":84}`, "Docked · 84%", "Docked · 94%", 116, 105, 1},
+		{"cover.room", "Cover", "buttons_tilt", "open", blindMotion, "", "Open · 60%", "Open · 70%", 116, 141, 4},
+		{"cover.room", "Cover", "buttons_tilt", "open", blindMotion, "", "Open · 60%", "Open · 70%", 234, 153, 4},
+		{"light.room", "Light", "presets", "on", `{"brightness":128,"supported_color_modes":["hs"]}`, "", "50%", "75%", 116, 141, 4},
+	} {
+		options := `{"controls":"` + tc.controls + `"}`
+		if tc.controls == "presets" {
+			options = `{"controls":"presets","presets":[{"b":10},{"b":25},{"b":50},{"b":75}]}`
+		}
+		l := tessOneControl(tc.entity, tc.state, tc.attrs, options, tc.extras)
+		q := tessera.Place(l, 2, 2).Pages[0].Tiles[0]
+		q.Name = tc.name
+		b := image.Rect(0, 0, tc.width, tc.height)
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPaint(r.tessScale(b))
+		draw := func(value string) []byte {
+			clear(r.dst.Pix)
+			q.Value = value
+			if q.Lamp != nil && value == tc.last {
+				q.Lamp.Brightness = 75
+			}
+			zones := p.tessTile(b, q, p.tessPalette(), dashAdjusting{}, time.Time{})
+			if len(zones) != tc.keys {
+				t.Fatalf("%s: %d keys, want %d", tc.controls, len(zones), tc.keys)
+			}
+			end := b.Max.Y
+			for _, key := range zones {
+				if !key.r.In(b) || min(key.r.Dx(), key.r.Dy()) < tessMinKey {
+					t.Fatalf("%s: key at %v", tc.controls, key.r)
+				}
+				end = min(end, key.r.Min.Y)
+			}
+			return bytes.Clone(r.dst.Pix[:end*r.dst.Stride])
+		}
+		if bytes.Equal(draw(tc.first), draw(tc.last)) {
+			t.Errorf("%s %s %v lost reading", tc.name, tc.controls, b.Size())
+		}
+	}
+}
+
+func TestTesseraNarrowMeasuredHeading(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct {
+		h                  int
+		a, b, iconA, iconB string
+	}{
+		{146, "Eco · 120°", "Eco · 130°", "water-boiler", "water-boiler"},
+		{80, "Eco", "Eco", "water-boiler", ""},
+		{80, "Eco", "Off", "water-boiler", "water-boiler"},
+	} {
+		b := image.Rect(0, 0, 104, tc.h)
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPaint(r.tessScale(image.Rect(0, 0, 116, 292)))
+		pal := p.tessPalette()
+		draw := func(value, icon string) []byte {
+			clear(r.dst.Pix)
+			q := tessera.Placed{Entity: "water_heater.room", Name: "Water Heater", Value: value, Icon: icon, State: "eco"}
+			p.tessMeasuredHeader(b, q, "118°F", pal, pal.card)
+			return bytes.Clone(r.dst.Pix)
+		}
+		if bytes.Equal(draw(tc.a, tc.iconA), draw(tc.b, tc.iconB)) {
+			t.Errorf("%d high: %q/%q and %q/%q look alike", tc.h, tc.a, tc.iconA, tc.b, tc.iconB)
+		}
+	}
+}
