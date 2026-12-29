@@ -95,6 +95,9 @@ func (r *paint) tessCornerClock(b image.Rectangle, hm, suffix string, f *tessera
 	accent := p.accent
 	corner := f.Style == "corner"
 	seconds := !corner && f.Seconds
+	// Choose the arrangement from the whole tile. The date heading
+	// otherwise makes even a square look like a wide strip.
+	stack := !corner && (b.Dy() >= b.Dx()*5/6 || leg >= 240 && b.Dy() >= b.Dx()*5/7)
 	line := min(72, max(18, leg/7))
 	title := tessClockDate(now, b.Dx(), true)
 	top := b
@@ -110,7 +113,7 @@ func (r *paint) tessCornerClock(b image.Rectangle, hm, suffix string, f *tessera
 	}
 	r.tessLabel(top, title, line*3/4, true, accent, false)
 	b.Min.Y += line + min(8, leg/24)
-	stack := !corner && (b.Dy() > b.Dx() || seconds && (b.Dx() < b.Dy()*2 && len(hm) == 5 || b.Dx() < 140))
+	stack = stack || seconds && (b.Dx() < b.Dy()*2 && len(hm) == 5 || b.Dx() < 140)
 	if corner {
 		b.Min.Y = max(b.Min.Y, b.Max.Y-b.Dx()/3)
 	}

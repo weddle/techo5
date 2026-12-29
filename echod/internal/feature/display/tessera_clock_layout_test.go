@@ -57,3 +57,23 @@ func TestTesseraClockFlipDate(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraClockStackRows(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, h24 := range []bool{true, false} {
+		for _, tc := range []struct {
+			size    image.Point
+			stacked bool
+		}{
+			{image.Pt(594, 454), true}, {image.Pt(218, 208), true}, {image.Pt(130, 242), true},
+			{image.Pt(594, 209), false}, {image.Pt(278, 209), false},
+		} {
+			b := image.Rectangle{Max: tc.size}
+			h := clockChanges(t, b, "stack", h24, time.Hour)
+			m := clockChanges(t, b, "stack", h24, time.Minute)
+			if h.Empty() || m.Empty() || !h.In(b) || !m.In(b) || tc.stacked != (h.Max.Y < m.Min.Y) {
+				t.Errorf("%v 24h=%t want stacked=%t, got hour %v minute %v", tc.size, h24, tc.stacked, h, m)
+			}
+		}
+	}
+}
