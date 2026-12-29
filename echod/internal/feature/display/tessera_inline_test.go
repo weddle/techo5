@@ -70,6 +70,31 @@ func TestTesseraWideCenterBelongsToTheTile(t *testing.T) {
 	}
 }
 
+func TestTesseraModesWithAndWithoutPageFooter(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, tc := range []struct{ entity, state, attrs string }{
+		{"climate.den", "heat", `{"temperature":70,"min_temp":55,"max_temp":85,"hvac_modes":["heat","cool","off"]}`},
+		{"water_heater.tank", "eco", `{"temperature":120,"min_temp":90,"max_temp":140,"operation_list":["eco","electric","off"],"supported_features":15}`},
+	} {
+		l := tessOneControl(tc.entity, tc.state, tc.attrs, `{"size":"5x2","controls":"setpoint_mode"}`, "")
+		tile := tessera.Place(l, 8, 5).Pages[0].Tiles[0]
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1024, 600)))
+		for _, foot := range []int{r.s(tessSide), r.s(tessDotsH)} {
+			b := r.tessGrid(8, 5, foot).box(0, 0, 5, 2)
+			keys := r.tessTile(b, tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+			count := 0
+			for _, k := range keys {
+				if strings.HasPrefix(k.ctl, "mode:") {
+					count++
+				}
+			}
+			if count != 3 || len(keys) != 5 {
+				t.Errorf("%s at %v has %d modes and %d keys, want three modes and both steps", tc.entity, b.Size(), count, len(keys))
+			}
+		}
+	}
+}
+
 func TestTesseraInlineEverySpan(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	examples := inlineTiles()

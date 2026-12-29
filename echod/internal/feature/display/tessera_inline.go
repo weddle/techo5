@@ -89,6 +89,19 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 		body.Min.Y += max(16, min(68, b.Dy()/5)) + gap
 	}
 	across := side && len(rows) == 2 && body.Dx() >= max(252, body.Dy()*2)
+	target := min(max(46, r.s(64), short/5), max(66, r.s(88)))
+	if across && body.Dy() >= 2*tessMinKey+gap {
+		// A footer can make a tile just short enough to switch to
+		// columns. Prefer two rows if halving the width hides a key.
+		column := image.Rect(0, 0, (body.Dx()-gap)/2, min(target, body.Dy()))
+		for _, kind := range rows {
+			row := newInlineRow(t, kind)
+			if row.count > row.fit(column) {
+				across = false
+				break
+			}
+		}
+	}
 	width := body.Dx()
 	if across {
 		width = (width - gap) / 2
@@ -123,7 +136,6 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 		lines = 1
 	}
 	avail := (body.Dy()+gap)/lines - gap
-	target := min(max(46, r.s(64), short/5), max(66, r.s(88)))
 	h := min(avail, target)
 	if lines == 1 && !side {
 		h = min(h, max(tessMinKey, b.Dy()*2/5))
