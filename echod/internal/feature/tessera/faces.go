@@ -195,7 +195,9 @@ func faceOf(t Tile, o options) *Face {
 			return &Face{Kind: "glow"}
 		}
 	case "cover":
-		return coverWindow(t, o)
+		if o.Display != "watch" {
+			return coverWindow(t, o)
+		}
 	case "sensor":
 		if o.Display == "meter" {
 			var opts struct{ Meter string }
