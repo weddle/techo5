@@ -69,6 +69,22 @@ func (r *paint) labelCut(f font.Face, text string, room int) int {
 	return ends[max(0, i-1)]
 }
 
+// A break after a hyphen keeps both halves readable. Only move letters
+// when the entire suffix still fits, even with a continuation mark.
+func (r *paint) tessHyphenCut(f font.Face, word string, cut, spare int) int {
+	i := strings.LastIndexAny(word[:cut], "-\u2010")
+	if i <= 0 {
+		return cut
+	}
+	before, _ := utf8.DecodeLastRuneInString(word[:i])
+	_, n := utf8.DecodeRuneInString(word[i:])
+	after, _ := utf8.DecodeRuneInString(word[i+n:])
+	if (unicode.IsLetter(before) || unicode.IsMark(before)) && unicode.IsLetter(after) && r.width(f, word[i+n:]) <= spare {
+		return i + n
+	}
+	return cut
+}
+
 // First try a static wrap at full width. Only overflow gets continuation
 // marks. A disabled line keeps its prefix even while its neighbour advances.
 func (r *paint) tessLabelLines(f font.Face, text string, room, rows int, scroll bool, step int) []string {
@@ -107,6 +123,14 @@ func (r *paint) tessLabelLines(f font.Face, text string, room, rows int, scroll 
 					start, _ := utf8.DecodeRuneInString(strings.TrimLeft(part, "-+−"))
 					if unicode.IsDigit(start) {
 						return append(lines, part[:r.labelCut(f, part, width-r.width(f, more))]+more)
+					}
+					// Only the first line of a multiline label is always
+					// free of continuation marks, even on a short last page.
+					if len(lines) == 0 && rows > 1 && width < room &&
+						strings.ContainsAny(part, "-\u2010") && r.width(f, part) <= room {
+						n = len(part)
+					} else if len(lines)%rows < rows-1 {
+						n = r.tessHyphenCut(f, part, n, spare)
 					}
 				}
 				lines = append(lines, part[:n])

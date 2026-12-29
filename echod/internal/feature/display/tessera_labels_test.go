@@ -175,3 +175,56 @@ func TestTesseraLabelsKeepNearlyFittingWordsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraLabelsWrapHyphenatedNames(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	f := r.textFacePx(true, 18)
+	const name = "South-facing upper greenhouse"
+	full := r.width(f, "South-facing")
+	narrow := r.width(f, "South-faci")
+	for _, tc := range []struct {
+		label  string
+		text   string
+		room   int
+		scroll bool
+		want   []string
+	}{
+		{"whole first row", name, full, true, []string{"South-facing", "upper…"}},
+		{"whole static", name, full, false, []string{"South-facing", "upper…"}},
+		{"narrow paging", name, narrow, true, []string{"South-", "facing…"}},
+		{"narrow static", name, narrow, false, []string{"South-", "facing…"}},
+		{"no overflow", "South-facing", narrow, false, []string{"South-", "facing"}},
+		{"unicode hyphen", "South\u2010facing", narrow, false, []string{"South\u2010", "facing"}},
+		{"accent", "Cafe\u0301-terrasse", r.width(f, "Cafe\u0301-terrass"), false, []string{"Cafe\u0301-", "terrasse"}},
+	} {
+		got := r.tessLabelLines(f, tc.text, tc.room, 2, tc.scroll, 0)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.label, got, tc.want)
+		}
+	}
+
+	// The extra room on the first row must not cost the rest of the
+	// label, overrun a continuation row or change disabled paging.
+	room := full + r.width(f, "…") - 1
+	for step, want := range [][]string{{"South-facing", "upper…"}, {"…upper", "greenhouse"}, {"South-facing", "upper…"}} {
+		got := r.tessLabelLines(f, name, room, 2, true, step)
+		if !slices.Equal(got, want) {
+			t.Errorf("page %d: got %q, want %q", step, got, want)
+		}
+		for _, line := range got {
+			if r.width(f, line) > room {
+				t.Errorf("continuation %q exceeds %d", line, room)
+			}
+		}
+		if fixed := r.tessLabelLines(f, name, narrow, 2, false, step); !slices.Equal(fixed, []string{"South-", "facing…"}) {
+			t.Errorf("disabled label moved: %q", fixed)
+		}
+		for _, number := range []string{"-1234567890.75", "−1234567890.75", "12-34567890"} {
+			line := r.tessLabelLines(f, number, narrow, 2, true, step)
+			if len(line) != 1 || !strings.HasSuffix(line[0], "…") || !strings.HasPrefix(number, strings.TrimSuffix(line[0], "…")) {
+				t.Errorf("quantity split on page %d: %q", step, line)
+			}
+		}
+	}
+}
