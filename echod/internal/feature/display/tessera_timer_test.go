@@ -155,7 +155,7 @@ func TestTesseraTimerPanel(t *testing.T) {
 				keys, _ := r.dash()
 				var got []string
 				for i, key := range keys {
-					if !key.tessPanel || key.tessRev != l.Rev || key.entity != "timer.tea" || !key.r.In(bounds) || min(key.r.Dx(), key.r.Dy()) < 36 {
+					if !key.tessPanel || key.tessRev != l.Rev || key.entity != "timer.tea" || !key.r.In(bounds) || min(key.r.Dx(), key.r.Dy()) < 44 {
 						t.Fatalf("%v %s: invalid %s %v", size, tc.state, key.ctl, key.r)
 					}
 					for _, other := range keys[:i] {
@@ -176,10 +176,30 @@ func TestTesseraTimerPanel(t *testing.T) {
 				t.Errorf("%v %s: wrong countdown behavior", size, tc.state)
 			}
 			if f := v.Panel.Tile.Face; f != nil {
+				f.Duration = 0
+				draw(now)
+				if bytes.Equal(before, img.Pix) == tc.running {
+					t.Errorf("%v %s: duration should only affect an active or paused rail", size, tc.state)
+				}
+				noDuration := bytes.Clone(img.Pix)
+				f.Duration = 1 // less than the remaining time
+				draw(now)
+				if !bytes.Equal(noDuration, img.Pix) {
+					t.Errorf("%v %s: drew an inconsistent rail", size, tc.state)
+				}
 				f.Remaining, f.End = 651, 0
 				draw(now)
-				if bytes.Equal(before, img.Pix) {
-					t.Errorf("%v %s: hidden time", size, tc.state)
+				// The changed reading must occupy substantial space in the
+				// body. A tiny header subtitle or just a rail is insufficient.
+				changed := 0
+				for y := size.Y / 3; y < size.Y*2/3; y++ {
+					lo, hi := img.PixOffset(size.X/4, y), img.PixOffset(size.X*3/4, y)
+					if !bytes.Equal(noDuration[lo:hi], img.Pix[lo:hi]) {
+						changed++
+					}
+				}
+				if changed < min(size.X, size.Y)/10 {
+					t.Errorf("%v %s: reading covers only %d rows", size, tc.state, changed)
 				}
 			}
 		}

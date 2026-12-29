@@ -95,10 +95,15 @@ func (c *tessInfo) header(title string, keys ...infoKey) image.Rectangle {
 }
 
 func (c *tessInfo) statusHeader(title, status string, keys ...infoKey) image.Rectangle {
-	h := max(32, min(90, c.h/9, c.w/6))
+	minHeight := 32
 	if status != "" {
-		h = max(44, h)
+		minHeight = 44
 	}
+	return c.headerAtLeast(title, status, minHeight, keys...)
+}
+
+func (c *tessInfo) headerAtLeast(title, status string, minHeight int, keys ...infoKey) image.Rectangle {
+	h := max(minHeight, min(90, c.h/9, c.w/6))
 	b := image.Rect(c.gap, c.gap, c.w-c.gap, c.gap+h)
 	c.roundFill(b, float64(h)/2, c.pal.card, c.pal.card)
 	inner := b.Inset(max(2, c.gap/3))
