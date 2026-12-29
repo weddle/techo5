@@ -132,3 +132,26 @@ func TestTesseraBrowseSplitTargets(t *testing.T) {
 		}
 	}
 }
+
+// Four rows on a 240px square leave 41px for each item. The title and
+// class icon alone cannot say whether tapping the title starts playback.
+func TestTesseraBrowseCompactPlayMark(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	dst := image.NewRGBA(image.Rect(0, 0, 240, 240))
+	r := newRenderer(dst)
+	row := image.Rect(5, 53, 235, 94)
+	album := tessera.BrowseItem{Expand: true, Icon: "album", Title: "Evening"}
+	p := r.tessPalette()
+	r.tessBrowseRow(row, album, p)
+	album.Play = true
+	step := image.Pt(0, 46)
+	r.tessBrowseRow(row.Add(step), album, p)
+	for y := row.Min.Y; y < row.Max.Y; y++ {
+		for x := row.Min.X; x < row.Min.X+row.Dy(); x++ {
+			if dst.RGBAAt(x, y) != dst.RGBAAt(x, y+step.Y) {
+				return
+			}
+		}
+	}
+	t.Fatal("playable album has no mark distinguishing it from a folder")
+}

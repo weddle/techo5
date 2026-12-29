@@ -83,10 +83,11 @@ func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashP
 	ground := lerp(fill, hue, .19)
 	r.roundFill(mark, float64(size)/2, ground, ground)
 	r.tessKeyIcon(icon, mark, size*2/3, tessLegible(hue, ground, p))
-	if e.Play && e.Expand && size >= 40 {
+	if e.Play && e.Expand {
 		// A play mark on the main target distinguishes it from the
 		// separate chevron that opens an album without starting it.
-		d := size * 2 / 5
+		// Keep it legible on the 33px marks used by a compact panel.
+		d := min(size, max(16, size*2/5))
 		badge := image.Rect(mark.Max.X-d, mark.Max.Y-d, mark.Max.X, mark.Max.Y)
 		r.roundFill(badge, float64(d)/2, hue, hue)
 		r.tessKeyIcon("play", badge, d, tessLegible(p.bg, hue, p))
