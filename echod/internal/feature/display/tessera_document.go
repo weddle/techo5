@@ -62,6 +62,31 @@ func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int
 	return out
 }
 
+// Short values use the usual entity layout. Get the literal string from
+// the protected document so a subtitle cannot replace a password mask.
+func (r *paint) tessShortNote(b image.Rectangle, t tessera.Placed, p dashPal, rows []tessera.TextRow) bool {
+	full := t.FullPage && b.Dx() >= 135 && b.Dy() >= 126
+	if !full && t.Rows > 1 || len(rows) != 1 || len(rows[0].Cells) != 1 || len(rows[0].Cells[0]) != 1 {
+		return false
+	}
+	t.Value = rows[0].Cells[0][0].Text
+	px := min(44, max(16, r.s(18), min(b.Dx(), b.Dy())/10))
+	if full {
+		px = min(44, max(18, min(b.Dx(), b.Dy())/9))
+	}
+	// The regular value line uses nine tenths of the title face. Long
+	// notes need the full width below the heading and the document pager.
+	if f := r.textFacePx(false, px*9/10); f == nil || r.width(f, t.Value) > b.Dx()-8 {
+		return false
+	}
+	if full {
+		r.tessFullSummary(b, t, p, p.card)
+	} else {
+		r.tessEntityRow(b, t, p, p.card)
+	}
+	return true
+}
+
 // tessDocument fits the first rows on the tile. Its local detail shows all
 // the rows, using the same paging keys as a choice panel.
 func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, page int) (int, int) {
@@ -72,9 +97,14 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 	detail := page >= 0
 	page = max(0, page)
 	if !detail && t.Entity != "screen.text" {
-		h := min(max(18, r.s(30)), b.Dy()/3)
+		if !doc.Failed && !doc.Waiting && r.tessShortNote(b, t, p, doc.Rows) {
+			return 0, 1
+		}
+		h := min(max(32, r.s(52)), b.Dy()/3, 92)
 		header := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+h)
-		r.tessLine(header, t.Name, r.s(23), true, p.accent)
+		header = r.tessHeadingBadge(header, t, p)
+		t.Value = ""
+		r.tessEntityWords(header, t, min(32, max(12, r.s(18))), false, p.text, p.sub)
 		b.Min.Y += h + max(2, r.s(4))
 	}
 	if doc.Failed || doc.Waiting || len(doc.Rows) == 0 {
@@ -112,7 +142,8 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 		return page, pages
 	}
 	y := b.Min.Y
-	if !detail && end-start < per {
+	// Center short values. Begin a longer note immediately below its heading.
+	if !detail && (t.Entity == "screen.text" || len(rows) == 1) && end-start < per {
 		y += (b.Dy() - (end-start)*step) / 2
 	}
 	for i, row := range rows[start:end] {
