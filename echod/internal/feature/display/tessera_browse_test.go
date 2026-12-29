@@ -3,6 +3,7 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"path/filepath"
 	"testing"
@@ -154,4 +155,48 @@ func TestTesseraBrowseCompactPlayMark(t *testing.T) {
 		}
 	}
 	t.Fatal("playable album has no mark distinguishing it from a folder")
+}
+
+func TestTesseraBrowsePosition(t *testing.T) {
+	for _, tc := range []struct {
+		page, pages, count, rows, first int
+		want                            string
+	}{
+		{0, 1, 17, 17, 10, "11–17 / 17"},
+		{0, 2, 48, 37, 0, "1–10 / 48"},
+		{0, 2, 48, 37, 10, "11–20 / 48"},
+		{0, 2, 48, 37, 30, "31–37 / 48"},
+		{1, 2, 48, 11, 0, "38–47 / 48"},
+		{1, 2, 48, 11, 10, "48 / 48"},
+		{1, 3, 48, 15, 0, "2/3 · 1–10"},
+		{1, 3, 48, 15, 10, "2/3 · 11–15"},
+	} {
+		f := &tessera.BrowsePage{Page: tc.page, Pages: tc.pages, Count: tc.count, First: tc.first, Items: make([]tessera.BrowseItem, tc.rows)}
+		if got := browsePosition(f, 10); got != tc.want {
+			t.Fatalf("%+v got %q", tc, got)
+		}
+	}
+}
+
+func TestTesseraBrowseHeaderAdvance(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, size := range []image.Point{{240, 240}, {800, 480}} {
+		step := browseCapacity(size.X, size.Y)
+		m := mediaSheet{opened: &sheetOrigin{tile: 1}}
+		f := tessera.BrowsePage{ID: 1, Title: "A long album title that fills the header on a narrow display", Pages: 2, Count: 48, First: step, Items: make([]tessera.BrowseItem, 40)}
+		dst := image.NewRGBA(image.Rectangle{Max: size})
+		r := newRenderer(dst)
+		pad, h := browseHeader(size.X, size.Y)
+		// Both frames have the same title, arrows and manager packet.
+		// Only the visible range changes when advancing one local screen.
+		r.tessBrowse(&f, m)
+		header := dst.Pix[:(pad+h)*dst.Stride]
+		before := bytes.Clone(header)
+		f.First += step
+		r.tessBrowse(&f, m)
+		if bytes.Equal(before, header) {
+			t.Fatal("header did not reflect the new items", size)
+		}
+		checkPlayerLayout(t, r)
+	}
 }

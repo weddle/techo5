@@ -3,6 +3,7 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"strconv"
 
@@ -66,6 +67,24 @@ func browseCapacity(w, h int) int {
 	return cols * rows
 }
 
+// The manager pages by bytes. One packet can fill several screens.
+// Only the first and last packet tell us the absolute item positions.
+// In between, show the packet and the range within it.
+func browsePosition(f *tessera.BrowsePage, step int) string {
+	first, last := f.First+1, min(f.First+step, len(f.Items))
+	if f.Page > 0 {
+		if f.Page+1 < f.Pages {
+			return fmt.Sprintf("%d/%d · %d–%d", f.Page+1, f.Pages, first, last)
+		}
+		offset := f.Count - len(f.Items)
+		first, last = first+offset, last+offset
+	}
+	if first == last {
+		return fmt.Sprintf("%d / %d", first, f.Count)
+	}
+	return fmt.Sprintf("%d–%d / %d", first, last, f.Count)
+}
+
 func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
 	p := r.tessPalette()
 	fillCanvas(r.dst, p.bg)
@@ -100,7 +119,8 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
 	}
 	next := f.First+step < len(f.Items) || f.Page+1 < f.Pages
 	previous := f.First > 0 || f.Page > 0
-	if !f.Loading && !f.Failed && (next || previous) {
+	paged := !f.Loading && !f.Failed && (next || previous)
+	if paged {
 		arrow := bar
 		arrow.Min.X = bar.Max.X - h
 		if next {
@@ -113,18 +133,17 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet) {
 			key(arrow, "chevron-left", mediaPartTurn, -step)
 		}
 		title.Max.X = arrow.Min.X
-		if title.Dx() > 240 {
-			if f.Pages > 1 {
-				heading += " · " + strconv.Itoa(f.Page+1) + "/" + strconv.Itoa(f.Pages)
-			} else {
-				heading += " · " + strconv.Itoa(f.First/step+1) + "/" + strconv.Itoa((len(f.Items)+step-1)/step)
-			}
-		}
 	}
 	title.Max.X -= pad
 	if title.Dx() > 3*h {
 		margin := max(title.Min.X, r.w-title.Max.X)
 		title.Min.X, title.Max.X = margin, r.w-margin
+	}
+	if paged {
+		// Keep the count visible even if the title needs an ellipsis.
+		at := tessBand(title, 58, 100)
+		r.tessLine(at, browsePosition(f, step), min(24, at.Dy()*3/4), false, p.sub)
+		title.Max.Y = at.Min.Y
 	}
 	r.tessLine(title, heading, min(36, h/2), true, p.text)
 	switch {
