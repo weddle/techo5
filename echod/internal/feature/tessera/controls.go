@@ -173,14 +173,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	case "water_heater":
 		p.heaterData(a)
 	case "remote":
-		p.Selected = str(a, "current_activity")
-		if feature(a, remoteActivity, false) {
-			p.Choices = choices(a["activity_list"], nil)
-		}
-		if p.Selected != "" && t.State == "on" && (o.Sub == "" || o.Sub == "auto") {
-			p.Value = p.Selected
-		}
-		p.Commands = remoteCommands(attrs(t.X)["keys"])
+		p.remoteData(t, a)
 	case "cover":
 		p.coverControls(t, o, a)
 		if !p.Passive && t.liveCovers() {
@@ -227,25 +220,6 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	if d == "media_player" && !feature(a, mediaVolume, true) {
 		p.Volume = -1
 	}
-}
-
-// The eleven entries are in the order of Tessera's catalogue.remote_keypad.
-// Do not let a missing command shift any of its neighbours to another key.
-func remoteCommands(raw any) []ControlKey {
-	list, _ := raw.([]any)
-	icons := []string{"chevron-up", "chevron-down", "chevron-left", "chevron-right", "check", "arrow-left", "home", "play-pause", "volume-plus", "volume-minus", "volume-mute"}
-	if len(list) != len(icons) {
-		return nil
-	}
-	var result []ControlKey
-	for i, raw := range list {
-		command, _ := raw.(string)
-		if command == "" || !literalText(command) {
-			continue
-		}
-		result = append(result, ControlKey{ID: "command:" + command, Icon: icons[i], Position: i})
-	}
-	return result
 }
 
 func (p Placed) hasChoice(value string) bool {
@@ -329,18 +303,8 @@ func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what str
 		if next != l.Value {
 			s.setLevel(i, raw, t, rev, next, now)
 		}
-	case strings.HasPrefix(what, "activity:") && d == "remote" && slices.Contains(p.Controls, "activities"):
-		value := strings.TrimPrefix(what, "activity:")
-		if p.hasChoice(value) {
-			call("remote.turn_on", map[string]string{"activity": value}, "")
-		}
-	case strings.HasPrefix(what, "command:") && d == "remote" && slices.Contains(p.Controls, "remote"):
-		for _, k := range p.Commands {
-			if what == k.ID {
-				call("remote.send_command", map[string]string{"command": strings.TrimPrefix(what, "command:")}, "")
-				break
-			}
-		}
+	case d == "remote" && (strings.HasPrefix(what, "activity:") || strings.HasPrefix(what, "command:")):
+		s.remoteControl(i, raw, rev, p, what, now)
 	default:
 		return false
 	}

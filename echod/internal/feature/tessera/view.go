@@ -720,6 +720,10 @@ func words(lang, domain, state string, a map[string]any) string {
 		return "—"
 	}
 	switch domain {
+	case "remote":
+		if activity := str(a, "current_activity"); state == "on" && activity != "" {
+			return activity
+		}
 	case "sensor", "input_number", "number":
 		return withUnit(state, str(a, "unit_of_measurement"))
 	case "light":
@@ -1166,6 +1170,9 @@ func defaultIcon(domain, state string, a map[string]any) string {
 	case "image":
 		return "image"
 	case "remote":
+		if state == "off" {
+			return "remote-off"
+		}
 		return "remote"
 	case "media_player":
 		return "speaker"

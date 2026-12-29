@@ -35,6 +35,7 @@ type dashTile struct {
 	// A Tessera level normally follows a horizontal drag. A standing
 	// control grows up; reverse flips either direction. A nonempty
 	// track follows the absolute finger position within its hit box.
+	// On a remote arrow it is the outline of the directional ring.
 	tessVertical, tessReverse bool
 	tessTrack                 image.Rectangle
 }
@@ -282,7 +283,7 @@ func (d *Display) tileAt(x, y int) *dashTile {
 	}
 	tiles, _ := d.r.dash()
 	for i := range tiles {
-		if image.Pt(x, y).In(tiles[i].r) {
+		if tiles[i].containsPoint(image.Pt(x, y)) {
 			t := tiles[i]
 			// Inline keys immediately precede their parent. If a finger
 			// missed between two keys, consume it rather than running the

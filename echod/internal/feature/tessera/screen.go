@@ -42,6 +42,7 @@ type pending struct {
 	rev, entity, options, operation string
 	grant                           uint64
 	state                           string
+	activity                        string
 	level                           *float64
 	temperatures                    *[2]float64
 	confirm                         bool
@@ -77,7 +78,9 @@ func (p pending) over(t Tile) Tile {
 		return t
 	}
 	t.State = p.state
-	if p.preset != nil {
+	if p.activity != "" {
+		t.A = withActivity(t.A, p.activity)
+	} else if p.preset != nil {
 		t.A = withPreset(t.A, *p.preset)
 	} else if p.temperatures != nil {
 		t.A = withTemperatures(t.A, *p.temperatures)

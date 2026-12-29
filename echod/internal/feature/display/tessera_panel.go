@@ -74,6 +74,10 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		return
 	}
 	domain := tesseraDomain(t.Entity)
+	if domain == "remote" {
+		r.tessRemoteCard(p, rev, pal)
+		return
+	}
 	if domain == "vacuum" {
 		r.tessRobotOptions(p, rev, pal)
 		return
@@ -214,7 +218,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		return
 	}
 	// Six options per page preserve a useful hit area even at 800 x 480.
-	// Remote activities share the view with a directional pad and media keys.
 	per, cols, tag := 6, 2, "choice:"
 	if picker && (w < 350 || r.h > r.w) {
 		cols = 1
@@ -223,8 +226,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	switch domain {
 	case "humidifier", "water_heater":
 		tag = "mode:"
-	case "remote":
-		per, tag = 4, "activity:"
 	}
 	pages := max(1, (len(t.Choices)+per-1)/per)
 	page := min(max(0, p.Page), pages-1)
@@ -244,9 +245,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	listRows := (len(list) + cols - 1) / cols
 	n := len(controls) + listRows
-	if len(t.Commands) > 0 {
-		n += 3
-	}
 	if pages > 1 {
 		n++
 	}
@@ -295,21 +293,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			r.text(fc.label, label, (r.w-r.width(fc.label, label))/2, y+h/2+r.s(9), pal.sub)
 		}
 		y += h + gap
-	}
-	if len(t.Commands) > 0 {
-		// Rows of a five-column keypad. Directional controls surround OK,
-		// volume controls are on the right and missing keys leave gaps.
-		positions := [...]int{1, 11, 5, 7, 6, 0, 2, 12, 4, 14, 9}
-		cw := min((w-4*gap)/5, h*2)
-		x := (r.w - 5*cw - 4*gap) / 2
-		for _, k := range t.Commands {
-			if k.Position < 0 || k.Position >= len(positions) {
-				continue
-			}
-			pos := positions[k.Position]
-			start, top := x+pos%5*(cw+gap), y+pos/5*(h+gap)
-			key(image.Rect(start, top, start+cw, top+h), k.ID, k.Icon, "", false)
-		}
 	}
 	for i := range zones {
 		zones[i].tessRev = rev

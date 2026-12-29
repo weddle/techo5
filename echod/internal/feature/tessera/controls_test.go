@@ -12,7 +12,7 @@ func TestTesseraSelectAndRemoteUseCurrentOptions(t *testing.T) {
 	now := time.Now()
 	s := screenOf(t,
 		[5]string{"input_select.room", "office", `{"options":["office","kitchen"]}`, `{"controls":"stepper"}`, `{"ol":["Office","Kitchen"]}`},
-		[5]string{"remote.tv", "on", `{"supported_features":4,"activity_list":["TV","Music"],"current_activity":"TV"}`, `{}`, `{"keys":["UP","DOWN","LEFT","RIGHT","OK","BACK","HOME","","VOL_UP","VOL_DOWN","MUTE"]}`},
+		[5]string{"remote.tv", "on", `{"supported_features":4,"activity_list":["TV","Music"],"current_activity":"TV"}`, `{}`, `{"keys":["UP","DOWN","LEFT","RIGHT","CENTER","BACK","HOME","","VOLUME_UP","VOLUME_DOWN","MUTE"]}`},
 	)
 	old := current.Swap(s)
 	t.Cleanup(func() { current.Store(old) })
@@ -45,10 +45,11 @@ func TestTesseraSelectAndRemoteUseCurrentOptions(t *testing.T) {
 	s.Control(1, "remote.tv", "activity:Other", now)
 	s.Control(1, "remote.tv", "activity:Music", now)
 	s.Control(1, "remote.tv", "command:NOT_A_KEY", now)
-	s.Control(1, "remote.tv", "command:VOL_DOWN", now)
+	s.Control(1, "remote.tv", "command:VOLUME_DOWN", now)
 	s.recv.with(func(l *Layout) { l.Tiles[1].X = nil })
-	s.Control(1, "remote.tv", "command:VOL_DOWN", now)
-	if c := got(); len(c) != 3 || c[1].Service != "remote.turn_on" || c[1].Data["activity"] != "Music" || c[2].Service != "remote.send_command" || c[2].Data["command"] != "VOL_DOWN" {
+	s.Control(1, "remote.tv", "command:VOLUME_DOWN", now)
+	s.Control(1, "remote.tv", "activity:Music", now)
+	if c := got(); len(c) != 3 || c[2].Service != "remote.turn_on" || c[2].Data["activity"] != "Music" || c[1].Service != "remote.send_command" || c[1].Data["command"] != "VOLUME_DOWN" {
 		t.Errorf("bad remote calls: %+v", c)
 	}
 	s.recv.with(func(l *Layout) { l.Rev = "changed" })

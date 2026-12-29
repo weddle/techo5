@@ -26,7 +26,7 @@ func tessOneControl(entity, state, attrs, options, x string) *tessera.Layout {
 func TestTesseraPanelSizes(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
-	remote := tessOneControl("remote.tv", "on", `{"supported_features":4,"activity_list":["TV","Music","Radio","News","Sports"],"current_activity":"TV"}`, `{"tap":"detail"}`, `{"keys":["UP","DOWN","LEFT","RIGHT","ENTER","BACK","HOME","PLAY","VOL_UP","VOL_DOWN","MUTE"]}`)
+	remote := tessOneControl("remote.tv", "on", `{"supported_features":4,"activity_list":["TV","Music","Radio","News","Sports"],"current_activity":"TV"}`, `{"tap":"detail"}`, `{"keys":["UP","DOWN","LEFT","RIGHT","ENTER","RETURN_KEY","HOME","PLAY","VOLUME_UP","VOLUME_DOWN","MUTE"]}`)
 	choices := tessOneControl("input_select.source", "HDMI1", `{"options":["HDMI1","HDMI2","USB","TV","HDMI3","HDMI4","Music","Phone"]}`, `{}`, `{"ol":["Console","Cable","USB","TV","Theatre","Game","Listen","Stream"]}`)
 	humidity := tessOneControl("humidifier.bedroom", "on", `{"humidity":55,"mode":"eco","available_modes":["eco","night","quiet","normal","dry","boost","auto"],"supported_features":1}`, `{}`, "")
 	blinds := tessOneControl("cover.slats", "open", `{"current_position":90,"current_tilt_position":25,"supported_features":255}`, `{"tap":"detail"}`, "")
@@ -34,7 +34,7 @@ func TestTesseraPanelSizes(t *testing.T) {
 		layout *tessera.Layout
 		want   []string
 	}{
-		{remote, []string{"power", "command:UP", "command:MUTE", "command:ENTER", "activity:TV", "panel-next"}},
+		{remote, []string{"power", "command:UP", "command:MUTE", "command:ENTER", "command:RETURN_KEY"}},
 		{choices, []string{"choice:HDMI1", "choice:HDMI2", "panel-next"}},
 		{humidity, []string{"mode:eco", "comfort:off", "up", "down", "slider:humidity", "panel-next"}},
 		{blinds, []string{"open", "close", "stop", "slider:position", "slider:tilt", "tilt-open", "tilt-stop", "tilt-close"}},
