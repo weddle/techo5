@@ -86,6 +86,11 @@ func (d *Display) tessScene(s *scene) {
 			d.dashMedia = nil
 		}
 	}
+	if l := d.dashLibrary; l != nil && l.player != nil {
+		if _, ok := l.player.sourceTile(v, s.tessPage); !ok {
+			d.dashLibrary = nil
+		}
+	}
 }
 
 // tessSheets is the Tessera page's side of the sheets: what an entity is doing, from the tile that

@@ -664,7 +664,7 @@ func (r *renderer) dashboardPage(s scene) {
 		r.fanSheet(s.dashFan, dashboard.Theme{})
 		r.alarmSheet(s.dashAlarm, dashboard.Theme{})
 		r.vacuumSheet(s.dashVacuum, dashboard.Theme{})
-		r.librarySheet(s.dashLibrary, dashboard.Theme{})
+		r.tessLibrary(s.dashLibrary)
 		return
 	}
 	if s.dashKbd.up {

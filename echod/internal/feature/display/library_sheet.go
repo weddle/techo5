@@ -167,6 +167,10 @@ const (
 
 // librarySheet is the library while it is up.
 type librarySheet struct {
+	// A library opened from a Tessera player has a category page and
+	// returns to that same player. Other openings keep the tab bar.
+	player     *mediaSheet
+	categories bool
 	// opening tells one opening of the library from the next: a player looked up for one is not set
 	// on another opened while the lookup took its time.
 	opening uint64
@@ -503,7 +507,10 @@ func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
 	}
 	libPics.setChanged(d.wake)
 	d.mu.Lock()
-	d.dashMedia = nil // the library is over the page in its place, and Done puts both away
+	if m := d.dashMedia; !fromCard && m != nil && m.entity == entity && m.opened != nil && m.opened.tile > 0 {
+		l.player, l.categories = m, set
+	}
+	d.dashMedia = nil
 	d.dashLibrary = l
 	d.mu.Unlock()
 	d.wake()
@@ -522,7 +529,7 @@ func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
 			}
 		}()
 	}
-	if set && !(fromCard && tab == libQueue) {
+	if set && !l.categories && !(fromCard && tab == libQueue) {
 		d.libLoad(l.roots[tab].id)
 	}
 }
@@ -552,7 +559,7 @@ func (d *Display) libraryViewNow() *libraryView {
 	v := &libraryView{sheet: *d.dashLibrary}
 	d.mu.Unlock()
 	v.sheet.playing = d.nowPlaying()
-	if p := v.sheet.current(); p.more && !p.loading && d.libNearEnd() {
+	if p := v.sheet.current(); !v.sheet.categories && p.more && !p.loading && d.libNearEnd() {
 		d.libLoad(p.id)
 	}
 	return v
@@ -915,11 +922,17 @@ func (d *Display) libraryTap(x, y int) bool {
 	if l == nil || d.r == nil {
 		return false
 	}
+	if l.player != nil && !l.player.canUse(mediaPartLibrary) {
+		return true
+	}
 	if l.typing {
 		d.libraryKey(d.r.keyAt(x, y, l.symbols))
 		return true
 	}
 	z, _, _ := d.r.libraryAt(x, y)
+	if l.categories && z.kind != libPartTab && z.kind != libPartDone && z.kind != libPartNowPlaying {
+		return true
+	}
 	if l.menu.open {
 		// The action sheet takes every tap: a choice plays the item so, and anywhere else puts it away.
 		m := l.menu
@@ -932,9 +945,18 @@ func (d *Display) libraryTap(x, y int) bool {
 	}
 	p := l.current()
 	switch z.kind {
+	case libPartCategories:
+		d.editLibrary(func(n *librarySheet) { n.categories = true })
 	case libPartDone:
 		d.mu.Lock()
-		d.dashLibrary = nil
+		if d.dashLibrary != nil && d.dashLibrary.opening == l.opening {
+			d.dashLibrary = nil
+			if l.player != nil {
+				m, src := *l.player, *l.player.opened
+				m.opened = &src
+				d.dashMedia = &m
+			}
+		}
 		d.mu.Unlock()
 	case libPartNowPlaying:
 		// The library and the dashboard under it go, and Now Playing is the idle screen again.
@@ -958,7 +980,7 @@ func (d *Display) libraryTap(x, y int) bool {
 		var id int64
 		ask, again := false, false
 		d.editLibrary(func(n *librarySheet) {
-			n.tab, n.stack = tab, nil
+			n.tab, n.stack, n.categories = tab, nil, false
 			// A tab not yet read, or one that could not be, is asked for; one read is shown as it was
 			// left, and asks for more only as it is scrolled.
 			if tab == libFavorites || tab == libRecent || tab == libQueue {
@@ -1067,7 +1089,8 @@ func (d *Display) libraryHold(x, y int) bool {
 	d.mu.Lock()
 	l := d.dashLibrary
 	d.mu.Unlock()
-	if l == nil || d.r == nil || l.typing || l.menu.open || l.target == "" {
+	if l == nil || d.r == nil || l.typing || l.menu.open || l.categories || l.target == "" ||
+		l.player != nil && !l.player.canUse(mediaPartLibrary) {
 		return false
 	}
 	z, _, _ := d.r.libraryAt(x, y)

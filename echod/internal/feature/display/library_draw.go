@@ -33,6 +33,8 @@ const libPartSort = libPartRow + 2
 // libPartNowPlaying is the bar's way back to the Now Playing page, while something plays.
 const libPartNowPlaying = libPartRow + 4
 
+const libPartCategories = libPartRow + 5
+
 // libPartMenu is a choice on the action sheet (index: its place among the sheet's choices), and
 // libPartMenuOut is anywhere else while the sheet is up, which puts it away.
 const (
@@ -96,7 +98,7 @@ func libPartActs(l *librarySheet, z mediaZone) bool {
 		return z.kind == libPartMenu && z.index >= 0 && z.index < len(l.menu.choices)
 	}
 	switch z.kind {
-	case libPartDone, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
+	case libPartDone, libPartCategories, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
 		return true
 	case libPartItem:
 		p := l.current()
@@ -130,7 +132,7 @@ func (d *Display) libDragMove(x, y int) bool {
 	if l == nil || l.typing || d.r == nil {
 		return false
 	}
-	if l.menu.open {
+	if l.menu.open || l.categories {
 		return true // the action sheet is up: the page under it does not scroll
 	}
 	d.r.zmu.Lock()
@@ -201,6 +203,7 @@ func libAlong(p *libPage, sec int) int {
 // libGeom is where the library's parts go on this panel: the page, the bar along its top, the view
 // under it that scrolls, and the size of a cover in a grid, cols abreast, with the names under it.
 type libGeom struct {
+	tessera                      bool
 	card, bar, view, row2        image.Rectangle
 	pad, gap, inner, cols        int
 	tile, tileH, hero, x0, x1    int
@@ -371,6 +374,10 @@ func (r *renderer) libBar(b image.Rectangle, frac float64, back, fill color.RGBA
 // librarySheet draws the library over the drawn dashboard and keeps where its parts are for
 // libraryAt, and how far it scrolls for the finger.
 func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
+	r.libraryBody(v, r.palette(th), false)
+}
+
+func (r *renderer) libraryBody(v *libraryView, pal dashPal, tessera bool) {
 	if v == nil {
 		r.setLibrary(nil, image.Rectangle{})
 		r.setLibraryScroll(0, 0, 0, 0, nil)
@@ -387,15 +394,24 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		r.setLibraryScroll(0, 0, 0, 0, nil)
 		return
 	}
-	pal := r.palette(th)
 	fc := r.faces()
-	g := r.libGeometry()
-	if !l.set || len(l.stack) > 0 {
-		g.view.Min.Y = g.bar.Max.Y + r.s(10)
-	}
-	washOver(r.dst, whole, color.RGBA{0, 0, 0, 150})
-	r.card(g.card, pal.rad, pal.card)
+	var g libGeom
 	var zones []mediaZone
+	if tessera {
+		g, zones = r.tessLibraryHeader(&l, pal)
+		if l.categories {
+			r.setLibrary(zones, whole)
+			r.setLibraryScroll(0, 0, 0, 0, nil)
+			return
+		}
+	} else {
+		g = r.libGeometry()
+		if !l.set || len(l.stack) > 0 {
+			g.view.Min.Y = g.bar.Max.Y + r.s(10)
+		}
+		washOver(r.dst, whole, color.RGBA{0, 0, 0, 150})
+		r.card(g.card, pal.rad, pal.card)
+	}
 	// clip is what a pill's part is kept to: the page for the bar's, the view for those that scroll.
 	clip := whole
 
@@ -407,6 +423,9 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		r.roundFill(b, float64(b.Dy())/2, fill, fill)
 		face := fc.navBold
 		tw := r.width(face, word)
+		if g.tessera && icon != "" && tw+r.s(54) > b.Dx() && (kind == libPartPlay || kind == libPartShuffle) {
+			word, tw = "", 0
+		}
 		iw := 0
 		if icon != "" {
 			iw = r.s(24)
@@ -423,6 +442,49 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 			zones = append(zones, mediaZone{r: z, kind: kind, index: index})
 		}
 	}
+	if !tessera {
+		r.libraryHeader(&l, g, pal, fc, pill)
+	}
+
+	p := l.current()
+	clip = g.view
+	blocks, rowMax := r.libBlocks(&l, p, g, pal, fc, pill, &zones)
+	contentH := 0
+	for _, b := range blocks {
+		contentH += b.h
+	}
+	viewH := g.view.Dy()
+	scroll := min(max(p.scroll, 0), max(contentH-viewH, 0))
+	// What scrolls is drawn clipped to the view under the bar: every drawing here keeps to r.dst.
+	full := r.dst
+	r.dst = full.SubImage(g.view).(*image.RGBA)
+	y := g.view.Min.Y - scroll
+	for _, b := range blocks {
+		if y+b.h > g.view.Min.Y && y < g.view.Max.Y {
+			b.draw(y)
+		}
+		y += b.h
+	}
+	r.dst = full
+	// What scrolls, after its parts, so a tap on one finds the part.
+	zones = append(zones, mediaZone{r: g.view, kind: libPartContent})
+	visible := g.cols * (viewH/max(g.tileH, 1) + 1)
+	if l.menu.open {
+		// The action sheet is over the page and takes every tap: its choices, then anywhere else, which
+		// puts it away. Nothing under it is a part while it is up.
+		zones, clip = nil, whole
+		r.libMenuSheet(&l, g, pal, fc, pill)
+		zones = append(zones, mediaZone{r: whole, kind: libPartMenuOut})
+	}
+	if z, ok := r.pressPart(zones, whole); ok && libPartActs(&l, z) {
+		r.pressOnPart(z.r, pal)
+	}
+	r.setLibrary(zones, whole)
+	r.setLibraryScroll(contentH, viewH, scroll, visible, rowMax)
+}
+
+func (r *renderer) libraryHeader(l *librarySheet, g libGeom, pal dashPal, fc sheetFaces,
+	pill func(image.Rectangle, string, string, color.RGBA, color.RGBA, bool, int, int)) {
 	pillW := func(word string, icon bool) int {
 		w := r.width(fc.navBold, word) + 2*r.s(20)
 		if icon {
@@ -511,42 +573,6 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 			pill(image.Rect(right-w, row.Min.Y, right, row.Max.Y), "swap-vertical", word, plain, pal.text, false, libPartSort, 0)
 		}
 	}
-
-	p := l.current()
-	clip = g.view
-	blocks, rowMax := r.libBlocks(&l, p, g, pal, fc, pill, &zones)
-	contentH := 0
-	for _, b := range blocks {
-		contentH += b.h
-	}
-	viewH := g.view.Dy()
-	scroll := min(max(p.scroll, 0), max(contentH-viewH, 0))
-	// What scrolls is drawn clipped to the view under the bar: every drawing here keeps to r.dst.
-	full := r.dst
-	r.dst = full.SubImage(g.view).(*image.RGBA)
-	y := g.view.Min.Y - scroll
-	for _, b := range blocks {
-		if y+b.h > g.view.Min.Y && y < g.view.Max.Y {
-			b.draw(y)
-		}
-		y += b.h
-	}
-	r.dst = full
-	// What scrolls, after its parts, so a tap on one finds the part.
-	zones = append(zones, mediaZone{r: g.view, kind: libPartContent})
-	visible := g.cols * (viewH/max(g.tileH, 1) + 1)
-	if l.menu.open {
-		// The action sheet is over the page and takes every tap: its choices, then anywhere else, which
-		// puts it away. Nothing under it is a part while it is up.
-		zones, clip = nil, whole
-		r.libMenuSheet(&l, g, pal, fc, pill)
-		zones = append(zones, mediaZone{r: whole, kind: libPartMenuOut})
-	}
-	if z, ok := r.pressPart(zones, whole); ok && libPartActs(&l, z) {
-		r.pressOnPart(z.r, pal)
-	}
-	r.setLibrary(zones, whole)
-	r.setLibraryScroll(contentH, viewH, scroll, visible, rowMax)
 }
 
 // libMenuSheet draws the action sheet of the item a finger held, over the page dimmed under it: the
@@ -749,6 +775,11 @@ func (r *renderer) libTile(l *librarySheet, s libSection, si, i, x, y int, g lib
 	if lit {
 		nameC = pal.accent
 	}
+	if g.tessera {
+		r.tessLibraryLabel(image.Rect(x, pic.Max.Y, x+g.tile, y+g.tileH), name, sub, nameC, pal.sub)
+		zone(image.Rect(x, y, x+g.tile, y+g.tileH), libPartItem, index)
+		return
+	}
 	tw := g.tile - r.s(4)
 	place := func(face font.Face, text string) int {
 		if kind == "artist" {
@@ -849,15 +880,6 @@ func (r *renderer) libHero(l *librarySheet, p *libPage, g libGeom, pal dashPal, 
 		r.libCover(l.base, p.entry, kind, cover, false, pal)
 		tx := cover.Max.X + r.s(30)
 		tw := g.x1 - tx
-		ty := cover.Min.Y + r.s(40)
-		lines := r.wrapLines(fc.header, dashboard.CleanName(p.entry.Name), tw)
-		if len(lines) > 2 {
-			lines = append(lines[:1], r.fit(fc.header, lines[1]+"…", tw))
-		}
-		for _, line := range lines {
-			r.text(fc.header, line, tx, ty, pal.text)
-			ty += r.s(44)
-		}
 		var about string
 		switch kind {
 		case "album":
@@ -871,13 +893,32 @@ func (r *renderer) libHero(l *librarySheet, p *libPage, g libGeom, pal dashPal, 
 		case "playlist":
 			about = dashboard.CleanName(p.entry.Owner)
 		}
-		if about != "" {
-			r.text(fc.value, r.fit(fc.value, about, tw), tx, ty-r.s(6), pal.sub)
-		}
 		// The pills along the cover's foot; with nothing to play on they are there, and dim.
 		off := l.target == ""
 		ph := r.s(54)
+		if g.tessera {
+			ph = max(34, ph)
+		}
 		py := cover.Max.Y - ph
+		if g.tessera {
+			title := image.Rect(tx, cover.Min.Y, g.x1, py)
+			title.Max.Y = min(py, title.Min.Y+min((py-title.Min.Y)*55/100, r.s(55)))
+			r.tessLabel(title, dashboard.CleanName(p.entry.Name), min(46, r.s(38)), true, pal.text, false)
+			r.tessLabel(image.Rect(tx, title.Max.Y, g.x1, min(py, title.Max.Y+r.s(44))), about, min(36, r.s(27)), false, pal.sub, false)
+		} else {
+			ty := cover.Min.Y + r.s(40)
+			lines := r.wrapLines(fc.header, dashboard.CleanName(p.entry.Name), tw)
+			if len(lines) > 2 {
+				lines = append(lines[:1], r.fit(fc.header, lines[1]+"…", tw))
+			}
+			for _, line := range lines {
+				r.text(fc.header, line, tx, ty, pal.text)
+				ty += r.s(44)
+			}
+			if about != "" {
+				r.text(fc.value, r.fit(fc.value, about, tw), tx, ty-r.s(6), pal.sub)
+			}
+		}
 		// An audiobook or an episode left part way offers to go on from there, or to start over, in
 		// their place. An episode, which has nothing to shuffle, has Play alone until then.
 		playWord, playIcon := libWord(libWordPlay), "play"
@@ -889,6 +930,10 @@ func (r *renderer) libHero(l *librarySheet, p *libPage, g libGeom, pal dashPal, 
 		}
 		pw := max(r.width(fc.navBold, playWord)+r.s(80), r.s(150))
 		sw := max(r.width(fc.navBold, shufWord)+r.s(80), r.s(170))
+		if g.tessera && pw+sw+r.s(14) > tw {
+			pw = (tw - r.s(14)) / 2
+			sw = pw
+		}
 		playFill, playFg := pal.accent, pal.bg
 		if l.isLit(libLitPlay) {
 			playFill = lerp(pal.accent, pal.text, 0.4) // pressed
