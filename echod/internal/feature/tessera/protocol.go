@@ -629,7 +629,7 @@ func (r *Receiver) hello(env envelope) Answer {
 				t.lamps, t.covers = nil, nil
 				r.active.relink = true
 			}
-			if r.peerEpoch != 0 && (domain(t.Entity) == "media_player" || t.energyRoot() != "") {
+			if r.peerEpoch != 0 && (domain(t.Entity) == "media_player" || t.energyRoot() != "" || t.hasEventDetail()) {
 				r.active.relink = true
 			}
 			// After an answer timeout the sender keeps its acknowledged

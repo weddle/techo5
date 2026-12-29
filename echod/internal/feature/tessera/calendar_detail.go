@@ -33,6 +33,28 @@ func (a *Agenda) queryRow(c CalendarCursor) (Event, bool) {
 	return Event{}, false
 }
 
+// Only compact, individually identifiable events need a renewed manager
+// link after a timeout. A local, private or empty agenda can still resume.
+func (t Tile) hasEventDetail() bool {
+	if domain(t.Entity) != "calendar" || t.Slot == nil || t.In != nil || t.Bar != 0 {
+		return false
+	}
+	o := tileOptions(t)
+	if o.Display == "watch" || !plan(t, o).detail {
+		return false
+	}
+	a := agendaOf(t.X)
+	if a == nil || !a.Compact {
+		return false
+	}
+	for i := range a.Events {
+		if _, ok := a.queryRow(CalendarCursor{Event: a.EventKey(i)}); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // One view of one event. A reply and its contents live only on the open
 // panel. They never become tile attributes, calendar feed data or saved state.
 type eventRequest struct {

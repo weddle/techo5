@@ -157,3 +157,50 @@ func TestTesseraCalendarDoesNotQueryHiddenOrAmbiguousRows(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraCalendarRetryRenewsOnlyQueryableEvents(t *testing.T) {
+	managerPeer(t)
+	var events []component.Event
+	defer component.Fire.Listen(func(e component.Event) { events = append(events, e) })()
+	for _, tc := range []struct {
+		name    string
+		manager bool
+		tile    string
+		renew   bool
+	}{
+		{"detail", true, eventTile, true},
+		{"local", true, strings.Replace(eventTile, `"a":1`, `"a":0`, 1), false},
+		{"manager off", false, eventTile, false},
+		{"private", true, strings.Replace(eventTile, `5,0,0`, `5,4,0`, 1), false},
+		{"empty", true, strings.Replace(eventTile, `[-30,5,0,0,"Music…","Hall"]`, "", 1), false},
+		{"ambiguous", true, strings.Replace(eventTile, `"e":[`, `"e":[[-30,5,0,0,"Another"] ,`, 1), false},
+		{"disabled", true, eventTile + `,"o":{"tap":"none"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			events = nil
+			s := inputFixture(t, tc.manager, tc.tile)
+			r := s.recv
+			hello(t, r)
+			a := r.Receive(packet(1, rev1, `"op":"begin","inbox":"text.synthetic_tile_settings","pages":1,"tiles":1,"home":0,"keepalive":120`))
+			if a.Applied == tc.renew || len(events) != 0 {
+				t.Fatal("unexpected resume", a.Status)
+			}
+			if !tc.renew {
+				return
+			}
+			for i, body := range []string{`"op":"page","p":0`, `"op":"tile","i":0,"slot":5,` + tc.tile, `"op":"commit"`} {
+				if a := r.Receive(packet(i+2, rev1, body)); a.Applied != (i == 2) {
+					t.Fatal("unexpected packet status", a.Status)
+				}
+			}
+			key := openEvent(t, s)
+			if len(events) != 0 {
+				t.Fatal("retry sent a request without tapping an event")
+			}
+			PanelNav(0, "calendar.demo", rev1, key)
+			if len(events) != 1 || events[0].Name != "esphome.screen_calendar" {
+				t.Fatal("event lost its detail after retry")
+			}
+		})
+	}
+}
