@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -36,23 +37,40 @@ func (a clockRim) point(turn, reach float64) (float64, float64) {
 	return a.cx + x*radius*reach, a.cy - y*radius*reach
 }
 
+// A wide tile has room for a calendar beside the round dial. Keep both
+// close together even on a strip and give the day its own large type.
+func (r *paint) tessDialDate(b image.Rectangle, p dashPal, now time.Time) image.Rectangle {
+	w, h := b.Dx(), b.Dy()
+	switch {
+	case w >= h*3/2 && w-h >= 68 && h >= 76:
+		gap := max(4, h/20)
+		width := min(h, w-h-gap)
+		b.Min.X += (w - h - gap - width) / 2
+		b.Max.X = b.Min.X + h
+		date := image.Rect(b.Max.X+gap, b.Min.Y, b.Max.X+gap+width, b.Max.Y)
+		lang := screenLang()
+		day, month := locale.Weekday(now, lang), locale.MonthYear(now, lang)
+		if width < 152 {
+			day, month = locale.ShortWeekday(now, lang), locale.ShortMonthYear(now, lang)
+		}
+		r.tessLine(tessBand(date, 1, 22), day, min(72, h/8), true, p.accent)
+		r.tessDigits(tessBand(date, 23, 77), strconv.Itoa(now.Day()), h*3/4, true, p.text)
+		r.tessLine(tessBand(date, 78, 99), month, min(60, h/9), false, p.sub)
+	case h > max(w+20, w*3/2):
+		line := max(20, min(68, w/4))
+		b.Min.Y += (h - w - line) / 2
+		b.Max.Y = b.Min.Y + w
+		row := image.Rect(b.Min.X, b.Max.Y, b.Max.X, b.Max.Y+line)
+		r.tessLine(row, tessClockDate(now, w, true), line*2/3, false, p.sub)
+	}
+	return b
+}
+
 func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) {
 	f := t.Face
 	dial := f.Style == "dial"
 	if dial {
-		if b.Dx() > b.Dy()*17/10 {
-			extra := b
-			b.Max.X = b.Min.X + b.Dy()
-			extra.Min.X = b.Max.X + 4
-			r.tessLine(tessBand(extra, 0, 50), locale.Weekday(now, screenLang()), min(38, b.Dy()/4), true, p.text)
-			r.tessLine(tessBand(extra, 50, 100), locale.MonthDay(now, screenLang()), min(32, b.Dy()/5), false, p.sub)
-		} else if b.Dy() > max(b.Dx()+20, b.Dx()*3/2) {
-			line := max(20, min(56, b.Dx()/4))
-			y := b.Min.Y + (b.Dy()-b.Dx()-line)/2
-			b.Min.Y, b.Max.Y = y, y+b.Dx()
-			row := image.Rect(b.Min.X, b.Max.Y, b.Max.X, b.Max.Y+line)
-			r.tessLine(row, tessClockDate(now, row.Dx(), false), min(32, line*2/3), false, p.sub)
-		}
+		b = r.tessDialDate(b, p, now)
 	}
 	// Without ticks the hands alone tell the time. Stretching them to
 	// opposite edges of a wide or tall tile can make the hour hand longer.
