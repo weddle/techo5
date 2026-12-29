@@ -185,3 +185,23 @@ func TestTesseraPlaybackUntimed(t *testing.T) {
 		t.Fatal("status survived reconnect")
 	}
 }
+
+func TestTesseraFavoriteGlyph(t *testing.T) {
+	tile := Tile{Entity: "media_player.den", State: "playing", A: json.RawMessage(`{"media_title":"Other song"}`)}
+	for _, tc := range []struct{ display, icon, extra, want string }{
+		{"favorite", `""`, `{"fi":"F0025","fk":"Album","fm":"portrait","pic":"other"}`, "album"},
+		{"favorite", "", `{"fi":"F0025","fp":1}`, "album"},
+		{"favorite", `"mdi:heart"`, `{"fi":"F0025"}`, "heart"},
+		{"favorite", `"none"`, `{"fi":"F0025"}`, ""},
+		{"favorite", "", `{"fi":"not-a-glyph"}`, "speaker"},
+		{"favorite", "", `{"fi":["F0025"]}`, "speaker"},
+		{"standard", "", `{"fi":"F0025"}`, "speaker"},
+		{"watch", "", `{"fi":"F0025"}`, "speaker"},
+	} {
+		tile.Icon, tile.X = json.RawMessage(tc.icon), json.RawMessage(tc.extra)
+		p := describe(tile, options{Display: tc.display}, "")
+		if p.Icon != tc.want || p.Cover != "" || p.Taps && tc.display == "favorite" {
+			t.Errorf("%s icon %s with %s gave icon %q, cover %q, taps %t", tc.display, tc.icon, tc.extra, p.Icon, p.Cover, p.Taps)
+		}
+	}
+}

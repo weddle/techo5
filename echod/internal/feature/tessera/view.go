@@ -562,7 +562,14 @@ func iconName(raw json.RawMessage) (string, bool) {
 		return mdi.Name(rune(n))
 	}
 	var s string
-	if json.Unmarshal(raw, &s) != nil || s == "" || s == "auto" || s == "none" {
+	if json.Unmarshal(raw, &s) != nil {
+		return "", false
+	}
+	return iconString(s)
+}
+
+func iconString(s string) (string, bool) {
+	if s == "" || s == "auto" || s == "none" {
 		return "", false
 	}
 	if v, err := strconv.ParseUint(strings.TrimPrefix(strings.ToUpper(s), "U+"), 16, 32); err == nil && v >= 0xF0000 {
@@ -811,6 +818,15 @@ func describe(t Tile, o options, lang string) Placed {
 		icon = o.Icon
 	}
 	name, ok := iconName(icon)
+	if !ok && d == "media_player" && o.Display == "favorite" {
+		// The item has its own glyph even when another track is playing.
+		// A picture mark in fm isn't a player cover.
+		if string(icon) == `"none"` {
+			name, ok = "", true
+		} else {
+			name, ok = iconString(str(media, "fi"))
+		}
+	}
 	if t.Entity == "screen.button" {
 		p.Button = buttonStyle(t.O, ok)
 		// A button may intentionally have only an icon or a subtitle.
