@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -269,9 +270,10 @@ func (l *Layout) clone() *Layout {
 // sent, and the status. Safe for use from several goroutines, as Home Assistant may call the action
 // while an earlier call is still being answered.
 type Receiver struct {
-	caps      Capabilities
-	manager   managerState
-	peerEpoch uint64 // current keyed connection epoch at hello
+	caps         Capabilities
+	manager      managerState
+	peerEpoch    uint64        // current keyed connection epoch at hello
+	touchSession atomic.Uint64 // only to disarm confirmations across session changes
 
 	// save keeps a layout that has just come into force; newID makes a session. Both are replaced in tests.
 	save  func(*Layout) error
@@ -596,6 +598,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 
 // hello grants a new session. Whatever layout was half sent is dropped: the add-on starts it over.
 func (r *Receiver) hello(env envelope) Answer {
+	r.touchSession.Add(1)
 	r.request, r.session, r.seq, r.pending = env.Request, r.newID(), 0, nil
 	r.clearLampPicker()
 	previous := r.peerEpoch

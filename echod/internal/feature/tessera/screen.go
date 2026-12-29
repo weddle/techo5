@@ -108,11 +108,12 @@ type Screen struct {
 	recv    *Receiver
 	grid    grid
 
-	mu        sync.Mutex
-	held      map[int]pending
-	tasks     map[int]*taskFeedback
-	panel     *panelRef
-	eventView uint32
+	mu                          sync.Mutex
+	confirmPeer, confirmSession uint64
+	held                        map[int]pending
+	tasks                       map[int]*taskFeedback
+	panel                       *panelRef
+	eventView                   uint32
 }
 
 // current is the screen, while the Tessera screen switch is on.
@@ -195,6 +196,7 @@ func SetLevel(i int, entity string, v float64) {
 // View is the layout in force, placed on the grid, with what fingers asked shown.
 func (s *Screen) View(now time.Time) View {
 	s.mu.Lock()
+	s.checkConfirmationScopeLocked()
 	held := make(map[int]pending, len(s.held))
 	for i, p := range s.held {
 		held[i] = p
@@ -306,6 +308,7 @@ func accessCover(a map[string]any) bool {
 // When none did, this one is the first, and asks.
 func (s *Screen) sure(i int, raw Tile, rev, operation string, now time.Time) bool {
 	s.mu.Lock()
+	s.checkConfirmationScopeLocked()
 	p, armed := s.held[i]
 	confirmed := armed && p.confirm && p.operation == operation && p.holds(raw, rev, now)
 	// A confirmation can be consumed once, on the same operation and tile.
@@ -329,6 +332,17 @@ func CancelConfirmations() {
 		s.mu.Lock()
 		s.clearConfirmationsLocked()
 		s.mu.Unlock()
+	}
+}
+
+// A reconnect or a new hello can leave the same layout and entity in
+// place. Direct actions have no manager grant. Check both boundaries on
+// display and on touch, even if no frame ran between the two taps.
+func (s *Screen) checkConfirmationScopeLocked() {
+	peer, session := peerChanges.Load(), s.recv.touchSession.Load()
+	if peer != s.confirmPeer || session != s.confirmSession {
+		s.clearConfirmationsLocked()
+		s.confirmPeer, s.confirmSession = peer, session
 	}
 }
 

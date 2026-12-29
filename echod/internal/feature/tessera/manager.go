@@ -68,6 +68,7 @@ func (r *Receiver) managerEnabled(on bool) {
 		return
 	}
 	r.manager.enabled = on
+	r.touchSession.Add(1)
 	r.peerEpoch = 0
 	r.manager.seen = time.Time{}
 	r.session, r.request, r.seq, r.pending = "", "", 0, nil

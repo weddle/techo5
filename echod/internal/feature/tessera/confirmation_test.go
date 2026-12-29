@@ -9,6 +9,58 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/component"
 )
 
+func TestTesseraDirectConfirmationBoundary(t *testing.T) {
+	for _, change := range []string{"connection", "hello", "permission", "no intervening frame", "unchanged"} {
+		t.Run(change, func(t *testing.T) {
+			got := calls(t)
+			leave := managerPeer(t)
+			r, _ := newTestReceiver(t)
+			hello(t, r)
+			for i, msg := range []string{
+				`"op":"begin","pages":1,"tiles":1`,
+				`"op":"page","p":0,"title":"Home"`,
+				`"op":"tile","i":0,"slot":0,"entity":"lock.front","state":"locked"`,
+				`"op":"commit"`,
+			} {
+				if a := r.Receive(packet(i+1, rev1, msg)); i == 3 && a.Status != StatusSynced {
+					t.Fatal(a.Status)
+				}
+			}
+			s := newScreen(r, grid{columns: 4, rows: 2})
+			now := time.Now()
+			armed := func() bool { return s.View(now).Pages[0].Tiles[0].Confirm }
+			s.Tap(0, "lock.front", now)
+			if !armed() || len(got()) != 0 {
+				t.Fatal("expected an initial confirmation")
+			}
+			switch change {
+			case "connection":
+				leave()
+				managerPeer(t)
+			case "hello", "no intervening frame":
+				hello(t, r)
+			case "permission":
+				r.managerEnabled(true)
+			case "unchanged":
+				r.Receive(packet(5, rev1, `"op":"ping"`))
+			}
+			if change != "unchanged" {
+				if change != "no intervening frame" && armed() {
+					t.Error("confirmation crossed the boundary")
+				}
+				s.Tap(0, "lock.front", now)
+				if !armed() || len(got()) != 0 {
+					t.Fatal("a first tap after reconnect confirmed an earlier action")
+				}
+			}
+			s.Tap(0, "lock.front", now)
+			if armed() || len(got()) != 1 {
+				t.Fatal("a pair in the same session should act once")
+			}
+		})
+	}
+}
+
 func TestTesseraConfirmEnergyTakesFocus(t *testing.T) {
 	got := calls(t)
 	keyedLampPeer(t, 1)
