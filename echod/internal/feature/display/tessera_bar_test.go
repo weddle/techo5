@@ -66,6 +66,46 @@ func TestTesseraHeaderCards(t *testing.T) {
 	}
 }
 
+func TestTesseraPassiveHeaderDoesNotStartAssist(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	starts, previous := 0, tessAssist
+	tessAssist = func() { starts++ }
+	t.Cleanup(func() { tessAssist = previous })
+	for _, title := range []string{"Home", ""} {
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+		d := &Display{r: r, poke: make(chan struct{}, 1)}
+		items := []tessera.BarItem{
+			{Kind: "text", Text: "Washer done", Icon: "washing-machine"},
+			{Kind: "ago", At: time.Now().Add(-5 * time.Minute)},
+			{Kind: "clock"},
+		}
+		p := tessera.PageView{Title: title, BarSet: true, Bar: items}
+		v := tessera.View{Rev: "demo", Columns: 4, Rows: 2, Pages: []tessera.PageView{p}}
+		r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+		zones, _ := r.dash()
+		count := 0
+		before := starts
+		for _, z := range zones {
+			if z.ctl != "bar-info" {
+				continue
+			}
+			if z.tess != 0 || z.tessBar != nil || z.adjust != nil || z.r.Empty() {
+				t.Errorf("passive header acquired a control or lost its bounds")
+			}
+			pt := z.r.Min.Add(z.r.Max).Div(2)
+			d.tessTap(pt.X, pt.Y)
+			count++
+		}
+		if starts != before || count != 2 {
+			t.Fatalf("title %q has %d passive fields and started Assist %d times", title, count, starts-before)
+		}
+		d.tessTap(640, 370)
+		if starts != before+1 {
+			t.Fatal("an empty cell no longer starts Assist")
+		}
+	}
+}
+
 func TestTesseraBarMoments(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	now := time.Date(2026, 9, 16, 14, 07, 0, 0, time.UTC)

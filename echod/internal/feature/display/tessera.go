@@ -412,10 +412,16 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	}
 	drawItem := func(it tessera.BarItem, start, end int) {
 		r.barItem(it, end, base, pal, now, true)
-		if link := it.Link; link != nil && end > start {
+		if end > start && (it.Link != nil || !barClock(it)) {
 			padding := min(r.s(10), r.s(22)/2)
 			key := image.Rect(max(edge, start-padding), bar.Min.Y, min(r.w, end+padding), bar.Max.Y)
-			zones = append(zones, dashTile{r: key, ctl: "bar-card", tess: link.Tile + 1, entity: link.Entity, tessRev: v.Rev, tessBar: link})
+			if link := it.Link; link != nil {
+				zones = append(zones, dashTile{r: key, ctl: "bar-card", tess: link.Tile + 1, entity: link.Entity, tessRev: v.Rev, tessBar: link})
+			} else {
+				// A reading without a link is still occupied. Tapping it
+				// must not invoke the blank-space Assist gesture.
+				zones = append(zones, dashTile{r: key, ctl: "bar-info", tessRev: v.Rev})
+			}
 		}
 	}
 	for _, it := range order {
