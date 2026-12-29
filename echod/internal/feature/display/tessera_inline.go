@@ -47,6 +47,11 @@ func newInlineRow(t tessera.Placed, kind string) inlineRow {
 // Tall cards can wrap a strip of keys. On a wide shallow tile, two distinct
 // controls may read side by side instead of being squeezed into half the height.
 func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, rows []string, now time.Time) ([]dashTile, bool) {
+	if t.Rows > 1 && len(rows) != 0 && !t.Confirm && !t.Gone && !t.Passive && t.Face != nil && t.Face.Window != nil {
+		if zones, ok := r.tessWindowTile(box, t, pal, card, adj, rows, now); ok {
+			return zones, true
+		}
+	}
 	if t.Robot != nil && t.Rows > 1 {
 		if zones, ok := r.tessRobot(box, t, pal, card); ok {
 			return zones, true

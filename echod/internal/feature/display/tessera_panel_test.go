@@ -165,10 +165,13 @@ func TestTesseraCombinedControls(t *testing.T) {
 				}
 				id = z.adjust.Kind
 				if id == "tilt" {
+					if !z.tessVertical {
+						t.Error("a two-row tilt control should stand beside the blind")
+					}
 					d.tessHold(pt.X, pt.Y)
-					d.tessMove(pt.X+40, pt.Y)
-					d.tessMove(pt.X+100, pt.Y)
-					d.tessRelease(pt.X+100, pt.Y)
+					d.tessMove(pt.X, pt.Y-40)
+					d.tessMove(pt.X, pt.Y-100)
+					d.tessRelease(pt.X, pt.Y-100)
 				}
 			}
 			seen[id] = true
