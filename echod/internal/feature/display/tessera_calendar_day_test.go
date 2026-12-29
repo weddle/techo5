@@ -88,10 +88,11 @@ func TestTesseraDayListFallback(t *testing.T) {
 			t.Fatalf("no paged appointments on %v", s)
 		}
 	}
+	// The weekly range must not hide an earlier day appointment.
 	a.Events[0].Start = 120
 	keys, _ := drawCalendarTestPanel(t, p, 1280, 800)
-	if keys[a.EventKey(0)].Empty() || keys[a.EventKey(0)].Max.Y > keys[a.EventKey(1)].Min.Y {
-		t.Fatal("out-of-hours event lost")
+	if keys[a.EventKey(0)].Empty() || keys[a.EventKey(0)].Max.X > keys[a.EventKey(1)].Min.X {
+		t.Fatal("day failed to include an event outside the weekly hours")
 	}
 	a.Events = nil
 	for i := range 15 {
@@ -137,8 +138,8 @@ func TestTesseraDayMarker(t *testing.T) {
 			t.Fatal("short appointment missing")
 		}
 		box := g.zones[0].r
-		if box.Min.Y < 340 || box.Min.Y > 355 {
-			t.Fatalf("wrong start on configured 08–18 scale: %v", box)
+		if box.Min.Y < 96 || box.Min.Y > 100 {
+			t.Fatalf("wrong start on adaptive 13–24 scale: %v", box)
 		}
 		return img.SubImage(box.Inset(3)).(*image.RGBA)
 	}

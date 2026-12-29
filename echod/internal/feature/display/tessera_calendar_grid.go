@@ -180,14 +180,21 @@ func (g *tessCalendar) timeGrid(b image.Rectangle, start, days int) bool {
 		first = min(first, g.when(e.Start).Hour())
 		last = max(last, g.when(e.End-1).Hour()+1)
 	}
-	first, last = agendaHours(first, last, g.a.Settings.Hours)
 	axis := min(80, b.Dx()/10)
+	hours := g.a.Settings.Hours
 	if single {
 		if len(events) == 0 || bands > 3 {
 			return false
 		}
+		// The manager's fixed hours apply to Week. Day covers every
+		// appointment. On today's page give spare hours to what comes next.
+		hours = [2]int{}
+		if today {
+			last = min(24, max(last, first+agendaSpan))
+		}
 		axis = 80
 	}
+	first, last = agendaHours(first, last, hours)
 	b.Min.X += axis
 	band := b
 	if bands > 0 {
@@ -223,9 +230,6 @@ func (g *tessCalendar) timeGrid(b image.Rectangle, start, days int) bool {
 				// assigning columns. Keep their real start on the day axis.
 				e.s0 = max(0, e.ev.Start.Sub(date).Hours())
 				e.s1 = min(24, e.ev.End.Sub(date).Hours())
-				if e.s0 < float64(first) || e.s1 > float64(last) {
-					return false
-				}
 			}
 			if e.s1 <= float64(first) || e.s0 >= float64(last) {
 				continue
@@ -242,6 +246,9 @@ func (g *tessCalendar) timeGrid(b image.Rectangle, start, days int) bool {
 			i, _ := strconv.Atoi(e.ev.Calendar)
 			slots = append(slots, slot{i, image.Rect(left+2, top, right-2, bottom)})
 		}
+	}
+	if single && len(slots) != len(events) {
+		return false
 	}
 	ink := lerp(g.pal.card, g.pal.sub, .19)
 	g.fillRect(b, g.pal.card)
@@ -290,6 +297,8 @@ func (g *tessCalendar) timeGrid(b image.Rectangle, start, days int) bool {
 	return true
 }
 
+const agendaSpan = 11
+
 // Fit a readable working day around the appointments and current time.
 // Leave an explicitly configured range alone, including a full 24 hours.
 func agendaHours(first, last int, hours [2]int) (int, int) {
@@ -299,7 +308,7 @@ func agendaHours(first, last int, hours [2]int) (int, int) {
 	if first >= last {
 		return 8, 20
 	}
-	width := max(11, last-first)
+	width := max(agendaSpan, last-first)
 	first = max(0, min(24-width, first-(width-(last-first))/2))
 	return first, first + width
 }
