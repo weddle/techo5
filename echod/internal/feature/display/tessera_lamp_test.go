@@ -94,3 +94,51 @@ func TestTesseraLampBadgeModes(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraGlowPortraitNames(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 600, 1024)))
+	box := r.tessGrid(4, 3, r.s(tessDotsH)).box(0, 0, 1, 1)
+	cell := r.tessPaint(r.tessScale(box))
+	pal := r.tessPalette()
+	head := tessBand(box.Inset(box.Dx()/14), 0, 36)
+	// Changing the last letter should affect only the second line,
+	// beside the bulb and above the brightness readout.
+	tail := head
+	tail.Min.X += head.Dx() / 3
+	tail.Min.Y += head.Dy() / 2
+	for _, tc := range []struct {
+		name, font  string
+		size, level int
+	}{
+		{"Ambient lamp", "", 125, 80},
+		{"Reading lamp", "", 125, 60},
+		{"Ambient lamp", "opensans", 100, 80},
+	} {
+		cell.font, cell.textSize = tc.font, tc.size
+		tile := tessera.Placed{Entity: "light.desk", On: true, Icon: "lightbulb",
+			Lamp: &tessera.Lamp{Auto: true, Dim: true, Brightness: tc.level}}
+		draw := func(name string) *image.RGBA {
+			cell.dst = image.NewRGBA(box)
+			tile.Name = name
+			cell.tessGlow(box, tile, pal, pal.card, dashAdjusting{})
+			return cell.dst
+		}
+		a, b := draw(tc.name), draw(tc.name+"s")
+		changed := false
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Max.X; x++ {
+				if a.RGBAAt(x, y) == b.RGBAAt(x, y) {
+					continue
+				}
+				if !image.Pt(x, y).In(tail) {
+					t.Fatalf("%+v name moved outside second line at %d,%d", tc, x, y)
+				}
+				changed = true
+			}
+		}
+		if !changed {
+			t.Fatalf("%+v lamp names lost the last letter", tc)
+		}
+	}
+}

@@ -108,7 +108,19 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			r.tessKeyIcon(t.Icon, at, d*7/10, ink)
 			name.Min.X = at.Max.X + max(3, d/5)
 		}
-		r.tessLabel(name, t.Name, max(14, min(40, r.s(18), name.Dy()*3/4)), true, ink, false)
+		px := max(14, min(40, r.s(18), name.Dy()*3/4))
+		// A tall lamp has room for two words beside the bulb. Use the
+		// ordinary name layout without taking space from the live level.
+		wrap := false
+		if t.Lamp != nil && box.Dy() > box.Dx()*3/2 && name.Dy() >= 48 {
+			face := r.textFacePx(true, px)
+			wrap = face != nil && r.width(face, t.Name) > name.Dx()
+		}
+		if wrap {
+			r.tessEntityWords(name, tessera.Placed{Name: t.Name, Labels: t.Labels}, px, false, ink, ink)
+		} else {
+			r.tessLabel(name, t.Name, px, true, ink, false)
+		}
 		if value != "" {
 			r.tessLabel(rest, value, min(200, rest.Dy(), rest.Dx()*2/3), false, ink, false)
 		}
