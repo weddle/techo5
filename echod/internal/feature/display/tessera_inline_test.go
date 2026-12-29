@@ -232,3 +232,37 @@ func TestTesseraStackedCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraCompactModeKey(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 840)))
+	for _, example := range inlineTiles() {
+		tile := example.tile
+		switch tile.Entity {
+		case "climate.den", "humidifier.bedroom", "water_heater.home":
+		default:
+			continue
+		}
+		for _, height := range []int{114, 115, 116} {
+			b := image.Rect(3, 24, 119, 24+height)
+			cell := r.tessPaint(r.tessScale(b))
+			keys := cell.tessTile(b, tile, cell.tessPalette(), dashAdjusting{}, time.Time{})
+			mode, more := false, false
+			for i, k := range keys {
+				mode = mode || strings.HasPrefix(k.ctl, "mode:")
+				more = more || k.ctl == tessMore
+				if !k.r.In(b) || min(k.r.Dx(), k.r.Dy()) < tessMinKey {
+					t.Errorf("%s key %q %v in %v", tile.Entity, k.ctl, k.r, b)
+				}
+				for _, other := range keys[:i] {
+					if other.r.Overlaps(k.r) {
+						t.Errorf("%s %v: %q overlaps %q", tile.Entity, b, k.ctl, other.ctl)
+					}
+				}
+			}
+			if len(keys) != 4 || !mode || !more {
+				t.Errorf("%s %v lost its stepper, first mode or disclosure", tile.Entity, b)
+			}
+		}
+	}
+}

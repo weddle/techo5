@@ -90,6 +90,13 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 		body.Min.X = head.Max.X + gap
 	} else {
 		body.Min.Y += max(16, min(68, b.Dy()/5)) + gap
+		// A narrow thermostat can stack a mode and More below the
+		// setpoint if the heading gives up at most half a gap.
+		if len(rows) == 2 && rows[1] == "mode" {
+			if need := 3*tessMinKey + 2*gap - body.Dy(); need > 0 && need <= gap/2 {
+				body.Min.Y -= need
+			}
+		}
 	}
 	across := side && len(rows) == 2 && body.Dx() >= max(252, body.Dy()*2)
 	target := min(max(46, r.s(64), short/5), max(66, r.s(88)))
