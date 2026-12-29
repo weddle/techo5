@@ -14,6 +14,26 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
 
+// An expired stream is not necessarily a broken HA connection. A compact
+// warning also fits beside the device's microphone and network indicator.
+func (r *paint) tessFeedNotice(bar image.Rectangle, x, end int, p dashPal) image.Rectangle {
+	mark := min(end-x, bar.Dy(), max(12, r.s(26)))
+	if mark < 10 {
+		return image.Rectangle{}
+	}
+	ink := tessLegible(p.active, p.bg, p)
+	box := image.Rect(x, bar.Min.Y, x+mark, bar.Max.Y)
+	r.tessKeyIcon("alert-circle-outline", box, mark, ink)
+	face := r.tessBarFace(true, 19)
+	text := tr("tessera_old_readings")
+	left := box.Max.X + max(2, r.s(5))
+	if w := r.width(face, text); left+w <= end {
+		r.text(face, text, left, bar.Min.Y+bar.Dy()/2+tessMidline(face), ink)
+		box.Max.X = left + w
+	}
+	return box
+}
+
 func (c *tessInfo) barReading(now time.Time) {
 	t, it := c.p.Tile, c.p.Reading
 	b := c.header(t.Name)

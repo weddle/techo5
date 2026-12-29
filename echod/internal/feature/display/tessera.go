@@ -300,13 +300,13 @@ func (d *Display) tessSheetViews(s *scene) {
 }
 
 // tesseraPage draws the Tessera page over the whole panel.
-func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting, now time.Time) {
+func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusting, now time.Time, status image.Rectangle) {
 	// Some Panel canvases are wider than a Show 5. The normal width-based
 	// scale can otherwise consume the whole height with the bar and dots.
 	// Keep the parent's scale immutable for the touch goroutine.
 	if r.sNum > 2*r.h && r.sDen == drawnFor {
 		p := r.tessPaint(2 * r.h)
-		p.tesseraPage(v, on, page, adj, now)
+		p.tesseraLayout(v, on, page, adj, now, status)
 		if p.footAt != 0 {
 			r.footControls(p.footAt)
 		}
@@ -369,15 +369,37 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		zones = append(zones, dashTile{r: back, page: v.Home + 1, ctl: ctl})
 		x += r.s(44)
 	}
+	// The centered microphone or connection indicator belongs to the
+	// device, not this page. Keep the header clear of it on both sides.
+	right := r.w - side
+	titleEnd, itemStart := right, 0
+	edge := 0
+	if len(zones) != 0 {
+		edge = zones[0].r.Max.X
+	}
+	if occupied := status.Intersect(bar); !occupied.Empty() {
+		titleEnd = occupied.Min.X - side
+		itemStart = occupied.Max.X + side
+		zones = append(zones, dashTile{r: occupied, ctl: "bar-info", tessRev: v.Rev})
+	}
+	if v.FeedStale {
+		// The device may still have an HA connection while the manager
+		// is absent. Do not present a saved reading as freshly reported.
+		x = max(x, edge)
+		if label := r.tessFeedNotice(bar, x, titleEnd, pal); !label.Empty() {
+			zones = append(zones, dashTile{r: label, ctl: "bar-info", tessRev: v.Rev})
+			x = label.Max.X + side
+			edge = label.Max.X
+		}
+	}
 	title := p.Title
 	if title == "" {
 		title = v.Title
 	}
-	if p.Icon != "" {
+	if p.Icon != "" && x+r.s(28) <= titleEnd {
 		r.mdiIconIn(p.Icon, image.Rect(x, bar.Min.Y, x+r.s(28), bar.Max.Y), 24, pal.accent)
 		x += r.s(34)
 	}
-	right := r.w - side
 	// Older layouts left the clock to the client. A page with its own
 	// list of items controls whether a clock appears at all.
 	clock := !p.BarSet
@@ -405,11 +427,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			}
 		}
 	}
-	edge := 0
-	if len(zones) != 0 {
-		edge = zones[0].r.Max.X
-		least = max(least, edge)
-	}
+	least = max(least, edge, itemStart)
 	drawItem := func(it tessera.BarItem, start, end int) {
 		r.barItem(it, end, base, pal, now, true)
 		if end > start && (it.Link != nil || !barClock(it)) {
@@ -432,6 +450,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		drawItem(it, right-w, right)
 		right -= w + r.s(22)
 	}
+	right = min(right, titleEnd)
 	if left {
 		at := x
 		for _, it := range p.Bar {
@@ -446,7 +465,9 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 			at += w + r.s(22)
 		}
 	}
-	r.text(header, r.fit(header, title, right-x-r.s(16)), x, base+tessMidline(header), pal.text)
+	if room := right - x - r.s(16); room > 0 {
+		r.text(header, r.fit(header, title, room), x, base+tessMidline(header), pal.text)
+	}
 
 	pal = basePalette
 	foot, zones := r.tessFooter(v, page, pal, zones)

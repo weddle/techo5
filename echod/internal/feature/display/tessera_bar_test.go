@@ -10,8 +10,54 @@ import (
 	"testing"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
+
+// Direct renderer tests have no device status overlay.
+func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting, now time.Time) {
+	r.tesseraLayout(v, on, page, adj, now, image.Rectangle{})
+}
+
+func TestTesseraStaleHeader(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, sz := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {1920, 1080}, {600, 1024}} {
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		p := tessera.PageView{Title: "An unusually long room title that must give way to status", HomeControl: true, Icon: "home"}
+		v := tessera.View{Rev: "demo", Columns: 4, Rows: 3, Pages: []tessera.PageView{{}, p}}
+		for _, s := range []scene{{}, {addonListening: true}, {linkDown: linkNoHome, addonListening: true}} {
+			pill := r.headerPillAt(s)
+			for _, stale := range []bool{false, true, false} {
+				v.FeedStale = stale
+				s.dashMode, s.tessOn, s.tessPage, s.tessera = config.DashboardTessera, true, 1, v
+				s.now = time.Now()
+				r.dashboardPage(s)
+				zones, _ := r.dash()
+				home, warning := false, false
+				for i, z := range zones {
+					if z.ctl == "page-home" {
+						home = true
+					}
+					if z.ctl != "bar-info" || z.r.Overlaps(pill) {
+						continue
+					}
+					warning = true
+					if z.tess != 0 || z.adjust != nil || z.r.Empty() || !z.r.In(r.dst.Bounds()) {
+						t.Fatalf("%v bad notice %+v", sz, z)
+					}
+					for j, q := range zones {
+						if i != j && z.r.Overlaps(q.r) {
+							t.Fatalf("%v notice %v collides with %q %v", sz, z.r, q.ctl, q.r)
+						}
+					}
+				}
+				if !home || warning != stale {
+					t.Errorf("%v pill %v stale=%v, notice=%v home=%v", sz, pill, stale, warning, home)
+				}
+			}
+		}
+	}
+}
 
 func TestTesseraHeaderCards(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))

@@ -664,7 +664,7 @@ func (r *renderer) dashboardPage(s scene) {
 		r.drawnDashboard(s)
 		return
 	case config.DashboardTessera:
-		r.tesseraPage(s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.now)
+		r.tesseraLayout(s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.now, r.headerPillAt(s))
 		if !s.dashSheetUp() {
 			foot := r.h
 			if s.tessDock > 0 {
