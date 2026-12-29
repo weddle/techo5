@@ -58,6 +58,18 @@ func tessBand(b image.Rectangle, top, bottom int) image.Rectangle {
 	return image.Rectangle{Min: image.Pt(b.Min.X, b.Min.Y+b.Dy()*top/100), Max: image.Pt(b.Max.X, b.Min.Y+b.Dy()*bottom/100)}
 }
 
+// Agenda and document headings have a full-width body below them. Keep
+// their badge beside the title even in a narrow column.
+func (r *paint) tessHeadingBadge(b image.Rectangle, t tessera.Placed, p dashPal) image.Rectangle {
+	if t.Icon != "" {
+		side := min(b.Dy(), b.Dx()/4, 76)
+		y := b.Min.Y + (b.Dy()-side)/2
+		r.tessEntityBadge(image.Rect(b.Min.X, y, b.Min.X+side, y+side), t, p, p.card)
+		b.Min.X += side + max(4, side/6)
+	}
+	return b
+}
+
 func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) ([]dashTile, bool) {
 	f := t.Face
 	b := box.Inset(min(r.s(12), min(box.Dx(), box.Dy())/14))

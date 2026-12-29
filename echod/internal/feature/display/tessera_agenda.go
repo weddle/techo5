@@ -158,9 +158,11 @@ func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now t
 	if t.On && t.Icon == "calendar" {
 		t.Icon = "calendar-check"
 	}
+	// Keep the room and availability signs on a single row. A standard
+	// cell can fit the same heading and first appointment as the agenda.
+	sign := a.Settings.Style == "room" || a.Settings.Style == "busy_free"
 	compact := b.Dy() < 170 || b.Dx() < 110 || t.Rows == 1 && b.Dy() < 290
-	// The native sidebar can give a widget a taller space than a cell.
-	if compact {
+	if b.Dx() < 85 || b.Dy() < 80 || sign && compact {
 		full := b
 		if f.current != nil && b.Dy() >= 60 {
 			strip := b
@@ -183,15 +185,15 @@ func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now t
 		return
 	}
 	head := b
-	head.Max.Y = head.Min.Y + max(42, min(b.Dy()/4, 92, max(56, r.s(50))))
+	head.Max.Y = head.Min.Y + max(34, min(b.Dy()/3, 92, max(50, r.s(50))))
 	b.Min.Y = head.Max.Y + c.gap
 	if a.Settings.Style == "busy_free" {
 		t.Name, t.Value = g.inlineFacts(f, b.Dx() < 278)
+		r.tessEntityRow(head, t, p, p.card)
 	} else {
-		t.Value = locale.LongDate(now, screenLang())
+		g.agendaHeading(head, t, now)
 	}
-	r.tessEntityRow(head, t, p, p.card)
-	if !f.known && f.current == nil && !(a.Incomplete && today >= a.First && today <= a.Last) {
+	if today < a.First || today > a.Last || a.Incomplete && len(a.Events) == 0 {
 		r.tessLine(b, tr("tessera_unavailable"), 28, false, p.sub)
 		return
 	}
@@ -209,6 +211,23 @@ func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now t
 		return
 	}
 	g.agendaColumn(b, today, false)
+}
+
+// Use local dates and keep the day number even on narrow portrait grids.
+func (g *tessCalendar) agendaHeading(b image.Rectangle, t tessera.Placed, now time.Time) {
+	b = g.tessHeadingBadge(b, t, g.pal)
+	g.tessLabel(tessBand(b, 0, 52), t.Name, min(32, b.Dy()*2/5), true, g.pal.text, false)
+	line := tessBand(b, 52, 100)
+	lang := screenLang()
+	date := locale.LongDate(now, lang)
+	px := min(24, line.Dy()*4/5)
+	if face := g.textFacePx(false, max(12, min(px, 16))); face != nil && g.width(face, date) > line.Dx() {
+		date = locale.ShortDate(now, lang)
+		if g.width(face, date) > line.Dx() {
+			date = locale.ShortMonthDay(now, lang)
+		}
+	}
+	g.tessLabel(line, date, px, false, g.pal.sub, false)
 }
 
 func (g *tessCalendar) roomSign(b image.Rectangle, f agendaFocus) {
@@ -312,6 +331,8 @@ func (g *tessCalendar) agendaColumn(b image.Rectangle, day int, singleDay bool) 
 			label = tr("tessera_unavailable")
 		} else if g.a.Settings.Style == "busy_free" {
 			label = g.p.Tile.Name
+		} else if !singleDay {
+			label = tr("tessera_calendar_free")
 		}
 		g.tessLine(b, label, 24, false, g.pal.sub)
 		return
@@ -333,11 +354,11 @@ func (g *tessCalendar) agendaColumn(b image.Rectangle, day int, singleDay bool) 
 	for k, i := range rows[:n] {
 		row := image.Rect(b.Min.X, b.Min.Y+k*b.Dy()/n, b.Max.X, b.Min.Y+(k+1)*b.Dy()/n)
 		row.Max.Y -= min(g.gap/2, row.Dy()/12)
-		g.agendaEntry(row, g.a.Events[i], singleDay)
+		g.agendaEntry(row, g.a.Events[i], singleDay, k == 0)
 	}
 }
 
-func (g *tessCalendar) agendaEntry(b image.Rectangle, e tessera.Event, datedColumn bool) {
+func (g *tessCalendar) agendaEntry(b image.Rectangle, e tessera.Event, datedColumn, first bool) {
 	minute := g.today*1440 + g.minute
 	active := !e.AllDay && e.Start <= minute && e.End > minute
 	ink := g.source(e.Source)
@@ -358,27 +379,83 @@ func (g *tessCalendar) agendaEntry(b image.Rectangle, e tessera.Event, datedColu
 		g.progress(bar, &e, ink)
 		b.Max.Y = bar.Min.Y - 2
 	}
-	stamp := g.times(e)
-	if !datedColumn && e.Start >= (g.today+1)*1440 && (e.AllDay || sameDay(g.when(e.Start), g.when(e.End))) {
-		stamp = locale.ShortDate(g.when(e.Start), screenLang()) + " · " + stamp
-	}
 	top := tessBand(b, 0, 40)
+	top.Max.Y = top.Min.Y + min(b.Dy()/2, max(16, top.Dy()))
 	large := b.Dy() > 95
 	if large {
 		top.Max.Y = top.Min.Y + min(48, b.Dy()/3)
-		if active && b.Dx() > 287 {
-			left := top
-			left.Max.X = left.Min.X + left.Dx()*59/100
-			g.tessLabel(left, stamp, 24, false, g.pal.text, false)
-			top.Min.X = left.Max.X
-			stamp = fmt.Sprintf(tr("ui_d_min_left"), e.End-minute)
-		}
 	}
-	g.tessLabel(top, stamp, min(24, top.Dy()), false, g.pal.text, false)
+	next := first && !datedColumn && !g.a.Incomplete && !e.AllDay && e.Start > minute && e.Start < (g.today+1)*1440
+	if large && top.Dx() >= 385 && (active || next) {
+		right := top
+		right.Min.X += right.Dx() * 3 / 5
+		top.Max.X = right.Min.X - g.gap
+		detail := countdownText(g.when(minute), g.when(e.Start), g.when(e.End))
+		if active {
+			detail = fmt.Sprintf(tr("ui_d_min_left"), e.End-minute)
+		}
+		g.tessLine(right, detail, 22, false, g.pal.text)
+	}
+	stamp, size := g.agendaStamp(top.Dx(), e, datedColumn, next)
+	g.tessLabel(top, stamp, size, false, g.pal.text, false)
 	b.Min.Y = top.Max.Y
 	px := min(32, b.Dy()*4/5)
 	if large {
 		px = min(64, b.Dy()/2)
 	}
 	g.tessLabel(b, calendarTitle(&e), px, true, g.pal.text, false)
+}
+
+// Leave the full interval intact before adding a Next prefix. If both
+// endpoints won't fit, keep the day and the next change of state.
+func (g *tessCalendar) agendaStamp(width int, e tessera.Event, datedColumn, next bool) (string, int) {
+	start, end := g.when(e.Start), g.when(e.End)
+	stamp := g.times(e)
+	later := !datedColumn && e.Start >= (g.today+1)*1440
+	if later && (e.AllDay || sameDay(start, end)) {
+		stamp = locale.ShortDate(start, screenLang()) + " · " + stamp
+	}
+	fits := func(s string, px int) bool {
+		face := g.textFacePx(false, px)
+		return face != nil && g.width(face, s) <= width
+	}
+	if next {
+		if s := tr("next") + " · " + stamp; fits(s, 16) {
+			return s, 24
+		}
+	}
+	if fits(stamp, 16) {
+		return stamp, 24
+	}
+	if fits(stamp, 12) {
+		return stamp, 18
+	}
+	clock24 := g.p.Tile.Clock24h
+	if !later && !e.AllDay && !clock24 && sameDay(start, end) && start.Hour()/12 == end.Hour()/12 {
+		if s := start.Format("3:04") + "–" + tessTime(end, false); fits(s, 12) {
+			return s, 18
+		}
+	}
+	short := func(at time.Time) string {
+		clock := tessTime(at, clock24)
+		s := locale.ShortMonthDay(at, screenLang()) + " · " + clock
+		if !fits(s, 12) {
+			s = locale.ShortWeekday(at, screenLang()) + " " + clock
+		}
+		return s
+	}
+	switch {
+	case e.AllDay:
+		stamp = locale.ShortMonthDay(start, screenLang()) + " · " + locale.AllDay(screenLang())
+	case later:
+		stamp = short(start)
+	case e.Start <= g.today*1440+g.minute:
+		stamp = fmt.Sprintf(tr("ui_cal_until_cap_s"), g.shortWhen(e.End))
+		if !fits(stamp, 12) && !sameDay(end, g.date(g.today)) {
+			stamp = short(end)
+		}
+	default:
+		stamp = tessTime(start, clock24)
+	}
+	return stamp, 18
 }

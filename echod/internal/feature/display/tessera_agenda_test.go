@@ -3,6 +3,7 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"path/filepath"
 	"slices"
@@ -107,5 +108,78 @@ func TestTesseraAgendaTiles(t *testing.T) {
 	}
 	if len(calls()) != 0 {
 		t.Fatal("render requested service")
+	}
+}
+
+// The same single-cell tile has enough room for both its identity and
+// an appointment on the standard grids. Check the actual paint path.
+func TestTesseraAgendaSingleDetails(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	l := tessOneControl("calendar.studio", "off", "{}", `{"display":"standard"}`,
+		`{"cal":{"d":[2026,12,29,1],"r":[-1,14],"e":[[970,1030,0,0,"Practice"]]}}`)
+	l.Begin.Clock24h = true
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	at := time.Date(2026, 12, 29, 14, 35, 0, 0, time.UTC)
+	for _, size := range []image.Point{{303, 233}, {185, 168}, {144, 112}, {237, 103}, {109, 98}} {
+		box := image.Rectangle{Max: size}
+		img := image.NewRGBA(box)
+		r := newRenderer(img)
+		cell := r.tessPaint(r.tessScale(box))
+		draw := func(name string, day, end int, title string, private bool) []byte {
+			clear(img.Pix)
+			tile.Name = name
+			a := tile.Face.Agenda
+			a.Day = day
+			a.Events[0].End, a.Events[0].Title, a.Events[0].Private = end, title, private
+			if keys := cell.tessTile(box, tile, r.tessPalette(), dashAdjusting{}, at.AddDate(0, 0, day-29)); len(keys) != 0 {
+				t.Fatal("agenda added an inline action")
+			}
+			return slices.Clone(img.Pix)
+		}
+		base := draw("Studio", 29, 1030, "Practice", false)
+		for what, got := range map[string][]byte{
+			"name":  draw("Room", 29, 1030, "Practice", false),
+			"date":  draw("Studio", 30, 1030, "Practice", false),
+			"title": draw("Studio", 29, 1030, "Lecture", false),
+			"end":   draw("Studio", 29, 1040, "Practice", false),
+		} {
+			if bytes.Equal(base, got) {
+				t.Errorf("%v missing %s", size, what)
+			}
+		}
+		if !bytes.Equal(draw("Studio", 29, 1030, "Practice", true), draw("Studio", 29, 1030, "Lecture", true)) {
+			t.Fatal("private title affected the tile")
+		}
+	}
+}
+
+func TestTesseraAgendaStamps(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 320, 240)))
+	g := tessCalendar{
+		tessInfo: &tessInfo{paint: &r.paint, p: &tessera.Panel{}},
+		base:     time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC),
+		minute:   875,
+	}
+	for _, tc := range []struct {
+		width, start, end    int
+		clock24, dated, next bool
+		want                 string
+	}{
+		{240, 970, 1030, true, false, true, "Next · 16:10 – 17:10"},
+		{88, 970, 1030, true, false, true, "16:10 – 17:10"},
+		{240, 970, 1030, false, false, true, "Next · 4:10 PM – 5:10 PM"},
+		{88, 970, 1030, false, false, true, "4:10–5:10 PM"},
+		{300, 1420, 1490, true, false, true, "Next · Tue 23:40 – Wed 00:50"},
+		{300, 1970, 2030, true, false, false, "Wed, Dec 30 · 08:50 – 09:50"},
+		{94, 1970, 2030, true, false, false, "Dec 30 · 08:50"},
+		{94, 1970, 2030, true, true, false, "08:50 – 09:50"},
+	} {
+		g.p.Tile.Clock24h = tc.clock24
+		e := tessera.Event{Start: tc.start, End: tc.end}
+		s, _ := g.agendaStamp(tc.width, e, tc.dated, tc.next)
+		if s != tc.want {
+			t.Errorf("width %d got %q, want %q", tc.width, s, tc.want)
+		}
 	}
 }
