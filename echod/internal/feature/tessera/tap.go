@@ -24,6 +24,10 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{}
 	}
 	switch {
+	case t.Entity == "screen.clock" && t.State != "unavailable" && o.Tap == "none":
+		// The built-in clock still offers its local page on a hold.
+		// A regular tap stays silent and cannot start Assist.
+		return tapPlan{local: true}
 	case t.State == "unavailable", o.Tap == "none":
 		return tapPlan{}
 	case d == "sun" && t.State != "above_horizon" && t.State != "below_horizon":
@@ -34,6 +38,8 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{}
 	case len(o.ButtonTap) != 0 || t.Entity == "screen.button":
 		return tapPlan{local: t.grant != 0 && (o.validPress(t, false) || o.validPress(t, true))}
+	case t.Entity == "screen.clock" && (o.Tap == "" || o.Tap == "auto" || o.Tap == "detail"):
+		return tapPlan{detail: true}
 	case d == "media_player" && o.Display == "favorite" && o.Tap != "action":
 		// The manager owns the playlist and speaker. Never toggle the current player.
 		return tapPlan{local: t.grant != 0 && (o.Tap == "" || o.Tap == "auto")}

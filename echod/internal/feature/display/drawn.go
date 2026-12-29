@@ -47,6 +47,7 @@ type drawnDrag struct {
 	folder      string
 	at          image.Point
 	startScroll int
+	clockPanel  *dashTile // the Tessera clock page where a swipe began, including its blank spaces
 	tile        *dashTile
 	sliding     bool
 	scrolling   bool

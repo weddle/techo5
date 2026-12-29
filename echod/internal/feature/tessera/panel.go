@@ -33,6 +33,9 @@ func panelRows(p Placed) []string {
 	if p.Passive {
 		return nil
 	}
+	if p.Entity == "screen.clock" {
+		return []string{"clock"}
+	}
 	if p.Run != nil {
 		return []string{"run-card"}
 	}

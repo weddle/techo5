@@ -922,7 +922,9 @@ func (d *Display) tessHold(x, y int) {
 		return
 	}
 	t := d.tileAt(x, y)
+	clock := d.tessClockPanel()
 	d.mu.Lock()
+	d.dashDrag.clockPanel = clock
 	d.dashDrag.at, d.dashDrag.tile, d.dashDrag.down = image.Pt(x, y), t, true
 	d.tessHistoryTouch(t, x)
 	d.mu.Unlock()
@@ -998,6 +1000,10 @@ func (d *Display) tessRelease(x, y int) {
 		}
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)
+	case dr.scrolling && dr.clockPanel != nil:
+		if abs(x-dr.at.X) > d.r.s(tessSwipe) {
+			d.tessClockTurn(dr.clockPanel, x < dr.at.X)
+		}
 	case dr.scrolling && !tessera.PanelOpen() && abs(x-dr.at.X) > d.r.s(tessSwipe):
 		v, _ := tessera.Pages()
 		if page < 0 || page >= len(v.Pages) || v.Pages[page].Excluded || dr.tile != nil && dr.tile.tessRev != v.Rev {
