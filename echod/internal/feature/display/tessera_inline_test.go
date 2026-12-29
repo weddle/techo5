@@ -182,3 +182,53 @@ func TestTesseraInlineOverflowOpensDetails(t *testing.T) {
 		t.Errorf("wrong option %+v", c)
 	}
 }
+
+func TestTesseraStackedCommand(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct{ entity, state, row, id string }{
+		{"automation.light", "on", "run", "run"}, {"automation.light", "on", "toggle", "power"},
+		{"button.gate", "unknown", "run", "run"}, {"fan.bed", "on", "speed", "slider"},
+		{"fan.bed", "on", "toggle", "power"}, {"input_boolean.tea", "off", "toggle", "power"},
+		{"input_button.tea", "unknown", "run", "run"}, {"remote.tv", "on", "toggle", "power"},
+		{"scene.morning", "unknown", "run", "run"}, {"script.sunset", "off", "run", "run"},
+		{"switch.desk", "off", "toggle", "power"},
+	} {
+		for _, size := range []string{"square", "tall"} {
+			layout := tessOneControl(tc.entity, tc.state, `{"percentage":40,"supported_features":1}`, `{"size":"`+size+`","controls":"`+tc.row+`"}`, "{}")
+			tile := tessera.Place(layout, 4, 3).Pages[0].Tiles[0]
+			tile.Name = "Hall"
+			box := image.Rect(0, 0, 618, 478)
+			if size == "tall" {
+				box.Max.X = 301
+			} else if tc.entity == "switch.desk" {
+				// A square on the largest Panel has a wide, height-capped heading.
+				box = image.Rect(0, 0, 1242, 1196)
+			}
+			var key image.Rectangle
+			render := func() image.Rectangle {
+				return inkBounds(box.Dx(), box.Dy(), func(r *renderer) {
+					cell := r.tessPaint(1280)
+					p := cell.tessPalette()
+					keys, ok := cell.tessCompactKeys(box, tile, p, p.card, dashAdjusting{}, tessControlRows(tile), time.Time{})
+					if !ok || len(keys) != 1 || keys[0].ctl != tc.id || keys[0].entity != tc.entity ||
+						!keys[0].r.In(box) || keys[0].r.Dy() < 80 || !key.Empty() && key != keys[0].r {
+						t.Fatalf("%s %s: misplaced or missing %s: %+v", tc.entity, size, tc.row, keys)
+					}
+					key = keys[0].r
+					clear(r.dst.Pix[key.Min.Y*r.dst.Stride:])
+				})
+			}
+			visible := render()
+			tile.Icon = ""
+			hidden := render()
+			for _, ink := range []image.Rectangle{visible, hidden} {
+				if ink.Empty() || abs(ink.Min.X+ink.Max.X-box.Dx()) > 12 || ink.Max.Y >= key.Min.Y-8 {
+					t.Errorf("%s %s: heading off center or crowded against key: %v vs %v", tc.entity, size, ink, key)
+				}
+			}
+			if visible.Dy()-hidden.Dy() < 108 || hidden.Dy() < 56 {
+				t.Errorf("%s %s: badge and labels too small: %v vs %v", tc.entity, size, visible, hidden)
+			}
+		}
+	}
+}
