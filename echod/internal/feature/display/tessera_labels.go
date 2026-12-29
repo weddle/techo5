@@ -186,6 +186,10 @@ func (r *paint) tessTightWord(f font.Face, text string, room int) bool {
 // tessEntityWords returns the top of the block so a full-page badge
 // can sit above it even when either label wraps.
 func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, center bool, text, subtle color.RGBA) int {
+	return r.tessHeadingWords(b, t, px, center, text, subtle, false)
+}
+
+func (r *paint) tessHeadingWords(b image.Rectangle, t tessera.Placed, px int, center bool, text, subtle color.RGBA, fitValue bool) int {
 	// Glyph ink can overhang its measured advance by a pixel on either
 	// edge. Leave room for that ink as well as the measured string.
 	inset := min(b.Dx()/8, max(2, px/10))
@@ -249,6 +253,16 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		}
 		names := r.tessLabelLines(title, name, b.Dx(), top, paging.Name, paging.Step)
 		values := r.tessLabelLines(sub, value, b.Dx(), bottom, paging.Value, paging.Step)
+		// A wrapped name can consume the spare line beside the badge.
+		// Keep a pixel for overhang at the right, then try the next
+		// size before clipping a measured target.
+		if fitValue && longValue && len(value) <= 384 && len(values) > 0 && strings.HasSuffix(values[len(values)-1], "…") {
+			if r.width(sub, value) <= b.Dx()+inset-1 {
+				values = []string{value}
+			} else if size > 12 {
+				continue
+			}
+		}
 		// A locale can put a space before the percent sign. Keep the
 		// whole reading together when it fits after the status separator.
 		if t.AutoCaption && len(values) == 2 && values[1] == "%" {

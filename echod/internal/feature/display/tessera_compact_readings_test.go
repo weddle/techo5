@@ -113,3 +113,39 @@ func TestTesseraShortMeasuredUnits(t *testing.T) {
 		t.Error("current reading lost its temperature unit")
 	}
 }
+
+func TestTesseraWideMeasuredHeading(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct {
+		w, h, scale       int
+		icon, first, last string
+	}{
+		{171, 184, 1024, "water-boiler", "Electric · 129.5°", "Electric · 129.7°"},
+		{198, 291, 1380, "water-boiler", "Eco · 120,5°", "Eco · 120,7°"},
+		{198, 291, 1380, "water-boiler", "Electric · 120°", "Electric · 121°"},
+		{320, 390, 1920, "water-boiler", "High demand · 126,75°", "High demand · 126,78°"},
+		{181, 115, 960, "water-boiler", "High demand · 126,75°", "High demand · 126,78°"},
+		{171, 184, 1024, "", "High demand · 126,75°", "High demand · 126,78°"},
+	} {
+		b := image.Rect(0, 0, tc.w, tc.h)
+		r := newRenderer(image.NewRGBA(b))
+		p := r.tessPaint(tc.scale)
+		pal := p.tessPalette()
+		current := 118.0
+		q := tessera.Placed{Entity: "water_heater.room", Name: "Water Heater", Icon: tc.icon, Controls: []string{"mode"}}
+		q.Comfort, q.AutoCaption = &tessera.ComfortCard{Current: &current}, true
+		draw := func(value string) []byte {
+			clear(r.dst.Pix)
+			q.Value = value
+			p.tessMeasuredHeader(b, q, "118°F", pal, pal.card)
+			return bytes.Clone(r.dst.Pix)
+		}
+		first, last := draw(tc.first), draw(tc.last)
+		// Only the last digit of the target changed. It belongs in the
+		// heading beside the badge, above the separate current reading.
+		end := min(140, tc.h*38/100) * r.dst.Stride
+		if bytes.Equal(first[:end], last[:end]) || !bytes.Equal(first[end:], last[end:]) {
+			t.Errorf("%v: %q and %q must differ only above the reading", b.Size(), tc.first, tc.last)
+		}
+	}
+}

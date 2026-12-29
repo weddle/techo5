@@ -253,6 +253,10 @@ func (r *paint) tessEntityBadge(b image.Rectangle, t tessera.Placed, p dashPal, 
 
 // Keep the badge beside the words in compact and wide identity rows.
 func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	r.tessHeadingRow(b, t, p, card, false)
+}
+
+func (r *paint) tessHeadingRow(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, fitValue bool) {
 	if b.Empty() {
 		return
 	}
@@ -287,7 +291,7 @@ func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		text = lerp(card, p.text, .78)
 	}
 	px := min(44, max(16, r.s(18), min(w, h)/10))
-	r.tessEntityWords(b, t, px, center, text, p.sub)
+	r.tessHeadingWords(b, t, px, center, text, p.sub, fitValue)
 }
 
 // Watch keeps the value prominent under a small identity row. Group both

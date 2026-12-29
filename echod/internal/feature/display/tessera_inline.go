@@ -636,7 +636,7 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 		top.Max.Y = top.Min.Y + max(compactHeight, top.Dy())
 		r.tessEntityWords(r.tessHeadingBadge(top, t, pal), t, 14, false, pal.text, pal.sub)
 	} else {
-		r.tessEntityRow(top, t, pal, card)
+		r.tessHeadingRow(top, t, pal, card, true)
 	}
 	b.Min.Y = top.Max.Y
 	if b.Dy() < 75 && (target == 0 || b.Dy() < 40) {
