@@ -37,6 +37,8 @@ func (r *paint) tessInformation(p *tessera.Panel, rev string, pal dashPal, now t
 		c.clockCard(now)
 	case tesseraDomain(p.Tile.Entity) == "sun":
 		c.sunCard()
+	case tesseraDomain(p.Tile.Entity) == "timer":
+		c.timerCard(now)
 	case p.Tile.Run != nil:
 		c.runCard(now)
 	case p.Tile.Face != nil && p.Tile.Face.Agenda != nil:

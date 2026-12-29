@@ -125,3 +125,63 @@ func TestTesseraTimerButtonsKeepReading(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraTimerPanel(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	now := time.Unix(2000000000-197, 0)
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {1024, 600}, {1280, 800}, {1920, 1080}} {
+		bounds := image.Rectangle{Max: size}
+		img := image.NewRGBA(bounds)
+		r := newRenderer(img)
+		for _, tc := range []struct {
+			state, options, times string
+			ids                   []string
+			running               bool
+		}{
+			{"active", `{"display":"watch"}`, `{"end":2000000000,"dur":"0:08:00"}`, []string{"pause", "cancel"}, true},
+			{"paused", `{"controls":"buttons"}`, `{"end":2000000000,"rem":"0:03:17"}`, []string{"start", "cancel"}, false},
+			{"idle", `{"tap":"detail"}`, `{"dur":"0:08:00"}`, []string{"start"}, false},
+			{"active", `{}`, `{}`, []string{"pause", "cancel"}, false},
+		} {
+			l := tessOneControl("timer.tea", tc.state, `{}`, tc.options, tc.times)
+			tessera.Preview(l, 4, 2)
+			if !tessera.OpenPanel(0, "timer.tea", l.Rev) {
+				t.Fatal("no detail", tc.state)
+			}
+			v, _ := tessera.Current()
+			draw := func(at time.Time) {
+				r.tesseraPage(v, true, 0, dashAdjusting{}, at)
+				keys, _ := r.dash()
+				var got []string
+				for i, key := range keys {
+					if !key.tessPanel || key.tessRev != l.Rev || key.entity != "timer.tea" || !key.r.In(bounds) || min(key.r.Dx(), key.r.Dy()) < 36 {
+						t.Fatalf("%v %s: invalid %s %v", size, tc.state, key.ctl, key.r)
+					}
+					for _, other := range keys[:i] {
+						if key.r.Overlaps(other.r) {
+							t.Fatalf("%v %s overlaps %s", size, key.ctl, other.ctl)
+						}
+					}
+					got = append(got, key.ctl)
+				}
+				if !slices.Equal(got, append([]string{"panel-close"}, tc.ids...)) {
+					t.Fatalf("%s: %v", tc.state, got)
+				}
+			}
+			draw(now)
+			before := bytes.Clone(img.Pix)
+			draw(now.Add(time.Minute))
+			if bytes.Equal(before, img.Pix) == tc.running {
+				t.Errorf("%v %s: wrong countdown behavior", size, tc.state)
+			}
+			if f := v.Panel.Tile.Face; f != nil {
+				f.Remaining, f.End = 651, 0
+				draw(now)
+				if bytes.Equal(before, img.Pix) {
+					t.Errorf("%v %s: hidden time", size, tc.state)
+				}
+			}
+		}
+	}
+}
