@@ -69,6 +69,15 @@ func TestTesseraNarrowMeasuredHeading(t *testing.T) {
 		a, b, iconA, iconB string
 	}{
 		{146, "Eco · 120°", "Eco · 130°", "water-boiler", "water-boiler"},
+		// A taller tile leaves room for a larger title. Its subtitle
+		// still needs enough width for the last digit of the target.
+		{160, "Eco · 120°", "Eco · 121°", "water-boiler", "water-boiler"},
+		{160, "Eco · 120,5°", "Eco · 120,7°", "water-boiler", "water-boiler"},
+		{160, "Electric · 120,5°", "Electric · 120,7°", "water-boiler", "water-boiler"},
+		{160, "Electric · 120,5°", "Electric · 120,7°", "", ""},
+		{160, "Heat/Cool · 18,5–24,5°", "Heat/Cool · 18,5–24,7°", "thermostat", "thermostat"},
+		{102, "High demand · 126,75°", "High demand · 126,78°", "water-boiler", "water-boiler"},
+		{160, "Eco · 120°", "Eco · 120°", "water-boiler", ""},
 		{80, "Eco", "Eco", "water-boiler", ""},
 		{80, "Eco", "Off", "water-boiler", "water-boiler"},
 	} {

@@ -548,6 +548,47 @@ func tessControlReading(t tessera.Placed, rows []string) (status, reading string
 	return status, reading
 }
 
+// A two-line name can take the last line next to the badge. Give an
+// overflowing target the full width below the name when there's room
+// for both that caption and the current reading.
+func (r *paint) tessTargetHeading(b, top image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) int {
+	if b.Dx() < 100 || b.Dx() >= 145 || t.Name == "" || t.Value == "" {
+		return 0
+	}
+	room := b.Dx() - 4
+	if t.Icon != "" && top.Dy() < 68 {
+		room -= 36 // the badge and its gap
+		if top.Dy() < 56 && r.width(r.textFacePx(false, 12), t.Value) <= b.Dx()-b.Dx()/4-8 {
+			return 0 // already fits the compact heading
+		}
+	}
+	title, sub := r.textFacePx(true, 16), r.textFacePx(false, 14)
+	width := r.width(sub, t.Value)
+	if title == nil || sub == nil || width <= room {
+		return 0
+	}
+	m := sub.Metrics()
+	height := m.Ascent.Ceil() + m.Descent.Ceil() + 1
+	if width > b.Dx()-4 {
+		height *= 2
+	}
+	// Leave two title lines and at least one line for the reading.
+	m = title.Metrics()
+	name := max(2*(m.Ascent.Ceil()+m.Descent.Ceil()+1), top.Dy()-height)
+	if b.Dy()-name-height < 24 {
+		return 0
+	}
+	status := t.Value
+	t.Value = ""
+	top.Max.Y = top.Min.Y + name
+	r.tessEntityRow(top, t, pal, card)
+	top.Min.Y, top.Max.Y = top.Max.Y, top.Max.Y+height
+	top.Min.X += 2
+	top.Max.X -= 2
+	r.tessOptionText(top, status, 14, false, pal.sub)
+	return name + height
+}
+
 func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading string, pal dashPal, card color.RGBA) {
 	now := climateWord("now")
 	if b.Dy() < 84 && b.Dy() >= 31 && b.Dx() >= 178 {
@@ -588,20 +629,23 @@ func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading 
 		}
 		return
 	}
-	if compact {
+	target := r.tessTargetHeading(b, top, t, pal, card)
+	if target != 0 {
+		top.Max.Y = top.Min.Y + target
+	} else if compact {
 		top.Max.Y = top.Min.Y + max(compactHeight, top.Dy())
 		r.tessEntityWords(r.tessHeadingBadge(top, t, pal), t, 14, false, pal.text, pal.sub)
 	} else {
 		r.tessEntityRow(top, t, pal, card)
 	}
 	b.Min.Y = top.Max.Y
-	if b.Dy() < 75 {
+	if b.Dy() < 75 && (target == 0 || b.Dy() < 40) {
 		r.tessLine(b, now+" "+reading, min(36, b.Dy()*3/5), true, pal.text)
 		return
 	}
 	height := min(180, b.Dy())
 	y := b.Min.Y + (b.Dy()-height)/2
-	label := min(42, height/4)
+	label := min(42, max(18, height/4))
 	r.tessLine(image.Rect(b.Min.X, y, b.Max.X, y+label), now, label*3/4, false, pal.sub)
 	r.tessLine(image.Rect(b.Min.X, y+label, b.Max.X, y+height), reading, min(104, height*3/5), true, pal.text)
 }
