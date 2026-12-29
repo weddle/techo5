@@ -22,6 +22,58 @@ func tessTime(at time.Time, h24 bool) string {
 	return at.Format("3:04 PM")
 }
 
+// A clipped "TWENTY-…" doesn't tell the time. Wrap the minute phrase at
+// word boundaries, keeping the two parts in the order used by the locale.
+// Where even the smallest face can't fit a whole word, use digits.
+func (r *paint) tessSaidTime(b image.Rectangle, words locale.SaidTime, p dashPal) bool {
+	lead := words.Lead()
+	if lead == "" {
+		lead = words.Intro
+	}
+	lead = strings.ToUpper(lead)
+	hour := strings.ToUpper(words.Hour)
+	for _, px := range [...]int{88, 60, 46, 36, 28, 24, 20, 18, 16, 14, 12} {
+		if px > b.Dy()/2 {
+			continue
+		}
+		f := r.textFacePx(true, px)
+		if f == nil || r.width(f, hour) > b.Dx() {
+			continue
+		}
+		lines := r.wrap(f, lead, b.Dx())
+		if len(lines) > 1 && strings.Contains(lead, "-") {
+			lines = r.wrap(f, strings.ReplaceAll(lead, "-", "- "), b.Dx())
+		}
+		h := f.Metrics().Ascent.Ceil() + f.Metrics().Descent.Ceil()
+		if h*(len(lines)+1) > b.Dy() || len(lines) > 3 {
+			continue
+		}
+		ok := true
+		for _, line := range lines {
+			ok = ok && r.width(f, line) <= b.Dx()
+		}
+		if !ok {
+			continue
+		}
+		if words.HourFirst && words.Lead() != "" {
+			lines = append([]string{hour}, lines...)
+		} else {
+			lines = append(lines, hour)
+		}
+		y := b.Min.Y + (b.Dy()-h*len(lines))/2 + f.Metrics().Ascent.Ceil()
+		for i, line := range lines {
+			ink := p.sub
+			if i == len(lines)-1 {
+				ink = p.accent
+			}
+			r.text(f, line, b.Min.X+(b.Dx()-r.width(f, line))/2, y, ink)
+			y += h
+		}
+		return true
+	}
+	return false
+}
+
 func (r *paint) tessLibrary(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) bool {
 	f := t.Face
 	hm, suffix, _ := strings.Cut(tessTime(now, t.Clock24h), " ")
@@ -113,15 +165,9 @@ func (r *paint) tessLibrary(b image.Rectangle, t tessera.Placed, p dashPal, card
 			x += dz + gap
 		}
 	case "words":
-		words := clockWords(now)
-		a, c := words.Lead(), words.Hour
-		if a == "" {
-			a = words.Intro
-		} else if words.HourFirst {
-			a, c = c, a
+		if !r.tessSaidTime(b, clockWords(now), p) {
+			r.tessLine(b, tessTime(now, t.Clock24h), leg, true, p.accent)
 		}
-		r.tessLine(tessBand(b, 0, 42), strings.ToUpper(a), leg/3, true, p.sub)
-		r.tessLine(tessBand(b, 38, 100), strings.ToUpper(c), leg/2, true, p.accent)
 	case "stack":
 		tail := suffix
 		if f.Seconds {

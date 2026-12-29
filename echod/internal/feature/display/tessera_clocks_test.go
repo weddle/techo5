@@ -12,7 +12,24 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
+
+func TestTesseraWordClockWrap(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "config.json"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 960, 480)))
+	p := r.palette(dashboard.Theme{})
+	minutes := locale.SaidTime{Count: "twenty-five", Link: "to", Hour: "three"}
+	for _, first := range []bool{true, false} {
+		minutes.HourFirst = first
+		if !r.tessSaidTime(image.Rect(0, 0, 96, 170), minutes, p) {
+			t.Fatal("a tall narrow card has room for the full minute phrase on multiple lines")
+		}
+	}
+	if r.tessSaidTime(image.Rect(0, 0, 50, 30), minutes, p) {
+		t.Fatal("use digits when even the smallest complete words cannot fit")
+	}
+}
 
 func TestTesseraClockLibrary(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "config.json"))
