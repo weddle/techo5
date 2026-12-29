@@ -96,7 +96,13 @@ func (r *paint) tessSky(b image.Rectangle, t tessera.Placed, p dashPal, now time
 	plan := planSky(b)
 	top, horizon := k.skyColors()
 	// Give overcast conditions distinct, quiet gradients of their own.
-	if k.when != artNight {
+	if t.State == "exceptional" {
+		top = lerp(top, rgb(0x653c30), .78)
+		horizon = lerp(horizon, rgb(0xa9602e), .8)
+		if k.when == artNight {
+			top, horizon = lerp(top, rgb(0x181222), .72), lerp(horizon, rgb(0x281625), .6)
+		}
+	} else if k.when != artNight {
 		switch k.cond {
 		case artRain:
 			top = lerp(top, rgb(0x17334a), .68)
@@ -154,15 +160,31 @@ func (r *paint) tessSky(b image.Rectangle, t tessera.Placed, p dashPal, now time
 func (r *paint) tessSkyArt(a image.Rectangle, t tessera.Placed, k artKey, now time.Time) {
 	fx := pictureFx(fxFor(t.State))
 	cloud, speed := .52, 1.
+	shower := false
+	var drizzle, heat float64
 	if air := t.Face.Air; air != nil {
-		if air.Cloud != nil {
-			cloud = clamp01(*air.Cloud / 100)
+		if air.Cloud != nil && *air.Cloud >= 0 && *air.Cloud <= 100 {
+			cloud = *air.Cloud / 100
+			shower = fx == fxRain && cloud < .6 && k.when != artNight
 		}
 		if air.Wind != nil {
 			speed += clamp01(*air.Wind / 15)
 		}
-		if air.Rain != nil && *air.Rain >= 8 && fx == fxRain {
-			fx = fxPour
+		if air.Rain != nil && fx == fxRain {
+			if *air.Rain >= 8 {
+				fx = fxPour
+			} else if *air.Rain > 0 {
+				// A trace of rain gives way to longer streaks by 1 mm/h.
+				drizzle = clamp01((1 - *air.Rain) * 1.5)
+			}
+		}
+		if t.State == "sunny" && k.when == artDay {
+			if air.UV != nil {
+				heat = clamp01((*air.UV - 5) / 4)
+			}
+			if air.Celsius != nil {
+				heat = max(heat, clamp01((*air.Celsius-27)/8))
+			}
 		}
 	}
 	if !weatherAnimation.Load() {
@@ -170,9 +192,9 @@ func (r *paint) tessSkyArt(a image.Rectangle, t tessera.Placed, k artKey, now ti
 	}
 	seconds := float64(now.UnixMilli()) / 1000
 	w, h := float64(a.Dx()), float64(a.Dy())
-	if !k.overcast() {
+	if !k.overcast() || shower {
 		x, y := float64(a.Min.X)+w*.54, float64(a.Min.Y)+h*.32
-		rad := min(92, min(w, h)*.18)
+		rad := min(92, min(w, h)*(.18+.035*heat))
 		if h > w*2 {
 			y = float64(a.Min.Y) + h*.44
 		}
@@ -180,17 +202,30 @@ func (r *paint) tessSkyArt(a image.Rectangle, t tessera.Placed, k artKey, now ti
 		if k.when == artNight {
 			r.stars(seconds, a)
 			bright = rgb(0xdfebff)
+		} else if heat > 0 {
+			bright = lerp(bright, rgb(0xffbc39), heat)
+			// Rotate only on existing frames. Keep the rays short enough
+			// to fit between the disc and the top of the scene.
+			for i := range 10 {
+				s, c := math.Sincos(float64(i)*math.Pi/5 + seconds*.09)
+				inner, outer := rad*1.13, rad*(1.3+.15*heat)
+				r.fxLine(x+c*inner, y+s*inner, x+c*outer, y+s*outer, max(1, rad*.075), bright, .72+.24*heat)
+			}
 		}
 		artGlow(r.dst, x, y, rad*2.5, bright, .64)
 		r.aaDisc(x, y, rad, bright)
 	}
 	if k.cond != artClear {
+		ink := rgb(0xffffff)
+		if t.State == "exceptional" {
+			ink = rgb(0xffcb87)
+		}
 		scale := min(42, min(w, h)*.14)
 		mask := cloudShape(scale)
 		for i := range 1 + int(4*cloud) {
 			x := float64(a.Min.X) + wrap(rnd(i, 7)*w+seconds*speed*2, w+6*scale) - 3*scale
 			y := float64(a.Min.Y) + h*(.2+.39*rnd(i, 4))
-			blendMask(r.dst, mask, int(x)-mask.Rect.Dx()/2, int(y)-mask.Rect.Dy()/2, rgb(0xffffff), .18+.16*rnd(i, 3))
+			blendMask(r.dst, mask, int(x)-mask.Rect.Dx()/2, int(y)-mask.Rect.Dy()/2, ink, .18+.16*rnd(i, 3))
 		}
 	}
 	// No flashes on a page of interactive controls. Small drifting dots
@@ -201,7 +236,17 @@ func (r *paint) tessSkyArt(a image.Rectangle, t tessera.Placed, k artKey, now ti
 		if fx == fxPour {
 			n = 31
 		}
-		r.rain(seconds, a, n, 1, .5)
+		if drizzle > 0 {
+			for i := range min(56, max(16, int(w*h/440))) {
+				depth := rnd(i, 2)
+				x := float64(a.Min.X) + rnd(i, 3)*w
+				y := float64(a.Min.Y) + wrap(rnd(i, 1)*h+seconds*h*(.09+.08*depth), h)
+				r.fxLine(x+.5, y, x, y+1+2*depth, 1+depth*.5, fxRainColor, drizzle*(.35+.4*depth))
+			}
+		}
+		if drizzle < 1 {
+			r.rain(seconds, a, n, 1, .5*(1-drizzle))
+		}
 	case fxSnow, fxSleet:
 		for i := range min(60, max(10, int(w*h/500))) {
 			depth := rnd(i, 2)

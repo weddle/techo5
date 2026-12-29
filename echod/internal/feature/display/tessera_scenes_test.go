@@ -43,6 +43,66 @@ func TestTesseraSkyBounds(t *testing.T) {
 	}
 }
 
+func TestTesseraSkyReadings(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	animated := weatherAnimation.Load()
+	t.Cleanup(func() { weatherAnimation.Store(animated) })
+	weatherAnimation.Store(false)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 480, 260)))
+	p := r.tessPalette()
+	b := r.dst.Rect.Inset(12)
+	day := time.Date(2026, 6, 5, 12, 0, 0, 0, time.UTC)
+	night := day.Add(11 * time.Hour)
+	num := func(x float64) *float64 { return &x }
+	frame := func(state string, a *tessera.Air, at time.Time) uint32 {
+		clear(r.dst.Pix)
+		// Keep the labels empty so only a change in the picture can pass.
+		v := tessera.Placed{State: state, Face: &tessera.Face{Kind: "sky", Air: a}}
+		r.tessSky(b, v, p, at)
+		return crc32.ChecksumIEEE(r.dst.Pix)
+	}
+	rain := frame("rainy", nil, day)
+	fine := &tessera.Air{Rain: num(.2)}
+	mid := frame("rainy", &tessera.Air{Rain: num(.5)}, day)
+	if rain == mid || mid == frame("rainy", fine, day) || rain != frame("rainy", &tessera.Air{Rain: num(0)}, day) {
+		t.Error("expected fine drops, mixed rain and ordinary rain without an amount")
+	}
+	// These cover readings draw the same number of clouds. Only a
+	// daytime shower should add sunlight on the clearer side.
+	clearer, cloudier := &tessera.Air{Cloud: num(59)}, &tessera.Air{Cloud: num(60)}
+	if frame("rainy", clearer, day) == frame("rainy", cloudier, day) ||
+		frame("rainy", clearer, night) != frame("rainy", cloudier, night) ||
+		frame("pouring", clearer, day) != frame("pouring", cloudier, day) {
+		t.Error("sun through the wrong rain")
+	}
+	if rain != frame("rainy", &tessera.Air{Cloud: num(-1)}, day) || rain == frame("rainy", &tessera.Air{Cloud: num(0)}, day) {
+		t.Error("invalid cloud report confused with a clear sky")
+	}
+	for _, at := range []time.Time{day, night} {
+		if frame("cloudy", nil, at) == frame("exceptional", nil, at) {
+			t.Error("missing dust tint")
+		}
+		if c := r.dst.RGBAAt(120, 130); c.R <= c.B || colorContrast(rgb(0xffffff), c) < 4.5 {
+			t.Errorf("expected a warm, readable sky, got %v", c)
+		}
+	}
+	sun := frame("sunny", nil, day)
+	hot := &tessera.Air{Celsius: num(28)}
+	if frame("sunny", &tessera.Air{Celsius: num(27), UV: num(5)}, day) != sun ||
+		frame("sunny", hot, day) == sun || frame("sunny", &tessera.Air{UV: num(6)}, day) == sun ||
+		frame("sunny", hot, night) != frame("sunny", nil, night) || frame("rainy", hot, day) != rain {
+		t.Error("the stronger sun needs heat or UV and a sunny day")
+	}
+	for state, a := range map[string]*tessera.Air{"rainy": fine, "sunny": hot} {
+		for _, motion := range []bool{false, true} {
+			weatherAnimation.Store(motion)
+			if changed := frame(state, a, day) != frame(state, a, day.Add(time.Second)); changed != motion {
+				t.Errorf("%s does not respect motion=%v", state, motion)
+			}
+		}
+	}
+}
+
 func TestTesseraLightsAndWindows(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 960, 480)))

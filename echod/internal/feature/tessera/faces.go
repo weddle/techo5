@@ -27,10 +27,14 @@ type Face struct {
 	Keys                [3]*Placed
 }
 
+// Air is the manager's optional sky data. Its units are independent of
+// the displayed readings. In particular zero cloud is different from no report.
 type Air struct {
-	Cloud *float64 `json:"c"`
-	Rain  *float64 `json:"r"`
-	Wind  *float64 `json:"w"`
+	Cloud   *float64 `json:"c"`
+	Rain    *float64 `json:"r"`
+	Wind    *float64 `json:"w"`
+	UV      *float64 `json:"u"`
+	Celsius *float64 `json:"t"`
 }
 
 // Window holds visual state only. In particular an access cover may have
@@ -178,7 +182,9 @@ func faceOf(t Tile, o options) *Face {
 				Rise, Set string
 				Air       *Air
 			}
-			_ = json.Unmarshal(t.X, &x)
+			if json.Unmarshal(t.X, &x) != nil {
+				x.Air = nil
+			}
 			return &Face{Kind: "sky", Rise: x.Rise, Set: x.Set, Air: x.Air}
 		}
 	case "light":
