@@ -151,56 +151,12 @@ func tessCountdown(f *tessera.Face, now time.Time) (int, string) {
 
 func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time) []dashTile {
 	f := t.Face
-	clock := b
-	var zones []dashTile
 	if f.Kind == "screen.nightstand" {
-		hasKeys := false
-		for _, k := range f.Keys {
-			hasKeys = hasKeys || k != nil
-		}
-		if hasKeys {
-			clock = tessBand(b, 0, 67)
-			area := tessBand(b, 70, 99)
-			for i, key := range f.Keys {
-				if key == nil {
-					continue
-				}
-				a := image.Rect(area.Min.X+i*area.Dx()/3, area.Min.Y, area.Min.X+(i+1)*area.Dx()/3, area.Max.Y).Inset(r.s(4))
-				bg := lerp(card, p.sub, .12)
-				if key.On {
-					bg = lerp(card, p.active, .27)
-				}
-				if key.Confirm {
-					bg = lerp(card, swatches["red"], .44)
-				}
-				r.roundFill(a, float64(min(a.Dy(), a.Dx()))/5, bg, bg)
-				tint := p.text
-				if key.Gone {
-					tint = p.sub
-				}
-				top := a
-				if !key.Bare || key.Confirm {
-					top = tessBand(a, 0, 60)
-					name := key.Name
-					if key.Confirm {
-						name = confirmLabel(key.Entity)
-					}
-					r.tessLine(tessBand(a, 56, 94), name, r.s(21), false, tint)
-				}
-				switch {
-				case key.Confirm:
-					r.mdiIconIn("alert-outline", top, 26, tint)
-				case key.Reading:
-					r.tessLine(top, key.Value, r.s(36), true, tint)
-				default:
-					r.mdiIconIn(key.Icon, top, 32, tint)
-				}
-				zones = append(zones, tessZone(a, *key, ""))
-			}
-		}
+		return r.tessNightstand(b, t, p, card, now)
 	}
+	clock := b
 	if r.tessLibrary(clock, t, p, card, now) {
-		return zones
+		return nil
 	}
 	switch f.Style {
 	case "dial":
@@ -209,7 +165,7 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 	default:
 		digits := clock
 		text, suffix, _ := strings.Cut(tessTime(now, t.Clock24h), " ")
-		if clock.Dy() >= 100 || f.Kind == "screen.nightstand" {
+		if clock.Dy() >= 100 {
 			digits = tessBand(clock, 3, 73)
 			date := locale.ShortDate(now, screenLang())
 			if f.Style == "flip" && suffix != "" {
@@ -238,7 +194,7 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 			r.tessLine(digits, text, 320, true, p.text)
 		}
 	}
-	return zones
+	return nil
 }
 
 func (r *paint) tessMeter(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
