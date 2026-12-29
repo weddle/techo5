@@ -365,6 +365,16 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		if t.instrument != nil {
 			pl.Instrument = t.instrumentOf(o, pl)
 		}
+		// The manager can include a recent trace in the sidebar even
+		// for a plain sensor. This never requests additional history.
+		if !pl.Gone && o.Display == "" && len(t.History) != 0 && domain(t.Entity) == "sensor" {
+			for _, block := range v.Pages[page].Sections {
+				if block.Place == "widgets" && block.overlaps(col, row, w, h) {
+					pl.Graph = graph(t.History)
+					break
+				}
+			}
+		}
 		if bg, ok := l.Backgrounds[i]; ok {
 			pl.Background = swatch(bg)
 		}

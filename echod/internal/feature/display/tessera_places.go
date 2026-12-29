@@ -5,6 +5,7 @@ package display
 import (
 	"image"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -125,11 +126,20 @@ func (r *paint) tessPlace(slot tessPlace, t tessera.Placed, rev string, adj dash
 			t.Face = &face
 			r.tessClock(inset, t, p, p.bg, now)
 		case d == "weather":
-			r.tessForecast(inset, t, p, p.bg)
+			if inset.Dx() < 90 {
+				t.Value, _, _ = strings.Cut(t.Value, " · ")
+				r.tessPlaceReading(inset, t, p)
+			} else {
+				r.tessForecast(inset, t, p, p.bg)
+			}
 		case d == "calendar" && t.Face != nil && t.Face.Agenda != nil:
 			r.tessAgenda(inset, t, p, now)
 		case d == "todo" && t.Face != nil && t.Face.Document != nil:
 			// The sidebar is read-only. Editing requires opening the list.
+			// Show the first tasks whenever this widget has room for them.
+			if inset.Dx() >= 124 && inset.Dy() >= 96 {
+				t.Rows = max(2, t.Rows)
+			}
 			t.ControlData = tessera.ControlData{}
 			r.tessTaskTile(inset, t, p, now)
 		case d == "sensor" && t.Face != nil && t.Face.Meter != nil:

@@ -92,3 +92,19 @@ func TestPlacesRejectMalformed(t *testing.T) {
 		}
 	}
 }
+
+// The first sensor is in the sidebar, the second is an ordinary
+// tile on the same page. Only the widget should show the supplied trace.
+func TestPlacesWidgetSensorTrace(t *testing.T) {
+	var l Layout
+	if err := json.Unmarshal([]byte(`{"begin":{"pages":1,"tiles":2},"pages":[{"p":0,"sections":`+mixedPlaces+`}],"tiles":[
+		{"i":0,"slot":0,"entity":"sensor.carbon","state":"642","history":{"values":[460,530,514,600,842,700,642]}},
+		{"i":1,"slot":5,"entity":"sensor.other","state":"620","history":{"values":[460,530,514,600,620]}}
+	]}`), &l); err != nil {
+		t.Fatal(err)
+	}
+	v := Place(&l, 4, 3)
+	if len(v.Pages) != 1 || len(v.Pages[0].Tiles) != 2 || len(v.Pages[0].Tiles[0].Graph) != 7 || v.Pages[0].Tiles[1].Graph != nil {
+		t.Fatal("incorrect sensor trace selection")
+	}
+}
