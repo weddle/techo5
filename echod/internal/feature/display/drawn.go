@@ -19,6 +19,10 @@ import (
 // The drawn dashboard's touch: a tap on a tile or a row does what it says, a finger moving up or down
 // scrolls, and one moving along a tile with a level slides the level. Its drawing is drawn_cards.go.
 
+// A floor is a single tile body with a movable illustration. Keep the
+// geometry beside its other hit information, separate from service keys.
+type floorBounds struct{ ground, robot, dock image.Rectangle }
+
 // dashTile is a tile where the page last drew it, for a tap to find.
 type dashTile struct {
 	r      image.Rectangle
@@ -32,6 +36,7 @@ type dashTile struct {
 	tessRev     string               // revision that supplied this control
 	tessService string               // operation on a tap, which can depend on state
 	tessGrant   uint64               // manager grant associated with this hit zone
+	tessFloor   *floorBounds         // robot and dock in the presented frame
 	tessRange   *tessera.ClimateStep // both thermostat targets at touch-down
 	tessBar     *tessera.BarLink     // a header item opens detail only
 	tessPanel   bool                 // a control on the focused Tessera tile

@@ -554,6 +554,10 @@ func (r *paint) tesseraLayout(v tessera.View, on bool, page int, adj dashAdjusti
 		}
 		zones = append(zones, controls...)
 		body := tessZone(box, t, v.Rev)
+		if t.Robot.Floor() && (t.Rows > 1 || t.FullPage) && !t.Passive && !v.FeedStale {
+			bounds := planFloor(box, t, now).floorBounds
+			body.tessFloor = &bounds
+		}
 		// A tile with separate controls leaves its title free for swiping.
 		// A simple level tile still uses the whole face as its slider.
 		if len(controls) != 0 {
@@ -670,6 +674,9 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		}
 	}
 
+	if t.Robot.Floor() && (t.Rows > 1 || t.FullPage) {
+		return r.tessFloor(b, planFloor(b, t, now), t, pal, card)
+	}
 	if keys, ok := r.tessCompactKeys(b, t, pal, card, adj, tessControlRows(t), now); ok {
 		return keys
 	}
