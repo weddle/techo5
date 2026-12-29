@@ -220,3 +220,24 @@ func TestTesseraTodoSingleDoesNotRevealUnavailableRows(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraTaskTileShowsSelectedBadge(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, size := range []string{"single", "wide", "square"} {
+		l := tessOneControl("todo.notes", "1", `{}`, `{"size":"`+size+`","icon":"home"}`, `{"todo":{"v":1,"f":0,"n":1,"d":0,"i":[[7,0,"New plan"]]}}`)
+		p := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+		img := image.NewRGBA(image.Rect(0, 0, 285*p.Cols, 205*p.Rows))
+		r := newRenderer(img)
+		draw := func(icon string) []byte {
+			clear(img.Pix)
+			p.Icon = icon
+			if zones := r.tessTaskTile(img.Rect, p, r.tessPalette(), time.Now()); len(zones) > 0 {
+				t.Fatal("read-only shortcuts")
+			}
+			return bytes.Clone(img.Pix)
+		}
+		if bytes.Equal(draw("home"), draw("format-list-checks")) || bytes.Equal(draw("home"), draw("")) {
+			t.Errorf("%s task heading ignores badge", size)
+		}
+	}
+}

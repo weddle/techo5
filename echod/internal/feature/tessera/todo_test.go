@@ -105,3 +105,33 @@ func TestTesseraTodoRejectsUnsafeInput(t *testing.T) {
 		t.Error("wrong task length")
 	}
 }
+
+func TestTesseraTaskTileShortcutsRespectSuppression(t *testing.T) {
+	managerPeer(t)
+	for _, tc := range []struct {
+		name, options, icon string
+		editable            bool
+	}{
+		{"single", `"size":"single"`, "format-list-checks", true},
+		{"icon", `"size":"wide","icon":"home"`, "home", true},
+		{"no shortcuts", `"size":"single","inline":"none","icon":"none"`, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := taskEvents(t)
+			s := inputFixture(t, true, strings.Replace(demoTodo, `"size":"square"`, tc.options, 1))
+			p := s.View(time.Now()).Pages[0].Tiles[0]
+			grant, add, tick := p.TaskAccess()
+			if grant == 0 || !add || !tick {
+				t.Fatal("lost permission in focused card")
+			}
+			if p.Icon != tc.icon {
+				t.Errorf("got badge %q, want %q", p.Icon, tc.icon)
+			}
+			Task(0, p.Entity, rev1, p.Face.Document.Rows[0].TaskKey(), grant)
+			Task(0, p.Entity, rev1, "edit:start", grant)
+			if (len(sent()) == 1) != tc.editable || PanelOpen() != tc.editable {
+				t.Fatal("wrong inline task permissions")
+			}
+		})
+	}
+}

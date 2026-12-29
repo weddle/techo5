@@ -281,7 +281,7 @@ func edit(i int, entity, rev, key string, via editSource) bool {
 			return event.Data
 		}
 		if domain(entity) == "todo" {
-			if t.grant == 0 || t.grant != p.grant {
+			if t.grant == 0 || t.grant != p.grant || inline != 0 && o.Inline == "none" {
 				p.draft, p.task = nil, nil
 				return
 			}

@@ -3,6 +3,7 @@
 package display
 
 import (
+	"fmt"
 	"image"
 	"slices"
 	"strconv"
@@ -33,6 +34,8 @@ func taskStatus(d *tessera.Document) string {
 	case d.Waiting:
 		return tr("ui_loading")
 	case d.Failed:
+		return tr("tessera_unavailable")
+	case len(d.Rows) == 0 && d.OpenTasks > 0:
 		return tr("tessera_unavailable")
 	case len(d.Rows) == 0:
 		return tr("drawer_todo_empty")
@@ -115,6 +118,9 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		return nil
 	}
 	g, add, tick := t.TaskAccess()
+	if t.NoInline {
+		add, tick = false, false
+	}
 	var zones []dashTile
 	hit := func(at image.Rectangle, id string) {
 		if id != "" && g != 0 && min(at.Dx(), at.Dy()) >= 28 {
@@ -127,9 +133,11 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		count = status
 	}
 	single := t.Cols <= 1 && t.Rows <= 1 || min(b.Dx(), b.Dy()) < 54
-	// A single cell is a read-only preview even when the list itself
-	// allows edits. Keep the total visible if the title must be cut.
-	if single && len(d.Rows) > 0 && !d.Waiting && !d.Failed && b.Dx() >= 124 && b.Dy() >= 64 {
+	// A large single or wide cell can fit a heading and two full
+	// targets. Smaller cells keep the count and a read-only preview.
+	head := max(38, min(64, b.Dy()/4, b.Dx()/4))
+	list := b.Dx() >= 136 && b.Dy() >= head+2+2*34
+	if !list && single && len(d.Rows) > 0 && !d.Waiting && !d.Failed && b.Dx() >= 124 && b.Dy() >= 64 {
 		h := min(54, b.Dx()/4, max(30, b.Dy()/3))
 		right := b.Max.X - min(b.Dx()/2, max(h, len(count)*h/2))
 		r.tessLabel(image.Rect(b.Min.X, b.Min.Y, right-4, b.Min.Y+h), t.Name, min(32, h*2/3), true, pal.text, false)
@@ -145,8 +153,8 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		}
 		return nil
 	}
-	wide := b.Dx() >= b.Dy()*2 && b.Dx() >= 175
-	if single || wide || (b.Dy() < 96 && !wide) {
+	wide := !list && b.Dx() >= b.Dy()*2 && b.Dx() >= 175
+	if !list && (single || wide || b.Dy() < 96) {
 		title := b
 		if wide && !single {
 			title.Max.X = title.Min.X + min(b.Dx()/3, 250)
@@ -158,21 +166,26 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 			return nil
 		}
 	} else {
-		h := max(30, min(58, b.Dy()/5, b.Dx()/4))
-		title := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+h)
-		if add && b.Dx() >= 95 {
+		title := image.Rect(b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+head)
+		if add && b.Dx() >= head+90 {
 			at := title
-			at.Min.X = at.Max.X - h
+			at.Min.X = at.Max.X - head
 			title.Max.X = at.Min.X - 4
-			r.tessKeyIcon("plus-circle", at, h*4/5, pal.accent)
+			r.tessKeyIcon("plus-circle", at, head*4/5, pal.accent)
 			hit(at, "edit:start")
 		}
-		text := t.Name
-		if !d.Waiting && !d.Failed {
-			text += " · " + count
+		title = r.tessHeadingBadge(title, t, pal)
+		if d.Waiting || d.Failed {
+			r.tessLabel(title, t.Name, min(32, head*2/3), true, pal.text, false)
+		} else {
+			r.tessLabel(tessBand(title, 0, 54), t.Name, head*2/5, true, pal.text, false)
+			label := fmt.Sprintf(tr("tessera_task_open"), d.OpenTasks)
+			if f := r.textFacePx(false, 12); f == nil || r.width(f, label) > title.Dx() {
+				label = count
+			}
+			r.tessLabel(tessBand(title, 54, 100), label, head/3, false, pal.sub, false)
 		}
-		r.tessLabel(title, text, min(32, h*2/3), true, pal.text, false)
-		b.Min.Y += h + 2
+		b.Min.Y += head + 2
 	}
 	if status != "" {
 		r.tessLine(b, status, min(30, b.Dy()/2), false, pal.sub)
@@ -185,11 +198,14 @@ func (r *paint) tessTaskTile(b image.Rectangle, t tessera.Placed, pal dashPal, n
 		h = min(fit, max(44, h))
 	}
 	n := min(len(d.Rows), b.Dy()/h)
+	if single {
+		n = min(n, 2)
+	}
 	if n == 0 {
 		return zones
 	}
 	more := d.MoreTasks + len(d.Rows) - n
-	if more > 0 && n > 1 && b.Dy()-n*h < 18 {
+	if more > 0 && n > 1 && b.Dy()-n*h < 18 && !single {
 		n--
 		more++
 	}
