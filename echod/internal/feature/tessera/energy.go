@@ -481,14 +481,12 @@ func (a *energyPanel) canShowEquipment() bool {
 	if !a.wide || !a.Tab("devices") || a.Loading || a.TimedOut || a.Report == nil || !a.Report.periodKnown || (a.What != "usage" && a.What != "solar") {
 		return false
 	}
-	for _, series := range a.Report.Series {
-		for _, sample := range series {
-			if sample != nil {
-				return true
-			}
+	for i := range a.Report.Sources {
+		if a.Report.SourceTotal(i) == nil {
+			return false
 		}
 	}
-	return false
+	return len(a.Report.Sources) > 0
 }
 
 func (a *energyPanel) equipmentQuery() energyQuery {
@@ -501,7 +499,8 @@ func (a *energyPanel) equipmentQuery() energyQuery {
 func (a *energyPanel) matchesEquipment(d *EnergyReport) bool {
 	r := a.Report
 	return d != nil && d.periodKnown && d.Tabs == r.Tabs && d.Page == 0 && (d.Pages == 1 || len(d.Rows) == a.query.per) &&
-		d.Start == r.Start && d.Offset == r.Offset && d.Count == r.Count && d.Current == r.Current
+		d.Start == r.Start && d.Offset == r.Offset && d.Count == r.Count && d.Current == r.Current &&
+		(a.What == "solar" || d.Total != nil && r.Total != nil && *d.Total == *r.Total)
 }
 
 func (a *energyPanel) equipment(now time.Time) *EnergyReport {

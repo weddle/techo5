@@ -41,7 +41,7 @@ func TestEnergyOverviewRead(t *testing.T) {
 	if request.Name != "esphome.screen_energy" || side == "" || side == primary || request.Data["what"] != "devices" || request.Data["id"] != "" || request.Data["page"] != "0" || request.Data["per"] != "4" || request.Data["span"] != "week" || request.Data["back"] != "0" || request.Data["rev"] != rev1 || request.Data["session"] != session || request.Data["inbox"] != "text.synthetic_tile_settings" {
 		t.Fatal("wrong scope for equipment")
 	}
-	for _, bad := range []string{`"t0":1798502400`, `"o":3600`, `"now":3`, `"back":1`, `"span":"day"`, `"per":2`, `"pg":1`, `"id":"sensor.branch"`, `"tb":1`, `"d":[{"e":"sensor.partial","n":"Missing","v":null}]`, `"o":null`, `"back":null`, `"now":null`, `"pg":null`, `"t":null`, `"x":null`, `"max":null`} {
+	for _, bad := range []string{`"t0":1798502400`, `"u":9`, `"o":3600`, `"now":3`, `"back":1`, `"span":"day"`, `"per":2`, `"pg":1`, `"id":"sensor.branch"`, `"tb":1`, `"d":[{"e":"sensor.partial","n":"Missing","v":null}]`, `"o":null`, `"back":null`, `"now":null`, `"pg":null`, `"t":null`, `"x":null`, `"max":null`} {
 		answer(side, trackedReport+","+bad)
 		nav("equipment:0")
 		if len(*events) != 3 || cardEnergy(t, s).Report != h.Report {
@@ -92,6 +92,7 @@ func TestEnergyOverviewEligibility(t *testing.T) {
 		{"thin", 240, 1920, "", "", false},
 		{"absent", 1280, 800, `"tb":5`, `"tb":1`, false},
 		{"stale", 1280, 800, "", "", false},
+		{"unknown source", 1280, 800, `"tot":[1,3]`, `"tot":[null,3]`, false},
 		{"no readings", 1280, 800, `[1,0,null,null,null,null,null],[1,2,null,null,null,null,null]`, `[null,null,null,null,null,null,null],[null,null,null,null,null,null,null]`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
