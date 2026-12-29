@@ -578,7 +578,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	if !r.manager.seen.IsZero() && time.Since(r.manager.seen) > managerGrace {
 		r.dropMembers()
 	}
-	status, saved := r.apply(env, []byte(raw))
+	status, saved, activity := r.apply(env, []byte(raw))
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
 		r.lastPacket, r.lastStatus = digest, status
@@ -591,7 +591,7 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 				r.manager.generation++
 				r.manager.seen = time.Now()
 				r.shown = true
-			} else if !r.manager.seen.IsZero() {
+			} else if activity && !r.manager.seen.IsZero() {
 				if time.Since(r.manager.seen) > managerGrace {
 					r.manager.generation++
 					r.shown = true
@@ -715,36 +715,34 @@ func (r *Receiver) readPage(raw []byte, l *Layout, bar bool) (Page, string) {
 	return wire.Page, ""
 }
 
-// apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
-func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
+// An obsolete auxiliary answer is acknowledged to avoid interrupting the
+// layout transfer. Only a reply accepted by its current request counts as
+// activity for the manager lease. Neither kind refreshes the reading feed.
+func (r *Receiver) apply(env envelope, raw []byte) (status string, saved, activity bool) {
+	current := r.active != nil && r.active.Rev == env.Rev && r.pending == nil
 	switch env.Op {
 	case "energy":
-		if r.energy != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil && r.managerLink() != 0 {
-			r.shown = r.energy(raw, r.managerGrant(time.Now()))
-		}
-		return r.status, false
+		activity = current && r.energy != nil && r.managerLink() != 0 && r.energy(raw, r.managerGrant(time.Now()))
 	case "options":
-		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
-			r.shown = r.lampReply(raw)
-		}
-		return r.status, false
+		activity = current && r.lampReply(raw)
 	case "browse":
-		if r.active != nil && env.Rev == r.active.Rev && r.pending == nil {
-			r.shown = r.browseReply(raw)
-		}
-		return r.status, false
+		activity = current && r.browseReply(raw)
 	case "calendar_event":
-		if r.calendar != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil {
-			r.shown = r.calendar(raw, r.managerGrant(time.Now()), r.managerLink())
-		}
-		return r.status, false
+		activity = current && r.calendar != nil && r.calendar(raw, r.managerGrant(time.Now()), r.managerLink())
 	case "history":
-		// A late auxiliary reply must not invalidate the current layout
-		// or interrupt one that is still being transferred.
-		if r.history != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil {
-			r.shown = r.history(raw, r.managerGrant(time.Now()))
-		}
-		return r.status, false
+		activity = current && r.history != nil && r.history(raw, r.managerGrant(time.Now()))
+	default:
+		status, saved = r.applyLayout(env, raw)
+		// A successful begin or commit establishes its own grant. For
+		// other operations, never treat an unknown op as a heartbeat.
+		return status, saved, readingUpdate(env.Op)
+	}
+	r.shown = activity
+	return r.status, false, activity
+}
+
+func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
+	switch env.Op {
 	case "begin":
 		return r.begin(env, raw)
 	case "page":
