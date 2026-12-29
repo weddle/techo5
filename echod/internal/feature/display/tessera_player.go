@@ -77,7 +77,7 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	}
 	t.Controls = []string{"playback", "volume"}
 	p := r.tessPalette()
-	ground := lerp(p.bg, p.accent, .13)
+	ground := playerGround(t.Media, p)
 	p.card = lerp(ground, p.text, .09)
 	fillCanvas(r.dst, ground)
 	pad := min(32, max(5, min(r.w, r.h)/60))
@@ -141,22 +141,13 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 			r.tessLine(status, mediaWord(3), status.Dy()*2/3, false, p.sub)
 			b.Min.Y = status.Max.Y
 		}
-		w := min(b.Dx(), max(min(b.Dx(), 380), b.Dx()*2/3))
-		b.Min.X += (b.Dx() - w) / 2
-		b.Max.X = b.Min.X + w
-		for _, item := range r.tessPlayerBody(b, t, p, ground, dashAdjusting{}, now) {
-			kind := mediaPartNone
-			switch item.ctl {
-			case "prev":
-				kind = mediaPartPrev
-			case "play":
-				kind = mediaPartPlay
-			case "next":
-				kind = mediaPartNext
-			case "slider":
-				kind = mediaPartVolume
-			}
-			zones = append(zones, mediaZone{r: item.r, kind: kind})
+		if t.Media.Controls != nil && m.opened != nil && m.opened.tile > 0 {
+			zones = append(zones, r.playerDeck(b, t, p, ground, v, now)...)
+		} else {
+			w := min(b.Dx(), max(min(b.Dx(), 380), b.Dx()*2/3))
+			b.Min.X += (b.Dx() - w) / 2
+			b.Max.X = b.Min.X + w
+			zones = append(zones, playerParts(r.tessPlayerBody(b, t, p, ground, dashAdjusting{}, now))...)
 		}
 	}
 	for i := range zones {

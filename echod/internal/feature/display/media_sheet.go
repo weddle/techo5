@@ -44,6 +44,11 @@ const (
 	mediaPartExpand
 	mediaPartTurn
 	mediaPartRetry
+	mediaPartSeek
+	mediaPartShuffle
+	mediaPartRepeat
+	mediaPartQuieter
+	mediaPartLouder
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
@@ -107,6 +112,8 @@ type mediaView struct {
 	now       dashboard.MediaNow
 	browsable bool
 	folder    *tessera.BrowsePage
+	seekScope uint64
+	seekTime  int
 }
 
 // mediaWords are the sheet's words, in the screen's language: the two lists, Done, the lists
@@ -227,6 +234,10 @@ func (d *Display) mediaTap(x, y int) bool {
 	if m.opened != nil && m.opened.tile > 0 && (z.player != m.opened || !m.canUse(z.kind)) {
 		return true
 	}
+	if z.scope != 0 {
+		d.playerTap(m, z, image.Pt(x, y))
+		return true
+	}
 	if d.browseTap(m, z, false) {
 		return true
 	}
@@ -282,7 +293,8 @@ func (d *Display) mediaTap(x, y int) bool {
 // whose level follows the finger, and the blocks of favorites and speakers are only swiped.
 func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
-	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry:
+	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry,
+		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
@@ -319,6 +331,7 @@ func (d *Display) editMedia(change func(*mediaSheet)) {
 func (d *Display) mediaViewNow() *mediaView {
 	d.mu.Lock()
 	m := d.dashMedia
+	drag := d.dashDrag
 	d.mu.Unlock()
 	if m == nil {
 		return nil
@@ -331,7 +344,11 @@ func (d *Display) mediaViewNow() *mediaView {
 		now.Volume = m.volume
 	}
 	folder, browsable := m.browser.View()
-	return &mediaView{sheet: *m, now: now, folder: folder, browsable: browsable}
+	v := &mediaView{sheet: *m, now: now, folder: folder, browsable: browsable}
+	if z := drag.playerKey; z != nil && z.kind == mediaPartSeek && z.player == m.opened && drag.down {
+		v.seekScope, v.seekTime = z.scope, int(drag.value)
+	}
+	return v
 }
 
 // mediaSheet draws the media sheet over the drawn dashboard and keeps where its parts are for mediaAt.

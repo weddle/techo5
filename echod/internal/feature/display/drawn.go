@@ -46,6 +46,7 @@ type dashTile struct {
 type drawnDrag struct {
 	dock        *tessDockMotion // bottom-edge contact only
 	player      *sheetOrigin
+	playerKey   *mediaZone // exact Tessera playback part captured on contact
 	folder      string
 	at          image.Point
 	startScroll int
@@ -94,6 +95,7 @@ type sheetOrigin struct {
 // or the speaker's.
 type mediaZone struct {
 	player *sheetOrigin
+	scope  uint64 // nonzero only for a control tied to one player frame
 	r      image.Rectangle
 	kind   int
 	index  int

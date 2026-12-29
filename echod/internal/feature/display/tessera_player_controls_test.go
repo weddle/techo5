@@ -1,0 +1,179 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"image/color"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+func playerCardSetup(t *testing.T) (*Display, tessera.View) {
+	t.Helper()
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	if err := config.Set().Dashboard().Mode(config.DashboardTessera); err != nil {
+		t.Fatal(err)
+	}
+	l := tessOneControl("media_player.den", "playing", tessTrackFixture, `{}`, `{"dur":240,"pos":24,"artist":"Test","album":"Meridian"}`)
+	tessera.Preview(l, 4, 3)
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	v := tessera.Place(l, 4, 3)
+	m := &mediaSheet{entity: l.Tiles[0].Entity, opened: &sheetOrigin{tile: 1, rev: l.Rev}, volume: -1, lists: dashboard.MediaLists{MusicAssistant: true, Target: "media_player.music", Speakers: []dashboard.Speaker{{Name: "Bedroom", Entity: "media_player.bedroom", Volume: .4}}}}
+	return &Display{r: newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480))), dashMedia: m, poke: make(chan struct{}, 1)}, v
+}
+
+func playerZone(t *testing.T, d *Display, k int) mediaZone {
+	t.Helper()
+	for _, z := range d.r.mediaZones {
+		if z.kind == k {
+			return z
+		}
+	}
+	t.Fatalf("missing player control %d", k)
+	return mediaZone{}
+}
+
+func checkPlayerLayout(t *testing.T, r *renderer) {
+	t.Helper()
+	for i, z := range r.mediaZones {
+		if !z.r.In(r.dst.Rect) || min(z.r.Dx(), z.r.Dy()) < tessMinKey {
+			t.Fatalf("tiny or clipped target %v in %v", z, r.dst.Rect)
+		}
+		for _, other := range r.mediaZones[:i] {
+			if z.r.Overlaps(other.r) {
+				t.Fatalf("overlap %v %v", z, other)
+			}
+		}
+	}
+}
+
+func TestTesseraPlayerDeck(t *testing.T) {
+	d, v := playerCardSetup(t)
+	m := v.Pages[0].Tiles[0].Media
+	m.Controls = &tessera.PlayerControls{Scope: 45, Seek: true, Step: true, HasShuffle: true, Repeat: "one"}
+	for _, sz := range placeSizes {
+		d.r = newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		mv := d.mediaViewNow()
+		mv.browsable = true
+		d.r.tessPlayer(mv, v, 0, time.Time{})
+		checkPlayerLayout(t, d.r)
+		for _, k := range []int{mediaPartDone, mediaPartLibrary, mediaPartFolders, mediaPartOptions, mediaPartPlay, mediaPartPrev, mediaPartNext, mediaPartVolume, mediaPartSeek, mediaPartShuffle, mediaPartRepeat, mediaPartLouder, mediaPartQuieter} {
+			z := playerZone(t, d, k)
+			if z.player != d.dashMedia.opened || k >= mediaPartSeek && z.scope != 45 {
+				t.Fatal("unscoped control", sz, k)
+			}
+		}
+	}
+	p := d.r.tessPalette()
+	normal := playerGround(m, p)
+	m.Tint = [2]color.RGBA{{R: 30, G: 40, B: 60, A: 255}, {R: 20, G: 30, B: 40, A: 255}}
+	if tint := playerGround(m, p); tint == normal || colorContrast(tint, p.text) < 4.5 || colorContrast(tint, p.sub) < 3 {
+		t.Fatal("tint contrast", normal, tint)
+	}
+}
+
+func TestTesseraPlayerSeekAndKeys(t *testing.T) {
+	d, v := playerCardSetup(t)
+	c := &tessera.PlayerControls{Scope: 88, Seek: true, Step: true, HasShuffle: true, Repeat: "off"}
+	v.Pages[0].Tiles[0].Media.Controls = c
+	draw := func() { d.r.tessPlayer(d.mediaViewNow(), v, 0, time.Time{}) }
+	draw()
+	var keys []string
+	value := 0
+	old := playerControl
+	defer func() { playerControl = old }()
+	playerControl = func(i int, entity, rev string, scope uint64, key string, n int) bool {
+		if i != 0 || rev != v.Rev || scope != c.Scope || entity != "media_player.den" {
+			t.Fatal("wrong player")
+		}
+		keys = append(keys, key)
+		value = n
+		return true
+	}
+	bar := playerZone(t, d, mediaPartSeek).r
+	x, y := bar.Min.X, bar.Min.Y+bar.Dy()/2
+	target := bar.Max.X - 1
+	d.tessHold(x, y)
+	d.tessMove(target, y)
+	if mv := d.mediaViewNow(); mv.seekTime != 240 || mv.seekScope != c.Scope || len(keys) != 0 {
+		t.Fatal("seek did not preview locally")
+	}
+	draw()
+	d.tessRelease(target, y)
+	d.tessRelease(target, y)
+	if len(keys) != 1 || keys[0] != "seek" || value != 240 {
+		t.Fatal("one release", keys, value)
+	}
+	d.tessTap(x, y)
+	if len(keys) != 2 || value != 0 {
+		t.Fatal("tap at zero")
+	}
+	d.tessHold(x, y)
+	d.tessMove(x, bar.Min.Y-2)
+	d.tessRelease(target, y)
+	d.tessTap(x-1, y)
+	d.tessHold(x, y)
+	c.Scope++
+	draw()
+	d.tessRelease(target, y)
+	d.tessHold(x, y)
+	d.dashMedia.opened = &sheetOrigin{tile: 1, rev: v.Rev}
+	draw()
+	d.tessRelease(target, y)
+	if len(keys) != 2 {
+		t.Fatal("off rail, stale track or new sheet was actionable", keys)
+	}
+	for _, tc := range []struct {
+		k   int
+		key string
+	}{{mediaPartShuffle, "shuffle"}, {mediaPartRepeat, "repeat"}, {mediaPartLouder, "volume_up"}, {mediaPartQuieter, "volume_down"}} {
+		z := playerZone(t, d, tc.k)
+		mid := z.r.Min.Add(z.r.Max).Div(2)
+		n := len(keys)
+		d.tessHold(mid.X, mid.Y)
+		d.tessRelease(target, y)
+		if len(keys) != n {
+			t.Fatal("dragged key activated a seek")
+		}
+		d.tessTap(mid.X, mid.Y)
+		if len(keys) != n+1 || keys[n] != tc.key {
+			t.Fatal(tc, keys)
+		}
+	}
+}
+
+func TestTesseraPlayerWithoutLibraryGrant(t *testing.T) {
+	d, v := playerCardSetup(t)
+	d.r.tessPlayer(d.mediaViewNow(), v, 0, time.Time{})
+	for _, z := range d.r.mediaZones {
+		if z.scope != 0 || z.kind == mediaPartFolders {
+			t.Fatal("granted new media action without a manager")
+		}
+	}
+	var sent []dashboard.Action
+	oldSlide, oldButton := sliderTap, sheetTap
+	defer func() { sliderTap, sheetTap = oldSlide, oldButton }()
+	sliderTap = func(a dashboard.Action) { sent = append(sent, a) }
+	sheetTap = sliderTap
+	volume := playerZone(t, d, mediaPartVolume).r
+	y := volume.Min.Y + volume.Dy()/2
+	d.tessHold(volume.Min.X, y)
+	d.tessMove(volume.Max.X-1, y)
+	d.tessRelease(volume.Max.X-1, y)
+	if len(sent) != 1 || sent[0].Entity != "media_player.den" || sent[0].Service != "media_player.volume_set" {
+		t.Fatal("legacy volume", sent)
+	}
+	playerZone(t, d, mediaPartLibrary)
+	tap := func(k int) { z := playerZone(t, d, k); p := z.r.Min.Add(z.r.Max).Div(2); d.tessTap(p.X, p.Y) }
+	tap(mediaPartPlay)
+	tap(mediaPartOptions)
+	if !d.dashMedia.options || len(sent) != 2 || sent[1].Service != "media_player.media_play_pause" {
+		t.Fatal("legacy transport or lists", sent)
+	}
+}

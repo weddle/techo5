@@ -942,6 +942,9 @@ func (d *Display) tessControl(i int, entity, ctl string) {
 // tessHold is a finger coming down on the Tessera page; what it does is decided as it moves.
 func (d *Display) tessHold(x, y int) {
 	if d.colorOpen() {
+		if d.playerHold(x, y) {
+			return
+		}
 		d.drawnHold(x, y) // the sheet's, as on the drawn dashboard
 		d.keepLampKey(x, y)
 		return
@@ -959,6 +962,9 @@ func (d *Display) tessHold(x, y int) {
 // the page follows when it lifts.
 func (d *Display) tessMove(x, y int) {
 	if d.colorOpen() {
+		if d.playerMove(x, y) {
+			return
+		}
 		d.drawnMove(x, y)
 		return
 	}
@@ -1010,7 +1016,7 @@ func (d *Display) tessRelease(x, y int) {
 	if d.tessAccentRelease(x, y) {
 		return
 	}
-	if d.cancelLampKey(x, y) {
+	if d.playerRelease(x, y) || d.cancelLampKey(x, y) {
 		return
 	}
 	if d.colorOpen() {

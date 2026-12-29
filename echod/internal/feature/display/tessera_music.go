@@ -121,7 +121,7 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 		artist += m.Album
 	}
 	px := min(54, max(18, b.Dx()/10), b.Dy()*2/3)
-	if center {
+	if center && b.Dy() <= 116 {
 		px = min(px, 40)
 	}
 	if artist != "" && b.Dy() >= 40 {
@@ -132,20 +132,23 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 }
 
 // If no progress pair was sent, leave the whole row to the other controls.
-// The timeline is read-only. A library and transport need different permissions.
-func (r *paint) tessTimeline(b image.Rectangle, m *tessera.Playback, elapsed int, p dashPal, card color.RGBA) {
+// Return the rail by itself. A seekable player card uses it for touch;
+// the inline tile and all other players keep a read-only timeline.
+func (r *paint) tessTimeline(b image.Rectangle, m *tessera.Playback, elapsed int, p dashPal, card color.RGBA) image.Rectangle {
 	left := libDuration(elapsed)
 	if elapsed == 0 {
 		left = "0:00"
 	}
-	w := min(b.Dx()/5, max(48, b.Dy()*3))
-	r.tessLine(image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y), left, 22, false, p.sub)
-	r.tessLine(image.Rect(b.Max.X-w, b.Min.Y, b.Max.X, b.Max.Y), libDuration(m.Duration), 22, false, p.sub)
+	w := min(104, b.Dx()/5, max(48, b.Dy()*3))
+	size := min(22, max(14, b.Dx()/18))
+	r.tessLine(image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y), left, size, false, p.sub)
+	r.tessLine(image.Rect(b.Max.X-w, b.Min.Y, b.Max.X, b.Max.Y), libDuration(m.Duration), size, false, p.sub)
 	y := b.Min.Y + b.Dy()/2
 	bar := image.Rect(b.Min.X+w+4, y-2, b.Max.X-w-4, y+2)
 	dimmed := lerp(card, p.sub, .36)
 	r.roundFill(bar, 2, dimmed, dimmed)
 	r.roundFillClip(bar, 2, bar.Min.X+int(int64(bar.Dx())*int64(elapsed)/int64(m.Duration)), p.accent)
+	return image.Rect(bar.Min.X, b.Min.Y, bar.Max.X, b.Max.Y)
 }
 
 func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
