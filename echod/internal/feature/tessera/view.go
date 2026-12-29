@@ -566,9 +566,6 @@ func describe(t Tile, o options, lang string) Placed {
 				}
 			}
 		}
-		if t.Entity == "screen.button" {
-			p.Value = ""
-		}
 	}
 
 	// The initial o.icon is already resolved by the sender. Once a state
@@ -579,6 +576,12 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	if t.Entity == "screen.button" {
 		p.Button = buttonStyle(t.O, ok)
+		// A button may intentionally have only an icon or a subtitle.
+		// Neither its entity ID nor the protocol state "ok" is its label.
+		if !p.Gone {
+			p.Name = t.Name
+			p.Value, _ = chosenSub(o.Sub, attrs(t.X))
+		}
 	}
 	if !ok {
 		name = defaultIcon(d, state, a)

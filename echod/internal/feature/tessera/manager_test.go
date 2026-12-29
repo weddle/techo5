@@ -13,6 +13,18 @@ import (
 
 const managerInbox = "text.synthetic_tile_settings"
 
+func TestTesseraManagerButtonLabels(t *testing.T) {
+	for _, title := range []string{"", "Study"} {
+		for _, sub := range []string{"", "Reading"} {
+			tile := Tile{Entity: "screen.button", Name: title, State: "ok", O: json.RawMessage(`{"icon":"F0210","bk":"0","bt":"e","sub":"text:` + sub + `"}`)}
+			p := describe(tile, tileOptions(tile), "en")
+			if p.Name != title || p.Value != sub || p.Button == nil || !p.Button.HasIcon {
+				t.Fatalf("%q / %q became %q / %q", title, sub, p.Name, p.Value)
+			}
+		}
+	}
+}
+
 func managerFixture(t *testing.T, r *Receiver, rev string) *Screen {
 	t.Helper()
 	answer := hello(t, r)

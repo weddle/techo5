@@ -67,8 +67,7 @@ func buttonColors(t tessera.Placed, card color.RGBA, pal dashPal) (color.RGBA, c
 	return card, ink
 }
 
-// Buttons have no state line. Keep the label and its confirmation on the
-// same tile, allowing tall cards to use a larger glyph and two-line title.
+// Buttons have no state line, but may have a subtitle, or just an icon.
 func (r *paint) tessButton(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) {
 	card, ink := buttonColors(t, card, pal)
 	r.card(box, pal.rad, card)
@@ -82,12 +81,23 @@ func (r *paint) tessButton(box image.Rectangle, t tessera.Placed, pal dashPal, c
 		r.tessLine(image.Rect(b.Min.X, at, b.Max.X, b.Max.Y), tr("ui_confirm"), r.s(24), true, ink)
 		b.Max.Y = at
 	}
-	if style.HasIcon && !t.Confirm {
+	label, sub := t.Name, t.Value
+	if label == "" {
+		label, sub = sub, ""
+	}
+	if style.HasIcon && (!t.Confirm || label == "") {
 		size := 32
 		if style.IconSize == "l" {
 			size = 60
 		}
+		if label == "" {
+			r.mdiIconIn(t.Icon, b, min(size, r.unscale(min(b.Dx(), b.Dy()))), ink)
+			return
+		}
 		h := min(b.Dy()/2, b.Dx(), r.s(size))
+		if sub != "" {
+			h = min(h, b.Dy()-32)
+		}
 		if h >= r.s(16) {
 			x := b.Min.X + (b.Dx()-h)/2
 			if style.Align == "left" {
@@ -96,9 +106,14 @@ func (r *paint) tessButton(box image.Rectangle, t tessera.Placed, pal dashPal, c
 			if style.Align == "right" {
 				x = b.Max.X - h
 			}
-			r.mdiIconIn(t.Icon, image.Rect(x, b.Min.Y, x+h, b.Min.Y+h), size, ink)
+			r.mdiIconIn(t.Icon, image.Rect(x, b.Min.Y, x+h, b.Min.Y+h), min(size, r.unscale(h)), ink)
 			b.Min.Y += h
 		}
+	}
+	if sub != "" && !t.Confirm && b.Dy() >= 30 {
+		area := tessBand(b, 54, 100)
+		r.tessLine(area, sub, r.s(21), false, ink)
+		b.Max.Y = area.Min.Y
 	}
 	size := map[string]int{"s": 22, "m": 30, "l": 44, "xl": 60}[style.Size]
 	if size == 0 {
@@ -120,7 +135,7 @@ func (r *paint) tessButton(box image.Rectangle, t tessera.Placed, pal dashPal, c
 		if h > b.Dy() || h <= 0 {
 			continue
 		}
-		lines := r.wrapLines(f, t.Name, b.Dx())
+		lines := r.wrapLines(f, label, b.Dx())
 		count := min(2, b.Dy()/h)
 		if len(lines) > count && px > max(14, size*2/3) {
 			continue
