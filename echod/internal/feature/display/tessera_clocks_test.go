@@ -117,6 +117,52 @@ func TestTesseraClockAngles(t *testing.T) {
 	}
 }
 
+// At three o'clock the hands point along different axes. Size the face
+// to the shorter side and keep its hour hand short on either orientation.
+func TestTesseraClockPlainHands(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	p := r.tessPalette()
+	p.text = rgb(0xffffff)
+	now := time.Date(2026, 12, 29, 3, 0, 0, 0, time.UTC)
+	for _, style := range []string{"onedot", "pride"} {
+		tile := tessera.Placed{Face: &tessera.Face{Kind: "screen.clock", Style: style}}
+		for _, size := range []image.Point{{104, 80}, {100, 590}, {870, 100}, {1248, 722}} {
+			clear(r.dst.Pix)
+			r.tessClock(image.Rectangle{Max: size}, tile, p, p.card, now)
+			cx, cy := size.X/2, size.Y/2
+			leg := min(size.X, size.Y)
+			hour, minute := 0, 0
+			for x := cx; x < size.X; x++ {
+				c := r.dst.RGBAAt(x, cy)
+				if min(c.R, c.G, c.B) > 128 {
+					hour = x - cx
+				}
+			}
+			for y := cy; y >= 0; y-- {
+				c := r.dst.RGBAAt(cx, y)
+				if min(c.R, c.G, c.B) > 128 {
+					minute = cy - y
+				}
+			}
+			if hour < leg/5 || hour*4 >= minute*3 || minute < leg/3 || minute > leg/2 {
+				t.Errorf("%s at %v: hour %d, minute %d", style, size, hour, minute)
+			}
+			if style == "onedot" {
+				// Count partial pixels on the thinnest antialiased lines.
+				h, m := 0, 0
+				for i := -leg / 10; i < leg/10; i++ {
+					h += int(r.dst.RGBAAt(cx+leg/6, cy+i).R)
+					m += int(r.dst.RGBAAt(cx+i, cy-leg/6).R)
+				}
+				if m < 255 || h < m*3/2 {
+					t.Errorf("%v indistinct stroke weights %d and %d", size, h, m)
+				}
+			}
+		}
+	}
+}
+
 func TestTesseraClockObservesFrameOnly(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 340, 270)))

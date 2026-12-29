@@ -54,7 +54,9 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 			r.tessLine(row, tessClockDate(now, row.Dx(), false), min(32, line*2/3), false, p.sub)
 		}
 	}
-	rim := newClockRim(b, dial)
+	// Without ticks the hands alone tell the time. Stretching them to
+	// opposite edges of a wide or tall tile can make the hour hand longer.
+	rim := newClockRim(b, dial || f.Style == "onedot" || f.Style == "pride")
 	leg := min(b.Dx(), b.Dy())
 	seconds := float64(now.Second()) / 60
 	minute := float64(now.Minute()) / 60
@@ -63,13 +65,19 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 	}
 	hour := (float64(now.Hour()%12) + minute) / 12
 	w := rim.w
+	minuteReach, minuteWidth, hourWidth := .89, w*1.25, w*1.54
+	if f.Style == "onedot" {
+		// Keep the minute tip below the dot and both strokes visible
+		// even on a single cell in a dense grid.
+		minuteReach, minuteWidth, hourWidth = .84, max(1.5, w*.64), max(2.6, w*1.08)
+	}
 	hands := func(ink color.RGBA, thick float64) {
 		hand := func(turn, length, width float64) {
 			x, y := rim.point(turn, length)
-			r.aaLine(rim.cx, rim.cy, x, y, w*width*thick, ink)
+			r.aaLine(rim.cx, rim.cy, x, y, width*thick, ink)
 		}
-		hand(minute, .89, 1.25)
-		hand(hour, .56, 1.54)
+		hand(minute, minuteReach, minuteWidth)
+		hand(hour, .56, hourWidth)
 	}
 	gold := rgb(0xffc046)
 	ink, secondInk := p.text, tessLegible(p.accent, card, p)
@@ -80,7 +88,7 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 		hands(rgb(0x161823), 1.45)
 		ink, secondInk = rgb(0xffffff), rgb(0xffffff)
 	case "onedot":
-		r.aaDisc(rim.cx, float64(b.Min.Y)+w*2.7, w*2.15, gold)
+		r.aaDisc(rim.cx, rim.cy-min(rim.rx, rim.ry)+w*.7, w*1.9, gold)
 		secondInk = gold
 	default:
 		if dial {
@@ -131,11 +139,7 @@ func (r *paint) tessClockHands(b image.Rectangle, t tessera.Placed, p dashPal, c
 			}
 		}
 	}
-	factor := 1.
-	if f.Style == "onedot" {
-		factor = .49
-	}
-	hands(ink, factor)
+	hands(ink, 1)
 	if f.Seconds {
 		x, y := rim.point(seconds, .93)
 		tx, ty := rim.point(seconds, -.12)
