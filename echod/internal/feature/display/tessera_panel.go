@@ -113,11 +113,17 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	}
 	var zones []dashTile
 	key := func(at image.Rectangle, id, icon, label string, lit bool) {
+		// Only the range keys fill the last row on the history panel.
+		// Include the empty strip below each key, leaving the gaps clear.
+		hit := at
+		if p.History != nil && at.Max.Y == r.h-pad {
+			hit.Max.Y = r.h
+		}
 		bg, ink := card, pal.text
 		if lit {
 			bg, ink = pal.accent, pal.bg
 		}
-		bg = r.pressTinted(r.press.on && r.press.at.In(at), bg, ink)
+		bg = r.pressTinted(r.press.on && r.press.at.In(hit), bg, ink)
 		fill := at
 		if p.Editor != nil && r.w < 270 {
 			fill = fill.Inset(1)
@@ -144,7 +150,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))
 			r.text(f, s, text.Min.X+(text.Dx()-r.width(f, s))/2, text.Min.Y+text.Dy()/2+r.s(8), ink)
 		}
-		z := dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev}
+		z := dashTile{r: hit, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev}
 		if domain == "todo" {
 			z.tessGrant, _, _ = t.TaskAccess()
 		}

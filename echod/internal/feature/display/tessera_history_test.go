@@ -20,7 +20,7 @@ func TestTesseraHistoryPanelTargets(t *testing.T) {
 	line := &tessera.History{Hours: 24, Kind: "line", Start: 3600, End: 90000, Unit: "W", Dec: 1, Values: make([]*float64, 24), Dom: []float64{0, 4}}
 	line.Values[0] = &value
 	timeline := &tessera.History{Hours: 1, Start: 3600, End: 7200, Kind: "timeline", States: []tessera.HistoryState{{Name: "Active", RGB: 0xff8800, Seconds: 1800}}, Seg: [][]int{{0, 0, 0, 1800, 1800}, {48, -1, 1800, 3600, 1800}}}
-	for _, size := range []image.Point{{240, 240}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {768, 1280}, {800, 1280}, {1920, 1080}} {
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {960, 480}, {1024, 600}, {1280, 800}, {600, 1024}, {768, 1280}, {800, 1280}, {1920, 1080}} {
 		bounds := image.Rectangle{Max: size}
 		r := newRenderer(image.NewRGBA(bounds))
 		for _, h := range []*tessera.History{line, timeline, {Hours: 24, Loading: true}, {Hours: 24, TimedOut: true}, {Hours: 1, Kind: "line"}} {
@@ -31,8 +31,10 @@ func TestTesseraHistoryPanelTargets(t *testing.T) {
 			v := tessera.Place(tessOneControl(entity, "3", `{"min":0,"max":10,"step":0.5}`, `{}`, ""), 4, 2)
 			tile := v.Pages[0].Tiles[0]
 			v.Panel = &tessera.Panel{Tile: tile, History: h}
-			r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
+			s := scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true}
+			r.draw(s)
 			zones, _ := r.dash()
+			checkHistoryEdge(t, r, s, zones)
 			seen := map[string]bool{}
 			for i, z := range zones {
 				if !z.tessPanel || z.tessRev != v.Rev || z.entity != tile.Entity || !z.r.In(bounds) || min(z.r.Dx(), z.r.Dy()) < 24 {
@@ -68,6 +70,41 @@ func TestTesseraHistoryPanelTargets(t *testing.T) {
 			}
 			if h == line && (!seen["slider"] || !seen["up"] || !seen["down"]) {
 				t.Errorf("%v: number controls lost", size)
+			}
+		}
+	}
+}
+
+func checkHistoryEdge(t *testing.T, r *renderer, s scene, zones []dashTile) {
+	t.Helper()
+	d := &Display{r: r}
+	y := r.h - 1
+	for _, z := range zones {
+		switch z.ctl {
+		case "panel-history-1", "panel-history-24", "panel-history-168":
+		default:
+			continue
+		}
+		mid := (z.r.Min.X + z.r.Max.X) / 2
+		for _, x := range []int{z.r.Min.X, mid, z.r.Max.X - 1} {
+			if hit := d.tileAt(x, y); hit == nil || hit.ctl != z.ctl || d.tessNavStart(x, y, false) {
+				t.Fatalf("%dx%d: %s lost bottom edge at %d", r.w, r.h, z.ctl, x)
+			}
+		}
+		// Gaps and outside margins stay clear for bottom-edge pulls.
+		for _, x := range []int{z.r.Min.X - 1, z.r.Max.X} {
+			if d.tileAt(x, y) != nil || !d.tessNavStart(x, y, false) {
+				t.Fatalf("%dx%d: %s claimed the gap at %d", r.w, r.h, z.ctl, x)
+			}
+		}
+		if s.tessera.Panel.History.Loading && z.ctl == "panel-history-24" {
+			// A press below the drawn key lights only the original key.
+			top := z.r.Min.Y + 2
+			fill, margin := r.dst.RGBAAt(mid, top), r.dst.RGBAAt(0, y)
+			s.press = pressView{on: true, at: image.Pt(mid, y)}
+			r.draw(s)
+			if r.dst.RGBAAt(mid, top) == fill || r.dst.RGBAAt(mid, y) != margin {
+				t.Fatalf("%dx%d: wrong range feedback at bottom edge", r.w, r.h)
 			}
 		}
 	}
