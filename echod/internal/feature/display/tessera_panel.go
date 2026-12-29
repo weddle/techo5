@@ -136,13 +136,20 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		}
 		r.roundFill(fill, float64(min(at.Dy()/2, r.s(16))), bg, bg)
 		text, mark := at, at
+		labelPx, iconPx := max(16, r.s(22)), max(18, r.s(26))
+		// A keyboard row can be tall even on a narrow screen. Size its
+		// legends to the keys, leaving the header and suggestions alone.
+		if p.Editor != nil && strings.HasPrefix(id, "edit:") && id != "edit:cancel" && !strings.HasPrefix(id, "edit:suggest:") {
+			labelPx = max(labelPx, min(40, at.Dy()/2, at.Dx()*3/4))
+			iconPx = max(iconPx, min(48, at.Dy()*3/5, at.Dx()*4/5))
+		}
 		if icon != "" {
 			if label != "" {
 				mark.Max.X = mark.Min.X + min(mark.Dx()/3, mark.Dy())
 				text.Min.X = mark.Max.X
 			}
 			if entry {
-				r.tessKeyIcon(icon, mark, max(18, r.s(26)), ink)
+				r.tessKeyIcon(icon, mark, iconPx, ink)
 			} else {
 				r.mdiIconIn(icon, mark, 26, ink)
 			}
@@ -154,7 +161,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			if picker {
 				r.tessOptionText(text, label, max(16, r.s(22), min(36, text.Dy()*2/5)), lit, ink)
 			} else {
-				r.tessLine(text, label, max(16, r.s(22)), lit, ink)
+				r.tessLine(text, label, labelPx, lit, ink)
 			}
 		} else if f := r.textFace(false, 22); f != nil && label != "" {
 			s := r.fit(f, label, max(0, text.Dx()-2*gap))

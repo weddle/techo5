@@ -50,6 +50,22 @@ func TestTesseraTextKeyboardGeometry(t *testing.T) {
 						t.Errorf("%v %s: overlapping keys", size, mode)
 					}
 				}
+				// Check the rendered cap height and backspace, including
+				// portrait layouts where width alone gives tiny legends.
+				if mode == "shift" && (z.ctl == "edit:key:W" || z.ctl == "edit:del") {
+					var ink image.Rectangle
+					text := r.tessPalette().text
+					for y := z.r.Min.Y; y < z.r.Max.Y; y++ {
+						for x := z.r.Min.X; x < z.r.Max.X; x++ {
+							if r.dst.RGBAAt(x, y) == text {
+								ink = ink.Union(image.Rect(x, y, x+1, y+1))
+							}
+						}
+					}
+					if ink.Dy() < min(z.r.Dx(), z.r.Dy())*3/10 {
+						t.Errorf("%v %s legend %v is small for %v", size, z.ctl, ink, z.r)
+					}
+				}
 				seen[z.ctl] = true
 			}
 			for _, key := range want {
