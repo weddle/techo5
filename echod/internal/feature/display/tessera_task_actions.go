@@ -76,6 +76,10 @@ func (c *tessInfo) taskOptions(a *tessera.TaskOption) {
 		c.taskLines(in, a.Name, true, c.pal)
 		if a.Remove != "" {
 			second = infoKey{id: a.Remove, icon: "delete-outline", text: tr("web_remove")}
+			if a.Rename == "" && keys.Dx() < 24+6*keys.Dy() {
+				// On narrow lists the icon would crowd out the action name.
+				second.icon = ""
+			}
 		}
 	}
 	// Four dismissal regions surround the row of actions. The gutter
