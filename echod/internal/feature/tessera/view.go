@@ -55,6 +55,8 @@ type Placed struct {
 	// temperature when it sends no rgb_color; zero for neither. The screen draws a lit tile in it.
 	Color  color.RGBA
 	Kelvin float64
+	HS     *[2]float64
+	Face   *Face
 	// Reading is a tile whose value is the point of it, a sensor's: drawn large.
 	Reading bool
 	// Background is the swatch the layout gave the tile (red, orange, yellow, green, mint, blue, purple,
@@ -243,6 +245,12 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 			t = p.over(t)
 		}
 		pl := describe(t, o, lang)
+		if !pl.Gone {
+			pl.Face = faceOf(t, o)
+			if t.Entity == "screen.nightstand" {
+				bedsideKeys(l, i, pl.Face, lang, held, now)
+			}
+		}
 		if plugin, tile, ok := pluginTile(t.Entity); ok {
 			pl.Plugin, pl.PluginTile, pl.Taps, pl.Value, pl.On, pl.Gone = plugin, tile, false, "", false, false
 			_ = json.Unmarshal(o.Plugin, &pl.PluginOptions)
@@ -441,6 +449,9 @@ func describe(t Tile, o options, lang string) Placed {
 	p.On = lit(d, state)
 	if d == "light" && p.On {
 		p.Color, p.Kelvin = lightColor(a)
+		if p.Color.A == 0 && p.Kelvin == 0 {
+			p.HS = hueOf(a)
+		}
 	}
 	p.Value = words(lang, d, state, a)
 	p.Reading = d == "sensor" || d == "input_number" || d == "number" || d == "weather"
@@ -458,6 +469,9 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	if d == "weather" {
 		p.Days = days(t.X)
+		if o.Display == "hourly" {
+			p.Days = hours(t.X)
+		}
 	}
 	if d == "sensor" && o.Display == "graph" {
 		p.Graph = graph(t.History)
@@ -489,6 +503,21 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	if !ok {
 		name = defaultIcon(d, state, a)
+		switch {
+		case t.Entity == "screen.settings":
+			name = "cog"
+		case t.Entity == "screen.clock" || t.Entity == "screen.nightstand":
+			name = "clock-outline"
+		case t.Entity == "screen.energy" || t.Entity == "screen.energy_today":
+			name = "lightning-bolt"
+		case t.Entity == "screen.solar_today":
+			name = "solar-power"
+		case d == "screen" && strings.HasPrefix(t.Entity, "screen.page_"):
+			name = "arrow-right"
+		}
+	}
+	if d == "screen" && state == "ok" && o.Sub == "" {
+		p.Value = ""
 	}
 	p.Icon = name
 	return p
@@ -815,6 +844,7 @@ func coverMark(a, x map[string]any) string {
 // its high and its low.
 type dayWire struct {
 	D string   `json:"d"`
+	T string   `json:"t"`
 	C string   `json:"c"`
 	H *float64 `json:"h"`
 	L *float64 `json:"l"`
@@ -851,8 +881,23 @@ func days(raw json.RawMessage) []Day {
 	if len(raw) == 0 || json.Unmarshal(raw, &x) != nil {
 		return nil
 	}
+	return forecast(x.Days)
+}
+
+func hours(raw json.RawMessage) []Day {
+	var x struct{ Hours []dayWire }
+	if json.Unmarshal(raw, &x) != nil {
+		return nil
+	}
+	for i := range x.Hours {
+		x.Hours[i].D = x.Hours[i].T
+	}
+	return forecast(x.Hours)
+}
+
+func forecast(items []dayWire) []Day {
 	var out []Day
-	for _, w := range x.Days {
+	for _, w := range items {
 		d := Day{Name: w.D, Condition: w.C, Icon: weatherIcon(w.C)}
 		if w.H != nil {
 			d.High, d.HasHigh = *w.H, true

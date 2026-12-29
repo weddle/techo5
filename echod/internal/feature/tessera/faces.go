@@ -1,0 +1,230 @@
+package tessera
+
+import (
+	"encoding/json"
+	"image/color"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Face is the part of a nonstandard tile needed for drawing. No HA connection
+// or separate timer is needed. Time-dependent values use the frame's clock.
+type Face struct {
+	Kind, Style         string
+	Meter               *Meter
+	Agenda              *Agenda
+	Power               *Power
+	Energy              *EnergyDay
+	End                 int64
+	Remaining, Duration int
+	Rise, Set           string
+	Keys                [3]*Placed
+}
+
+type Meter struct {
+	Value, Min, Max float64
+	Limits          []float64
+	Colors          []color.RGBA
+}
+
+type Agenda struct {
+	Year, Month, Day int
+	Events           []Event
+	More             int
+}
+
+// Start and End are wall-clock minutes relative to the date supplied by HA.
+// An event may start yesterday or end tomorrow.
+type Event struct {
+	Start, End      int
+	Title           string
+	AllDay, Private bool
+}
+
+type Power struct {
+	Sources int       `json:"h"`
+	Watts   []float64 `json:"p"` // solar, grid in/out, battery out/in, household
+	Charge  *float64  `json:"c"`
+}
+
+type EnergyDay struct {
+	Total   *float64     `json:"u"`
+	Sources []string     `json:"k"`
+	Series  [][]*float64 `json:"s"`
+}
+
+func meterOf(t Tile) *Meter {
+	v, err := strconv.ParseFloat(t.State, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil
+	}
+	var o struct {
+		Min, Max   *float64
+		Segments   int
+		Thresholds []float64
+		Colors     []uint32
+	}
+	if json.Unmarshal(t.O, &o) != nil {
+		return nil
+	}
+	m := &Meter{Value: v, Max: 100}
+	if o.Min != nil && o.Max != nil && *o.Max > *o.Min && !math.IsInf(*o.Max-*o.Min, 0) {
+		m.Min, m.Max = *o.Min, *o.Max
+	}
+	n := min(3, max(1, o.Segments))
+	for i := 0; i < n-1; i++ {
+		threshold := m.Min + (m.Max-m.Min)*([]float64{.8, .9}[i])
+		if len(o.Thresholds) == n-1 {
+			threshold = o.Thresholds[i]
+		}
+		m.Limits = append(m.Limits, threshold)
+	}
+	for _, c := range o.Colors[:min(n, len(o.Colors))] {
+		m.Colors = append(m.Colors, color.RGBA{byte(c >> 16), byte(c >> 8), byte(c), 255})
+	}
+	return m
+}
+
+func agendaOf(raw json.RawMessage) *Agenda {
+	var x struct {
+		Cal struct {
+			D []int
+			E [][]json.RawMessage
+			M int
+		}
+	}
+	if json.Unmarshal(raw, &x) != nil || len(x.Cal.D) < 3 {
+		return nil
+	}
+	d := x.Cal.D
+	if d[0] < 1970 || d[0] > 9999 || d[1] < 1 || d[1] > 12 || d[2] < 1 || d[2] > 31 {
+		return nil
+	}
+	a := &Agenda{Year: d[0], Month: d[1], Day: d[2], More: max(0, x.Cal.M)}
+	for _, row := range x.Cal.E {
+		var e Event
+		var flags int
+		if len(row) < 5 || json.Unmarshal(row[0], &e.Start) != nil || json.Unmarshal(row[1], &e.End) != nil ||
+			json.Unmarshal(row[2], &flags) != nil || e.Start < -527040 || e.End > 527040 || e.End <= e.Start {
+			continue
+		}
+		e.AllDay, e.Private = flags&1 != 0, flags&4 != 0
+		if !e.Private {
+			_ = json.Unmarshal(row[4], &e.Title)
+		}
+		a.Events = append(a.Events, e)
+	}
+	return a
+}
+
+// A timer on pause has a duration string, e.g. 0:04:02, rather than a deadline.
+func durationSeconds(v string) int {
+	p := strings.Split(v, ":")
+	if len(p) != 3 {
+		return 0
+	}
+	total := 0
+	for i, s := range p {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 || n > 9999 || i > 0 && n >= 60 {
+			return 0
+		}
+		total = total*60 + n
+	}
+	return total
+}
+
+func faceOf(t Tile, o options) *Face {
+	switch t.Entity {
+	case "screen.clock", "screen.nightstand":
+		return &Face{Kind: t.Entity, Style: o.Display}
+	case "screen.energy":
+		var p Power
+		f := &Face{Kind: t.Entity}
+		if json.Unmarshal(t.X, &p) == nil && p.Sources > 0 && len(p.Watts) == 6 {
+			f.Power = &p
+		}
+		return f
+	case "screen.energy_today", "screen.solar_today":
+		var x struct{ Et *EnergyDay }
+		_ = json.Unmarshal(t.X, &x)
+		return &Face{Kind: t.Entity, Energy: x.Et}
+	}
+	switch domain(t.Entity) {
+	case "sensor":
+		if o.Display == "meter" {
+			var opts struct{ Meter string }
+			_ = json.Unmarshal(t.O, &opts)
+			if m := meterOf(t); m != nil {
+				return &Face{Kind: "meter", Style: opts.Meter, Meter: m}
+			}
+		}
+	case "timer":
+		if t.State == "active" || t.State == "paused" {
+			var x struct {
+				End      int64
+				Dur, Rem string
+			}
+			if json.Unmarshal(t.X, &x) == nil {
+				if t.State == "paused" {
+					x.End = 0
+				}
+				if x.End > 0 && x.End < 253402300800 || x.Rem != "" {
+					return &Face{Kind: "timer", End: x.End, Duration: durationSeconds(x.Dur), Remaining: durationSeconds(x.Rem)}
+				}
+			}
+		}
+	case "calendar":
+		if a := agendaOf(t.X); a != nil {
+			return &Face{Kind: "agenda", Agenda: a}
+		}
+	case "sun":
+		var x struct{ Rise, Set string }
+		if json.Unmarshal(t.X, &x) == nil && x.Rise != "" && x.Set != "" {
+			return &Face{Kind: "sun", Style: o.Display, Rise: x.Rise, Set: x.Set}
+		}
+	}
+	if o.Display == "watch" {
+		return &Face{Kind: "watch"}
+	}
+	return nil
+}
+
+// The stock sender filters light attributes and often includes hs_color but
+// neither rgb_color nor a white temperature. Keep brightness on its own bar.
+func hueOf(a map[string]any) *[2]float64 {
+	if hs, ok := a["hs_color"].([]any); ok && len(hs) == 2 {
+		h, oh := hs[0].(float64)
+		s, os := hs[1].(float64)
+		if oh && os && h >= 0 && h <= 360 && s >= 0 && s <= 100 {
+			return &[2]float64{h, s}
+		}
+	}
+	return nil
+}
+
+// The reference firmware puts a bedside key's parent index in "in", its
+// position (0, 1, 2) in "k". Keep its own tile index for taps and guard state.
+func bedsideKeys(l *Layout, parent int, face *Face, lang string, held map[int]pending, now time.Time) {
+	for i, t := range l.Tiles {
+		var key int
+		if t.In == nil || *t.In != parent || t.Slot != nil || t.Bar != 0 || domain(t.Entity) == "screen" ||
+			json.Unmarshal(t.K, &key) != nil || key < 0 || key >= len(face.Keys) || face.Keys[key] != nil {
+			continue
+		}
+		p, holding := held[i]
+		holding = holding && p.holds(t, l.Rev, now)
+		if holding {
+			t = p.over(t)
+		}
+		o := tileOptions(t)
+		k := describe(t, o, lang)
+		k.I, k.Bare, k.Level, k.Controls = i, o.Overlay == "none", nil, nil
+		if holding && p.confirm && k.Taps {
+			k.Confirm = true
+		}
+		face.Keys[key] = &k
+	}
+}

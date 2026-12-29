@@ -457,6 +457,9 @@ func tessLightColor(t tessera.Placed) (color.RGBA, bool) {
 	if t.Kelvin > 0 {
 		return kelvinRGB(t.Kelvin), true
 	}
+	if t.HS != nil {
+		return lerp(color.RGBA{255, 255, 255, 255}, hueRGB(t.HS[0]), t.HS[1]/100), true
+	}
 	return color.RGBA{}, false
 }
 
@@ -507,6 +510,11 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if t.Plugin != "" {
 		r.tessPlugin(b, t, pal, card, now)
 		return nil
+	}
+	if t.Face != nil && !t.Gone && !t.Confirm {
+		if zones, drawn := r.tessFace(b, t, pal, card, now); drawn {
+			return zones
+		}
 	}
 	if tesseraDomain(t.Entity) == "camera" && t.Picture && !t.Gone {
 		if shot := tessCams.frame(t.Entity, b.Size(), t.Whole, t.Refresh); shot != nil {
@@ -956,6 +964,8 @@ func (d *Display) tessTap(x, y int) {
 	case t.tess > 0 && isTessPage(t.entity):
 		p, _ := tessera.PageOf(t.entity)
 		d.tessGo(p)
+	case t.tess > 0 && t.entity == "screen.settings":
+		d.askFirst(func() { d.showSheet(true) })
 	case t.tess > 0 && tesseraDomain(t.entity) == "camera":
 		slog.Info("tessera camera", "entity", t.entity)
 		go home.Get().ShowCamera(t.entity, cameraScreenTime())
