@@ -763,6 +763,15 @@ following.
   ten items of the second part. This browser uses icons when the manager supplies an artwork
   reference without a usable image.
   The separate Music Assistant browser can show library covers.
+- The speaker button on the player or in Home Assistant folders opens the manager's
+  speaker list. **Play** picks a destination and can move playback there, pausing the
+  original player. **+** adds a speaker and can start music on the first speaker chosen
+  for a library. **−** removes a speaker from the group. A slider changes only the volume
+  of the speaker on that row. Give speakers distinct, short names so you can identify them.
+- If the manager follows another speaker, the player shows that speaker's track. The manager
+  can play a Home Assistant library selection there. Direct playback, volume and input keys
+  for the original player stay hidden while following. When available on the original player,
+  **Source** changes its input separately from the manager's speaker list.
 
 The layout is saved locally. A warning by the page title means that displayed readings may
 be old. This can happen while the device still has a working Home Assistant connection.
