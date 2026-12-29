@@ -1,6 +1,9 @@
 package tessera
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // A ClimateStep belongs to the pair shown under the finger. HA requires both
 // endpoints in one request, so a change at either end invalidates that touch.
@@ -30,10 +33,14 @@ func (q *ClimateStep) CanStep(up bool) bool {
 	return ok
 }
 
+func (q *ClimateStep) values() [2]float64 {
+	return [2]float64{q.Low.Value, q.High.Value}
+}
+
 func (q *ClimateStep) next(up bool) ([2]float64, bool) {
 	l := q.Target()
 	next := comfortStep(&l, up)
-	v := [2]float64{q.Low.Value, q.High.Value}
+	v := q.values()
 	if q.Cooling {
 		v[1] = next
 	} else {
@@ -127,16 +134,53 @@ func (t *Tile) forgetRange() {
 	}
 }
 
+// A service reply is not a new pair. Keep the uncertainty on the tile
+// after local feedback expires or is dismissed. A rapid step on the same
+// tile may continue from the full pair shown by its pending request.
+type rangeChange struct {
+	before, targets [2]float64
+	until           time.Time
+	cancelled       atomic.Bool
+}
+
+func (q *actionRequest) rangePending(now time.Time) bool {
+	return q.peer == peerChanges.Load() && q.issue.Load() == nil && !q.pair.cancelled.Load() && now.Before(q.pair.until)
+}
+
 // Called with Receiver.mu held, separately from the manager callback grant.
-func (s *Screen) rangeCurrent(t *Tile) bool {
+func (s *Screen) rangeCurrent(t *Tile, shown [2]float64, now time.Time) bool {
+	if s.preview {
+		return true
+	}
 	r := s.recv
-	return s.preview || r.session != "" && r.pending == nil && !r.active.refresh && !r.active.relink &&
-		t.climate != nil && t.climate.peer == peerChanges.Load()
+	if r.session == "" || r.pending != nil || r.active.refresh || r.active.relink ||
+		t.climate == nil || t.climate.peer != peerChanges.Load() {
+		return false
+	}
+	if q := t.request; q != nil && q.pair != nil {
+		if !q.rangePending(now) || shown != q.pair.targets {
+			return false
+		}
+	} else if shown != [2]float64{t.climate.low.Value, t.climate.high.Value} {
+		return false
+	}
+	// The manager updates repeated tiles one at a time. A second copy,
+	// even on a hidden page, can already know about a changed endpoint.
+	for i := range r.active.Tiles {
+		other := &r.active.Tiles[i]
+		if other == t || other.Entity != t.Entity {
+			continue
+		}
+		if other.climate == nil || *other.climate != *t.climate || other.request != nil && other.request.pair != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // The layout stays readable after losing a feed. Bind controls only to
 // the exact reports that produced this frame, before dropping Receiver.mu.
-func (s *Screen) bindRanges(v *View, session uint64) {
+func (s *Screen) bindRanges(v *View, session uint64, now time.Time) {
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
@@ -144,11 +188,11 @@ func (s *Screen) bindRanges(v *View, session uint64) {
 				continue
 			}
 			t := &s.recv.active.Tiles[p.I]
-			if v.FeedStale || !s.rangeCurrent(t) {
+			q := p.Comfort.Stepper
+			if v.FeedStale || !s.rangeCurrent(t, q.values(), now) {
 				p.Comfort.Stepper = nil
 				continue
 			}
-			q := p.Comfort.Stepper
 			q.source = s.recv.feed.lifetime
 			q.report = t.climate
 			q.session = session
@@ -157,6 +201,9 @@ func (s *Screen) bindRanges(v *View, session uint64) {
 }
 
 func (s *Screen) showRanges(v *View) {
+	if len(s.highTargets) == 0 {
+		return
+	}
 	for _, page := range v.Pages {
 		for i := range page.Tiles {
 			p := &page.Tiles[i]
@@ -216,5 +263,6 @@ func (s *Screen) requestRange(i int, raw Tile, rev string, q ClimateStep, up boo
 		return
 	}
 	c := serviceCall(raw.Entity, "climate.set_temperature", map[string]any{"target_temp_low": values[0], "target_temp_high": values[1]})
-	s.request(i, raw, rev, c, pending{state: q.state, temperatures: &values}, now)
+	change := &rangeChange{before: q.values(), targets: values, until: now.Add(pendingFor)}
+	s.request(i, raw, rev, c, pending{state: q.state, temperatures: change}, now)
 }

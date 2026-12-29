@@ -42,7 +42,7 @@ type actionIssue struct {
 // No call data, response payload, or text from HA is retained.
 type actionRequest struct {
 	peer     uint64
-	pair     *[2]float64
+	pair     *rangeChange
 	answered atomic.Bool
 	issue    atomic.Pointer[actionIssue]
 }
@@ -55,7 +55,7 @@ func (q *actionRequest) unchanged(before, after Tile) bool {
 	if after.State != before.State {
 		return false
 	}
-	if after.A == nil || bytes.Equal(after.A, before.A) {
+	if after.A == nil || q.pair == nil && bytes.Equal(after.A, before.A) {
 		return true
 	}
 	if q.pair == nil {
@@ -81,10 +81,10 @@ func (q *actionRequest) unchanged(before, after Tile) bool {
 	for i, key := range []string{"target_temp_low", "target_temp_high"} {
 		prev, had := num(a, key)
 		cur, has := num(b, key)
-		if !had || !has || cur != prev && cur != q.pair[i] {
+		if !had || !has || cur != prev && cur != q.pair.targets[i] {
 			return false
 		}
-		still = still || cur != q.pair[i]
+		still = still || cur != q.pair.targets[i]
 	}
 	return still
 }
@@ -133,9 +133,15 @@ func (s *Screen) request(i int, raw Tile, rev string, c component.Call, p pendin
 	}
 	// Both endpoints are sent together. A hello or a gap can intervene
 	// between reading the controls and reserving this request.
-	if p.temperatures != nil && (t.climate != raw.climate || !s.rangeCurrent(t) || !s.preview && r.feedStale(time.Now())) {
-		r.mu.Unlock()
-		return
+	if change := p.temperatures; change != nil {
+		at := time.Now()
+		if t.climate != raw.climate || !s.rangeCurrent(t, change.before, at) || !s.preview && r.feedStale(at) {
+			r.mu.Unlock()
+			return
+		}
+	} else if t.request != nil && t.request.pair != nil {
+		// A different control can replace the preview without confirming it.
+		t.climate = nil
 	}
 	t.request = q
 	r.mu.Unlock()

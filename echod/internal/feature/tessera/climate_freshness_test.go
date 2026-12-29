@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/component"
 )
 
 const climateBody = `"entity":"climate.demo","state":"heat_cool","a":` + rangeAttrs
@@ -167,5 +169,133 @@ func TestClimateRangeSessionAtReservation(t *testing.T) {
 	<-done
 	if len(got()) != 0 {
 		t.Fatal("a new session intervened before reservation")
+	}
+}
+
+func TestClimateRangeUnconfirmed(t *testing.T) {
+	const id = "climate.demo"
+	for _, reason := range []string{"accepted", "no reply", "no answer", "navigation", "superseded"} {
+		t.Run(reason, func(t *testing.T) {
+			managerPeer(t)
+			s := inputFixture(t, false, climateTile)
+			got := recordActions(s)
+			if !OpenPanel(0, id, rev1) {
+				t.Fatal("no range panel")
+			}
+			first := time.Now()
+			if reason == "accepted" || reason == "no reply" {
+				first = first.Add(-pendingFor - time.Second)
+			}
+			s.Control(0, id, "range:low:up", first)
+			if len(got()) != 1 || got()[0].Templates["target_temp_low"] != "{{ 19 }}" {
+				t.Fatal("initial low adjustment missing")
+			}
+			switch reason {
+			case "accepted":
+				got()[0].Reply(nil, nil)
+			case "no answer":
+				got()[0].Reply(nil, component.ErrNoAnswer)
+			case "navigation":
+				got()[0].Reply(nil, nil)
+				CancelPending()
+				if !OpenPanel(0, id, rev1) {
+					t.Fatal("could not reopen panel")
+				}
+			case "superseded":
+				Control(0, id, "mode:heat")
+				if len(got()) != 2 || got()[1].Service != "climate.set_hvac_mode" {
+					t.Fatal("mode control did not supersede the range preview")
+				}
+			}
+			count := len(got())
+			PanelNav(0, id, rev1, "panel-high")
+			Control(0, id, "range:high:down")
+			PanelNav(0, id, rev1, "panel-close")
+			s.View(time.Now()).Pages[0].Tiles[0].Comfort.Stepper.Press(0, id, rev1, "range-down")
+			if len(got()) != count {
+				t.Fatal("a high adjustment reused the unconfirmed low")
+			}
+			// Even an unchanged pair is authoritative once explicitly
+			// reported after local feedback has ended.
+			if a := s.recv.Receive(packet(5, rev1, `"op":"state","i":0,`+climateBody)); a.Status != StatusSynced {
+				t.Fatal(a.Status)
+			}
+			s.View(time.Now()).Pages[0].Tiles[0].Comfort.Stepper.Press(0, id, rev1, "range-down")
+			if len(got()) != count+1 || got()[count].Templates["target_temp_low"] != "{{ 18.5 }}" || got()[count].Templates["target_temp_high"] != "{{ 24 }}" {
+				t.Fatal("a full report did not restore the pair")
+			}
+		})
+	}
+}
+
+func TestClimateRangeRepeatedEntity(t *testing.T) {
+	const id = "climate.demo"
+	for _, conflict := range []string{"different", "unavailable", "partial", "pending"} {
+		t.Run(conflict, func(t *testing.T) {
+			managerPeer(t)
+			r, _ := newTestReceiver(t)
+			hello(t, r)
+			for n, body := range []string{
+				`"op":"begin","pages":2,"tiles":2`,
+				`"op":"page","p":0`, `"op":"page","p":1`,
+				`"op":"tile","i":0,"slot":0,` + climateTile,
+				`"op":"tile","i":1,"slot":8,` + climateTile,
+				`"op":"commit"`,
+			} {
+				a := r.Receive(packet(n+1, rev1, body))
+				if n < 5 && a.Status != StatusLoading || n == 5 && a.Status != StatusSynced {
+					t.Fatal(a.Status)
+				}
+			}
+			s := newScreen(r, grid{columns: 4, rows: 2})
+			old := current.Swap(s)
+			t.Cleanup(func() { current.Store(old) })
+			got := recordActions(s)
+			step := func(page int) *ClimateStep {
+				return s.view(time.Now(), page).Pages[page].Tiles[0].Comfort.Stepper
+			}
+			send := func(body string) {
+				t.Helper()
+				if a := r.Receive(packet(int(r.seq)+1, rev1, `"op":"state",`+body)); a.Status != StatusSynced {
+					t.Fatal(a.Status)
+				}
+			}
+			oldStep := step(0)
+			if oldStep == nil {
+				t.Fatal("matching reports disabled the grid")
+			}
+			updated := strings.Replace(climateBody, "24.5", "25", 1)
+			switch conflict {
+			case "different":
+				send(`"i":1,` + updated)
+			case "unavailable":
+				send(`"i":1,"entity":"climate.demo","state":"unavailable","a":{}`)
+			case "partial":
+				send(`"i":1,"entity":"climate.demo","state":"heat_cool"`)
+			case "pending":
+				step(1).Press(1, id, rev1, "range-switch")
+				step(1).Press(1, id, rev1, "range-up")
+				if len(got()) != 1 || got()[0].Templates["target_temp_high"] != "{{ 25 }}" {
+					t.Fatal("missing initial high adjustment")
+				}
+				got()[0].Reply(nil, nil)
+			}
+			count := len(got())
+			oldStep.Press(0, id, rev1, "range-up")
+			step(0).Press(0, id, rev1, "range-up")
+			if !OpenPanel(0, id, rev1) {
+				t.Fatal("missing detail")
+			}
+			Control(0, id, "range:low:up")
+			if len(got()) != count {
+				t.Fatal("a conflicting tile on a hidden page was ignored")
+			}
+			send(`"i":1,` + updated)
+			send(`"i":0,` + strings.Replace(updated, `"current_temperature":21`, `"current_temperature":22`, 1))
+			Control(0, id, "range:low:up")
+			if len(got()) != count+1 || got()[count].Templates["target_temp_high"] != "{{ 25 }}" {
+				t.Fatal("matching endpoints did not restore the controls")
+			}
+		})
 	}
 }

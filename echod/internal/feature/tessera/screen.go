@@ -51,7 +51,7 @@ type pending struct {
 	state                           string
 	activity                        string
 	level                           *float64
-	temperatures                    *[2]float64
+	temperatures                    *rangeChange
 	confirm                         bool
 	tilt                            bool
 	preset                          *Preset
@@ -97,7 +97,7 @@ func (p pending) over(t Tile) Tile {
 	} else if p.preset != nil {
 		t.A = withPreset(t.A, *p.preset)
 	} else if p.temperatures != nil {
-		t.A = withTemperatures(t.A, *p.temperatures)
+		t.A = withTemperatures(t.A, p.temperatures.targets)
 	} else if p.tilt && p.level != nil {
 		t.A = withTilt(t.A, *p.level)
 	} else if p.level != nil && domain(t.Entity) != "cover" {
@@ -242,7 +242,7 @@ func (s *Screen) view(now time.Time, page int) View {
 		}
 		v = livePage(l, s.grid, now, held, s.recv.managerGrant(now), page)
 		v.FeedStale = !s.preview && s.recv.feedStale(now)
-		s.bindRanges(&v, session)
+		s.bindRanges(&v, session, now)
 		feed = s.recv.feed
 	})
 	if v.FeedStale {
@@ -421,6 +421,11 @@ func (s *Screen) clearConfirmationsLocked() {
 func CancelPending() {
 	if s := current.Load(); s != nil {
 		s.mu.Lock()
+		for _, p := range s.held {
+			if p.temperatures != nil {
+				p.temperatures.cancelled.Store(true)
+			}
+		}
 		clear(s.held)
 		clear(s.tasks)
 		s.panel = nil
@@ -458,7 +463,10 @@ func (s *Screen) setLevel(i int, raw, t Tile, rev string, v float64, now time.Ti
 // drop lets go of what a finger asked of tile i.
 func (s *Screen) drop(i int) {
 	s.mu.Lock()
-	_, had := s.held[i]
+	p, had := s.held[i]
+	if p.temperatures != nil {
+		p.temperatures.cancelled.Store(true)
+	}
 	delete(s.held, i)
 	s.mu.Unlock()
 	if had {

@@ -943,7 +943,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	if t.Name != "" {
 		old.Name = t.Name
 	}
-	if old.request != nil && !old.request.unchanged(*old, t) {
+	if q := old.request; q != nil && (q.pair != nil && !q.rangePending(time.Now()) || !q.unchanged(*old, t)) {
 		old.request = nil
 	}
 	old.State = t.State
