@@ -140,6 +140,7 @@ func build() *Tessera {
 // for a layout that repeats one (#387).
 func capabilities(g grid) Capabilities {
 	return Capabilities{
+		columns: g.columns, rows: g.rows,
 		MaxTiles:          64,
 		MaxPages:          8,
 		MaxBarItems:       6,

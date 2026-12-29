@@ -53,9 +53,12 @@ const (
 // Capabilities is what the screen tells the add-on it can take, in every answer. The add-on sends nothing
 // a screen did not say it takes, so this is also what keeps it to what the screen can draw.
 type Capabilities struct {
-	MaxTiles    int
-	MaxPages    int
-	MaxBarItems int
+	// Physical cells are local validation data. The sender gets these
+	// separately from the Screen layout sensor.
+	columns, rows int
+	MaxTiles      int
+	MaxPages      int
+	MaxBarItems   int
 
 	// TileSizes are the sizes a tile may have: single, wide, tall, square, full and spans like "3x2".
 	TileSizes []string
@@ -192,12 +195,12 @@ type appearance struct {
 	Base  string  `json:"base"`
 	Title *string `json:"title"`
 	Pages []struct {
-		P     int    `json:"p"`
-		Title string `json:"title"`
+		P     *int    `json:"p"`
+		Title *string `json:"title"`
 	} `json:"pages"`
 	Tiles []struct {
-		I          int             `json:"i"`
-		Name       string          `json:"name"`
+		I          *int            `json:"i"`
+		Name       *string         `json:"name"`
 		Background json.RawMessage `json:"background"`
 	} `json:"tiles"`
 }
@@ -322,7 +325,15 @@ func (c Capabilities) clone() Capabilities {
 // device is.
 func (r *Receiver) takes(caps Capabilities) {
 	r.mu.Lock()
+	changed := r.caps.columns != caps.columns || r.caps.rows != caps.rows
 	r.caps = caps.clone()
+	if changed {
+		// A transaction begun against the old grid cannot cross a rotation.
+		r.pending = nil
+		if r.active != nil && !r.validCells(r.active) {
+			r.active = nil
+		}
+	}
 	r.mu.Unlock()
 }
 
@@ -344,7 +355,8 @@ func (r *Receiver) Restore(l *Layout) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.manager.seen = time.Time{}
-	if len(l.Pages) > r.caps.MaxPages || len(l.Tiles) > r.caps.MaxTiles || !r.validPages(l.Pages) {
+	if len(l.Pages) > r.caps.MaxPages || len(l.Tiles) > r.caps.MaxTiles || !r.validPages(l.Pages) ||
+		r.caps.columns > 0 && !r.validCells(l) {
 		return
 	}
 	if copy := l.clone(); copy != nil {
@@ -615,14 +627,16 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	case "tile":
 		var msg struct {
 			Tile
-			Index *int `json:"i"`
+			Index *int    `json:"i"`
+			Value *string `json:"state"`
 		}
 		if r.pending == nil || r.pending.Rev != env.Rev || json.Unmarshal(raw, &msg) != nil ||
-			msg.Index == nil || *msg.Index < 0 || *msg.Index >= len(r.pending.Tiles) || msg.Entity == "" {
+			msg.Index == nil || *msg.Index < 0 || *msg.Index >= len(r.pending.Tiles) || msg.Entity == "" ||
+			msg.Value == nil || !validTileData(msg.Tile) {
 			return r.refuse(errInvalid), false
 		}
 		t := msg.Tile
-		t.I = *msg.Index
+		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
 		t.protect()
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
@@ -635,7 +649,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			r.pending = nil
 			return r.refuse(errIncomplete), false
 		}
-		if !r.validPages(r.pending.Pages) {
+		if !r.validPages(r.pending.Pages) || !r.validCells(r.pending) {
 			r.pending = nil
 			return r.refuse(errInvalid), false
 		}
@@ -806,29 +820,33 @@ func (r *Receiver) appearance(env envelope, raw []byte) (string, bool) {
 	if json.Unmarshal(raw, &a) != nil || a.Base != r.active.Rev || env.Rev == "" {
 		return r.set(StatusResend), false
 	}
+	pages := make([]bool, len(r.active.Pages))
 	for _, p := range a.Pages {
-		if p.P < 0 || p.P >= len(r.active.Pages) {
+		if p.P == nil || p.Title == nil || *p.P < 0 || *p.P >= len(pages) || pages[*p.P] {
 			return r.refuse(errInvalid), false
 		}
+		pages[*p.P] = true
 	}
+	tiles := make([]bool, len(r.active.Tiles))
 	for _, t := range a.Tiles {
-		if t.I < 0 || t.I >= len(r.active.Tiles) {
+		if t.I == nil || t.Name == nil || *t.I < 0 || *t.I >= len(tiles) || tiles[*t.I] {
 			return r.refuse(errInvalid), false
 		}
+		tiles[*t.I] = true
 	}
 	if a.Title != nil {
 		r.active.Begin.Title = *a.Title
 	}
 	for _, p := range a.Pages {
-		r.active.Pages[p.P].Title = p.Title
+		r.active.Pages[*p.P].Title = *p.Title
 	}
 	for _, t := range a.Tiles {
-		r.active.Tiles[t.I].Name = t.Name
+		r.active.Tiles[*t.I].Name = *t.Name
 		if t.Background != nil {
 			if r.active.Backgrounds == nil {
 				r.active.Backgrounds = map[int]json.RawMessage{}
 			}
-			r.active.Backgrounds[t.I] = t.Background
+			r.active.Backgrounds[*t.I] = t.Background
 		}
 	}
 	r.active.Rev = env.Rev
