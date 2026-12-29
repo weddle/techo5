@@ -971,6 +971,12 @@ func (d *Display) tessMove(x, y int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	dr := &d.dashDrag
+	if dr.releaseKey != nil && dr.tile != nil && !image.Pt(x, y).In(dr.tile.r) {
+		// Crossing the boundary ends the hold even if it started
+		// just one pixel inside. Moving back cannot restart it.
+		dr.moved = true
+		return
+	}
 	if dr.accent != nil {
 		dr.accent.strip.at = image.Pt(x, y)
 		d.wake()

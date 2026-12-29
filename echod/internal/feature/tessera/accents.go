@@ -83,7 +83,7 @@ func HoldLetter(i int, entity, rev, key, lang string) (string, func(rune)) {
 		return "", nil
 	}
 	stamp := new(byte)
-	p.draft.accent = stamp
+	p.draft.hold = stamp
 	return letters, func(r rune) {
 		if strings.ContainsRune(letters, r) {
 			edit(i, entity, rev, "edit:key:"+string(r), 0, stamp)

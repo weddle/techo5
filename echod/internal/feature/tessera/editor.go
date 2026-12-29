@@ -27,7 +27,7 @@ type textRules struct {
 
 type draft struct {
 	Editor
-	accent            *byte
+	hold              *byte // opaque stamp, valid only for this draft
 	original, session string
 	rules             textRules
 }
@@ -135,11 +135,31 @@ func Task(i int, entity, rev, key string, grant uint64) {
 	}
 }
 
-func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
+// HoldBackspace can erase only in the current working copy. The callback
+// retains no text. Another key, a new draft or an ineligible field ends it.
+func HoldBackspace(i int, entity, rev string) func() bool {
 	s := current.Load()
 	if s == nil {
-		return
+		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.panel
+	if p == nil || p.index != i || p.entity != entity || p.rev != rev || p.draft == nil || p.draft.Cursor == 0 {
+		return nil
+	}
+	stamp := new(byte)
+	p.draft.hold = stamp
+	return func() bool { return edit(i, entity, rev, "edit:del", 0, stamp) }
+}
+
+// Only a held backspace may repeat. A true result requests one more tick.
+func edit(i int, entity, rev, key string, inline uint64, hold *byte) bool {
+	s := current.Load()
+	if s == nil {
+		return false
+	}
+	more := false
 	var call component.Call
 	var event component.Event
 	var grant uint64
@@ -156,11 +176,11 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 		if p == nil || p.index != i || p.entity != entity || p.rev != rev {
 			return
 		}
-		if accent != nil && (p.draft == nil || p.draft.accent != accent) {
+		if hold != nil && (p.draft == nil || p.draft.hold != hold) {
 			return
 		}
 		if p.draft != nil {
-			p.draft.accent = nil
+			p.draft.hold = nil
 		}
 		if key == "edit:cancel" {
 			p.draft = nil
@@ -233,7 +253,10 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 			return
 		}
 		if key != "edit:save" {
-			d.key(key, accent != nil)
+			d.key(key, hold != nil)
+			if key == "edit:del" && hold != nil && d.Cursor > 0 {
+				d.hold, more = hold, true
+			}
 			return
 		}
 		if !d.Valid {
@@ -253,4 +276,5 @@ func edit(i int, entity, rev, key string, inline uint64, accent *byte) {
 		component.CallService.Emit(call)
 	}
 	Changed.Emit(struct{}{})
+	return more
 }
