@@ -19,20 +19,26 @@ func (r *paint) tessFlip(b image.Rectangle, hm, suffix string, p dashPal, card c
 	vertical := b.Dy() > b.Dx()*13/10
 	leg := min(b.Dx(), b.Dy())
 	gap := max(2, min(16, leg/28))
-	date := ""
-	footer := 0
-	if vertical && b.Dy() > b.Dx()*2 && leg >= 80 {
-		date = locale.ShortMonthDay(now, screenLang())
-		footer = min(58, max(22, leg/4))
+	// Keep both panels the same size. A short strip has spare width for
+	// the calendar, while a larger square has space below the panels.
+	date, footer, extra := "", 0, 0
+	side := b.Dx() > b.Dy()*12/5 && b.Dx() >= 300 && leg >= 76
+	switch {
+	case side:
+		extra = min(b.Dx()/3, leg*4/3)
+	case b.Dy() > b.Dx()*2 && leg >= 80,
+		!vertical && leg >= 146 && (b.Dx() >= 300 || b.Dy() >= b.Dx()*5/6):
+		date = tessClockDate(now, b.Dx(), true)
 	}
-	extra := 0
-	if suffix != "" {
+	if !side && suffix != "" {
 		if vertical || b.Dx() < 154 {
 			date = strings.TrimSpace(suffix + "  " + date)
-			footer = max(footer, min(50, max(17, leg/7)))
 		} else {
 			extra = min(70, max(28, leg/5))
 		}
+	}
+	if date != "" {
+		footer = min(92, max(20, leg/5))
 	}
 	width := min((b.Dx()-extra-gap)/2, (b.Dy()-footer)*4/3)
 	if vertical {
@@ -58,7 +64,24 @@ func (r *paint) tessFlip(b image.Rectangle, hm, suffix string, p dashPal, card c
 		r.fillRect(image.Rect(box.Min.X, mid, box.Max.X, mid+max(1, height/60)), card)
 	}
 	if extra > 0 {
-		r.tessLine(image.Rect(b.Max.X-extra, y+height/2, b.Max.X, y+height), suffix, extra/2, false, p.sub)
+		right := x + width + dx
+		note := image.Rect(right+gap, y, right+extra, y+height)
+		if side {
+			lang := screenLang()
+			day := locale.Weekday(now, lang)
+			if note.Dx() < 112 {
+				day = locale.ShortWeekday(now, lang)
+			}
+			if suffix != "" {
+				r.tessLine(tessBand(note, 0, 30), suffix, min(64, leg/7), true, p.text)
+				note = tessBand(note, 30, 100)
+			}
+			line := min(72, note.Dy()/4)
+			r.tessLine(tessBand(note, 10, 50), day, line, true, p.text)
+			r.tessLine(tessBand(note, 50, 90), locale.ShortMonthDay(now, lang), line, false, p.sub)
+		} else {
+			r.tessLine(tessBand(note, 50, 100), suffix, extra/2, false, p.sub)
+		}
 	}
 	if footer > 0 {
 		y += height + dy

@@ -37,3 +37,23 @@ func TestTesseraClockDialDate(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraClockFlipDate(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, h24 := range []bool{true, false} {
+		for _, size := range []image.Point{{1224, 699}, {594, 454}, {218, 208}, {594, 209}, {276, 204}} {
+			b := image.Rectangle{Max: size}
+			change := clockChanges(t, b, "flip", h24, 24*time.Hour)
+			if size.X == 276 {
+				if !change.Empty() {
+					t.Errorf("crowded single tile added a date at %v", change)
+				}
+				continue
+			}
+			minute := clockChanges(t, b, "flip", h24, time.Minute)
+			if change.Empty() || minute.Empty() || !change.In(b) || change.Min.Y <= minute.Max.Y && change.Min.X <= minute.Max.X {
+				t.Errorf("want a date below or beside flip panels at %v (24h=%t), got %v", size, h24, change)
+			}
+		}
+	}
+}
