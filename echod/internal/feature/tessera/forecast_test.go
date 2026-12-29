@@ -36,3 +36,21 @@ func TestTesseraForecastSelection(t *testing.T) {
 		t.Error("showed a stale forecast")
 	}
 }
+
+func TestMalformedForecastLeavesOtherRangeIntact(t *testing.T) {
+	for _, c := range []struct{ extra, day, hour string }{
+		{`{"days":[{"h":"bad"}],"hours":[{"t":"12:00","h":1}]}`, "", "12:00"},
+		{`{"days":[{"d":"Mo","h":2}],"hours":false}`, "Mo", ""},
+	} {
+		p := describe(Tile{Entity: "weather.demo", State: "sunny", X: json.RawMessage(c.extra)}, options{}, "en")
+		first := func(days []Day) string {
+			if len(days) == 0 {
+				return ""
+			}
+			return days[0].Name
+		}
+		if w := p.Weather; w == nil || first(w.Daily) != c.day || first(w.Hours) != c.hour {
+			t.Errorf("%s gave %+v", c.extra, w)
+		}
+	}
+}

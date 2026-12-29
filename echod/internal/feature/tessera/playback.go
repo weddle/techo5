@@ -93,8 +93,7 @@ func CurrentPlayer(i int, entity, revision string) (Placed, bool) {
 	return p, p.Media != nil && !p.Passive
 }
 
-func playback(t Tile, o options, a map[string]any, lang string) *Playback {
-	x := attrs(t.X)
+func playback(t Tile, o options, a, x map[string]any, lang string) *Playback {
 	p := &Playback{
 		State: stateWords(lang, "media_player", t.State),
 		Auto:  o.Sub == "" || o.Sub == "auto", Full: o.Size == "full",

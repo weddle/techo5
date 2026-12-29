@@ -17,7 +17,16 @@ type WeatherReading struct {
 }
 
 func weatherCard(x json.RawMessage, a map[string]any, numbers NumberFormat) *WeatherCard {
-	w := &WeatherCard{Daily: days(x), Hours: hours(x)}
+	w := &WeatherCard{}
+	if len(x) != 0 {
+		var data struct{ Days, Hours []dayWire }
+		if json.Unmarshal(x, &data) == nil {
+			w.Daily, w.Hours = forecast(data.Days, false), forecast(data.Hours, true)
+		} else {
+			// A malformed range must not hide the other one.
+			w.Daily, w.Hours = days(x), hours(x)
+		}
+	}
 	// Units follow the originating weather service, including °F and
 	// imperial measurements. Do not substitute the sky animation inputs.
 	read := func(field, icon, unit string) {

@@ -447,6 +447,9 @@ func Place(l *Layout, columns, rows int) View {
 // on Page for bar_value updates and omit invisible entries only in the view.
 // A deliberately empty page bar still counts as configured.
 func barItems(raw json.RawMessage, now time.Time) []BarItem {
+	if len(raw) == 0 {
+		return nil
+	}
 	var entries []json.RawMessage
 	if json.Unmarshal(raw, &entries) != nil {
 		return nil
@@ -478,6 +481,9 @@ func barItems(raw json.RawMessage, now time.Time) []BarItem {
 		default:
 			continue // unsupported local status or plugin
 		}
+		if out == nil {
+			out = make([]BarItem, 0, len(entries))
+		}
 		out = append(out, it)
 	}
 	return out
@@ -485,6 +491,9 @@ func barItems(raw json.RawMessage, now time.Time) []BarItem {
 
 // swatch is a background's name, empty for none and for the add-on's own choice.
 func swatch(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
 	var s string
 	if json.Unmarshal(raw, &s) != nil || s == "auto" || s == "none" {
 		return ""
@@ -499,7 +508,7 @@ func iconName(raw json.RawMessage) (string, bool) {
 		return "", false
 	}
 	var n int64
-	if json.Unmarshal(raw, &n) == nil && n > 0 {
+	if raw[0] != '"' && json.Unmarshal(raw, &n) == nil && n > 0 {
 		return mdi.Name(rune(n))
 	}
 	var s string
@@ -520,13 +529,14 @@ func iconName(raw json.RawMessage) (string, bool) {
 // extras (x.s). Auto, or nothing, leaves the line worked out here, and so does a value that is a moment in
 // time, which comes as seconds (x.sm). A reading's value is the reading itself, so the caller
 // leaves a reading's tile as it is.
-func chosenSub(choice string, x map[string]any) (string, bool) {
+func chosenSub(choice string, raw json.RawMessage) (string, bool) {
 	switch {
 	case choice == "none":
 		return "", true
 	case strings.HasPrefix(choice, "text:"):
 		return strings.TrimPrefix(choice, "text:"), true
 	case strings.HasPrefix(choice, "attr:"):
+		x := attrs(raw)
 		if _, at := num(x, "sm"); !at {
 			return str(x, "s"), true
 		}
@@ -536,6 +546,9 @@ func chosenSub(choice string, x map[string]any) (string, bool) {
 
 // attrs is a tile's attributes, decoded.
 func attrs(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 || string(raw) == `{}` {
+		return map[string]any{}
+	}
 	var m map[string]any
 	if json.Unmarshal(raw, &m) != nil || m == nil {
 		return map[string]any{}
@@ -604,14 +617,16 @@ func PageOf(entity string) (int, bool) {
 // it.
 func describe(t Tile, o options, lang string) Placed {
 	numbers := t.numbers
+	d := domain(t.Entity)
 	a := attrs(t.A)
-	if domain(t.Entity) == "media_player" && str(a, "media_artist") == "" {
-		// The artist comes with the extras, as the media card's does.
-		if artist := str(attrs(t.X), "artist"); artist != "" {
+	var media map[string]any
+	if d == "media_player" {
+		// The tile, cover and player share this report for this draw only.
+		media = attrs(t.X)
+		if artist := str(media, "artist"); artist != "" && str(a, "media_artist") == "" {
 			a["media_artist"] = artist
 		}
 	}
-	d := domain(t.Entity)
 	p := Placed{Entity: t.Entity, Name: t.Name, Display: o.Display, Background: swatch(o.Background), Numbers: numbers}
 	if p.Name == "" {
 		p.Name = str(a, "friendly_name")
@@ -653,8 +668,10 @@ func describe(t Tile, o options, lang string) Placed {
 	p.Reading = d == "sensor" || d == "input_number" || d == "number" || d == "weather"
 	// A tile whose entity is unavailable says so, whatever line was chosen: words of the owner's own
 	// ("Front door locked") would say something Home Assistant no longer knows.
-	if line, ok := chosenSub(o.Sub, attrs(t.X)); ok && !p.Reading && !p.Gone {
-		p.Value = line
+	if !p.Reading && !p.Gone && t.Entity != "screen.button" {
+		if line, ok := chosenSub(o.Sub, t.X); ok {
+			p.Value = line
+		}
 	}
 	press := plan(t, o)
 	p.Taps, p.Detail = press.active(), press.detail
@@ -684,13 +701,13 @@ func describe(t Tile, o options, lang string) Placed {
 	if d == "media_player" && !p.Gone && state != "off" && state != "standby" {
 		// As Home Assistant's own media card has it: the picture of what it plays, has paused or has
 		// stopped on (Music Assistant and Sonos players go idle on a pause).
-		p.Cover = coverMark(a, attrs(t.X))
+		p.Cover = coverMark(a, media)
 	}
 	if !p.Passive && o.Display != "watch" {
 		p.Controls = controlRows(d, o.Controls)
 	}
 	if d == "media_player" && !p.Gone && o.Display != "favorite" && o.Display != "watch" {
-		p.Media = playback(t, o, a, lang)
+		p.Media = playback(t, o, a, media, lang)
 		if p.Media.Full {
 			p.Controls = p.fullPlayerRows(t, o)
 		}
@@ -717,12 +734,11 @@ func describe(t Tile, o options, lang string) Placed {
 			p.Controls = nil
 			// A speaker's other track is not the favorite. Only fp explicitly
 			// links this tile to the player's current item.
-			x := attrs(t.X)
-			if playing, _ := num(x, "fp"); playing != 1 {
+			if playing, _ := num(media, "fp"); playing != 1 {
 				p.On, p.Cover = false, ""
 				if !p.Gone && (o.Sub == "" || o.Sub == "auto") {
-					p.Value = str(x, "fk")
-					if speaker := str(x, "fo"); speaker != "" {
+					p.Value = str(media, "fk")
+					if speaker := str(media, "fo"); speaker != "" {
 						if p.Value != "" {
 							p.Value += " · "
 						}
@@ -746,7 +762,7 @@ func describe(t Tile, o options, lang string) Placed {
 		// Neither its entity ID nor the protocol state "ok" is its label.
 		if !p.Gone {
 			p.Name = t.Name
-			p.Value, _ = chosenSub(o.Sub, attrs(t.X))
+			p.Value, _ = chosenSub(o.Sub, t.X)
 		}
 	}
 	if !ok {
@@ -1118,9 +1134,29 @@ func withLevel(raw json.RawMessage, entity string, v float64) json.RawMessage {
 	return b
 }
 
+// The supported rows are fixed. Only the result belongs to an individual tile.
+var drawnControls = map[string][]string{
+	"climate":      {"setpoint", "mode"},
+	"media_player": {"volume", "playback"},
+	"cover":        {"buttons", "position", "tilt"},
+	"timer":        {"buttons"}, "vacuum": {"buttons"},
+	"number": {"stepper", "slider"}, "input_number": {"stepper", "slider"},
+	"select": {"stepper"}, "input_select": {"stepper"},
+	"water_heater": {"setpoint", "mode"},
+	"humidifier":   {"setpoint", "mode", "slider", "toggle"},
+	"automation":   {"run", "toggle"}, "switch": {"toggle"}, "remote": {"toggle"}, "input_boolean": {"toggle"},
+	"scene": {"run"}, "script": {"run"}, "button": {"run"}, "input_button": {"run"},
+	"light": {"brightness", "toggle", "presets"},
+	"fan":   {"speed", "toggle"},
+}
+
 // controlRows are the rows a card's controls (its option, as the add-on resolved it for the card's
 // size) come to, of those drawn here. A pair is its two rows.
 func controlRows(domain, key string) []string {
+	drawn := drawnControls[domain]
+	if key == "" || len(drawn) == 0 {
+		return nil
+	}
 	var rows []string
 	switch key {
 	case "setpoint_mode":
@@ -1140,26 +1176,13 @@ func controlRows(domain, key string) []string {
 	default:
 		rows = []string{key}
 	}
-	drawn := map[string][]string{
-		"climate":      {"setpoint", "mode"},
-		"media_player": {"volume", "playback"},
-		"cover":        {"buttons", "position", "tilt"},
-		"timer":        {"buttons"}, "vacuum": {"buttons"},
-		"number": {"stepper", "slider"}, "input_number": {"stepper", "slider"},
-		"select": {"stepper"}, "input_select": {"stepper"},
-		"water_heater": {"setpoint", "mode"},
-		"humidifier":   {"setpoint", "mode", "slider", "toggle"},
-		"automation":   {"run", "toggle"}, "switch": {"toggle"}, "remote": {"toggle"}, "input_boolean": {"toggle"},
-		"scene": {"run"}, "script": {"run"}, "button": {"run"}, "input_button": {"run"},
-		"light": {"brightness", "toggle", "presets"},
-		"fan":   {"speed", "toggle"},
-	}[domain]
 	var out []string
 	for _, r := range rows {
-		for _, d := range drawn {
-			if r == d {
-				out = append(out, r)
+		if slices.Contains(drawn, r) {
+			if out == nil {
+				out = make([]string, 0, len(rows))
 			}
+			out = append(out, r)
 		}
 	}
 	return out
@@ -1243,7 +1266,7 @@ func days(raw json.RawMessage) []Day {
 	if len(raw) == 0 || json.Unmarshal(raw, &x) != nil {
 		return nil
 	}
-	return forecast(x.Days)
+	return forecast(x.Days, false)
 }
 
 func hours(raw json.RawMessage) []Day {
@@ -1251,16 +1274,16 @@ func hours(raw json.RawMessage) []Day {
 	if json.Unmarshal(raw, &x) != nil {
 		return nil
 	}
-	for i := range x.Hours {
-		x.Hours[i].D = x.Hours[i].T
-	}
-	return forecast(x.Hours)
+	return forecast(x.Hours, true)
 }
 
-func forecast(items []dayWire) []Day {
+func forecast(items []dayWire, hourly bool) []Day {
 	var out []Day
 	for _, w := range items {
 		d := Day{Name: w.D, Condition: w.C, Icon: weatherIcon(w.C)}
+		if hourly {
+			d.Name = w.T
+		}
 		if w.H != nil {
 			d.High, d.HasHigh = *w.H, true
 		}
@@ -1271,6 +1294,9 @@ func forecast(items []dayWire) []Day {
 			d.Chance, d.HasChance = *w.P, true
 		}
 		if d.Condition != "" || d.HasHigh || d.HasLow || d.HasChance {
+			if out == nil {
+				out = make([]Day, 0, len(items))
+			}
 			out = append(out, d)
 		}
 	}

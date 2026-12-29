@@ -963,3 +963,26 @@ func TestALitLightCarriesItsColor(t *testing.T) {
 		}
 	}
 }
+
+func TestControlRowsAreLocalToTheTile(t *testing.T) {
+	if n := testing.AllocsPerRun(20, func() { controlRows("sensor", "") }); n != 0 {
+		t.Errorf("empty control lookup allocated %.0f times", n)
+	}
+	rows := controlRows("climate", "setpoint_mode")
+	if len(rows) != 2 {
+		t.Fatalf("climate rows = %v", rows)
+	}
+	rows[0] = "toggle"
+	for _, c := range []struct{ domain, key, want string }{
+		{"climate", "setpoint_mode", "setpoint mode"},
+		{"climate", "toggle", ""},
+		{"vacuum", "floor_wood", "buttons"},
+		{"timer", "floor_wood", ""},
+		{"timer", "buttons_tilt", "buttons"},
+		{"cover", "buttons_tilt", "buttons tilt"},
+	} {
+		if got := strings.Join(controlRows(c.domain, c.key), " "); got != c.want {
+			t.Errorf("%s %s: %q, want %q", c.domain, c.key, got, c.want)
+		}
+	}
+}

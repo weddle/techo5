@@ -35,3 +35,20 @@ func TestTheChosenSecondLineIsShown(t *testing.T) {
 		}
 	}
 }
+
+func TestUnusedSubtitleSkipsExtras(t *testing.T) {
+	for _, c := range []struct{ entity, state, sub string }{
+		{"switch.hall", "on", "auto"},
+		{"switch.hall", "on", "text:Hall"},
+		{"switch.hall", "unavailable", "attr:room"},
+		{"sensor.hall", "8", "attr:room"},
+	} {
+		tile := Tile{Entity: c.entity, State: c.state}
+		read := func() { describe(tile, options{Sub: c.sub}, "en") }
+		empty := testing.AllocsPerRun(20, read)
+		tile.X = json.RawMessage(`{"s":"Room","data":[{"n":1},{"n":2},{"n":3}]}`)
+		if extra := testing.AllocsPerRun(20, read); extra > empty {
+			t.Errorf("%s %s %s: unused extras cost %.0f allocations", c.entity, c.state, c.sub, extra-empty)
+		}
+	}
+}
