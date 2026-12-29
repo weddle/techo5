@@ -17,6 +17,12 @@ const (
 	lampPartPage
 	lampPartMember
 	lampPartMemberPower
+	lampPartSettings
+	lampPartSetting
+	lampPartNumber
+	lampPartSettingPage
+	lampPartOption
+	lampPartConfirm
 )
 
 // Each opening owns a new color sheet. Hit zones only belong to that
@@ -26,11 +32,14 @@ type lampSession struct {
 	ref   tessera.LampRef
 	// Every subpage holds the original parent and the first row's
 	// opaque roster token. A replacement list cannot inherit a touch.
-	parent, first tessera.LampRef
-	listing       bool
-	page          int
-	moving        int
-	value         int
+	parent, first         tessera.LampRef
+	listing               bool
+	settings              bool
+	picker                *tessera.LampPicker
+	row, chosen, listPage int
+	page                  int
+	moving                int
+	value                 int
 }
 
 type lampView struct {
@@ -38,6 +47,10 @@ type lampView struct {
 	tile       tessera.Placed
 	members    []tessera.LampMember
 	parentName string
+	menu       *tessera.LampSettings
+	choices    tessera.LampChoices
+	preview    int
+	number     float64
 }
 
 func (d *Display) openTessLamp(t *dashTile) {
@@ -60,7 +73,7 @@ func (d *Display) openTessLamp(t *dashTile) {
 
 func (d *Display) lampFrame(s *scene) {
 	d.mu.Lock()
-	session := d.tessLamp
+	session, drag := d.tessLamp, d.dashDrag
 	d.mu.Unlock()
 	if session.owner != s.dashColor {
 		return
@@ -71,12 +84,23 @@ func (d *Display) lampFrame(s *scene) {
 		v.members = session.parent.Members()
 		if session.listing {
 			ok = session.sameList(v.members)
+		} else {
+			v.menu = session.ref.Settings()
+			if session.settings {
+				v.choices = session.picker.Choices()
+				if z := drag.lampDown; drag.down && z.kind == lampPartNumber && z.lamp == session.owner {
+					if next, valid := settingAt(v.menu, z, int(drag.value)); valid {
+						v.preview, v.number = int(z.value)+1, next
+					}
+				}
+			}
 		}
 	} else if ok {
 		parent, exists := session.parent.Read()
 		v.parentName, ok = parent.Name, exists
 	}
 	if !ok {
+		session.picker.Close()
 		d.mu.Lock()
 		if d.dashColor == session.owner {
 			d.dashColor = nil
@@ -104,16 +128,20 @@ func (d *Display) keepLampKey(x, y int) {
 			z.lamp = d.dashColor
 		}
 		d.dashDrag.lampDown = z
+		if z.kind == lampPartNumber {
+			d.dashDrag.value = float64(x)
+		}
 	}
 }
 
 func (d *Display) cancelLampKey(x, y int) bool {
 	d.mu.Lock()
 	dr, c := d.dashDrag, d.dashColor
+	settings := d.tessLamp.settings && d.tessLamp.owner == c
 	d.mu.Unlock()
 	a := dr.lampDown
 	if a.lamp == nil {
-		return false
+		return settings && c != nil
 	}
 	cancel := c != a.lamp
 	if !cancel && dr.slider == nil {
@@ -141,15 +169,20 @@ func (d *Display) lampTap(owner *dashboard.LightColor, z colorZone, x, y int, in
 	}
 	session := d.tessLamp
 	ref := session.ref
-	if !in || z.kind == colorPartDone && z.lamp == owner && !session.listing && ref == session.parent {
+	if !in || z.kind == colorPartDone && z.lamp == owner && !session.settings && !session.listing && ref == session.parent {
 		d.dashColor = nil
 		d.tessLamp = lampSession{}
 		d.mu.Unlock()
+		session.picker.Close()
 		d.wake()
 		return true
 	}
 	d.mu.Unlock()
 	if z.lamp != owner {
+		return true
+	}
+	if session.settings || z.kind == lampPartSettings {
+		d.lampSettingTap(session, z, x)
 		return true
 	}
 	if session.listing || z.kind == lampPartMembers || z.kind == colorPartDone {
@@ -211,6 +244,10 @@ func (d *Display) lampNavigate(s lampSession, z colorZone) {
 	default:
 		return
 	}
+	d.swapLampPage(s)
+}
+
+func (d *Display) swapLampPage(s lampSession) {
 	d.mu.Lock()
 	if d.dashColor == s.owner && d.tessLamp.owner == s.owner {
 		// New owner for every transition, even between pages of

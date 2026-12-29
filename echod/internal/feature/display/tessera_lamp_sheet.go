@@ -95,6 +95,10 @@ func (v *lampView) rows() ([]lampRow, tessera.Placed) {
 // Keep the controls on screen even on short, wide Panels. A row gets
 // its own hit rectangle, including the name above the track.
 func (r *renderer) tessLampSheet(v *lampView) {
+	if v.settings {
+		r.tessLampSettings(v)
+		return
+	}
 	if v.listing {
 		r.tessLampList(v)
 		return
@@ -154,8 +158,15 @@ func (r *renderer) tessLampSheet(v *lampView) {
 	r.tessKeyIcon("power", power, header*3/5, ink)
 	add(power, lampPartKey, key)
 	name := image.Rect(back.Max.X+gap, top.Min.Y, power.Min.X-gap, top.Max.Y)
+	if v.menu != nil {
+		key := image.Rect(name.Max.X-header, name.Min.Y, name.Max.X, name.Max.Y)
+		r.roundFill(key, float64(header)/2, control, control)
+		r.tessKeyIcon("tune", key, header*3/5, p.text)
+		add(key, lampPartSettings, lampMenuKey(v.menu, 0))
+		name.Max.X = key.Min.X - gap
+	}
 	if len(v.members) > 0 {
-		w := min(name.Dx()/3, header*2)
+		w := min(max(tessMinKey, name.Dx()/3), header*2)
 		key := image.Rect(name.Max.X-w, name.Min.Y, name.Max.X, name.Max.Y)
 		r.roundFill(key, float64(header)/2, control, control)
 		icon := key

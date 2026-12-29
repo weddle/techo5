@@ -1001,7 +1001,7 @@ func (d *Display) tessHold(x, y int) {
 // the page follows when it lifts.
 func (d *Display) tessMove(x, y int) {
 	if d.colorOpen() {
-		if d.playerMove(x, y) {
+		if d.playerMove(x, y) || d.lampNumberDrag(x, y, false) {
 			return
 		}
 		d.drawnMove(x, y)
@@ -1061,7 +1061,7 @@ func (d *Display) tessRelease(x, y int) {
 	if d.tessAccentRelease(x, y) {
 		return
 	}
-	if d.playerRelease(x, y) || d.cancelLampKey(x, y) {
+	if d.playerRelease(x, y) || d.lampNumberDrag(x, y, true) || d.cancelLampKey(x, y) {
 		return
 	}
 	if d.colorOpen() {
