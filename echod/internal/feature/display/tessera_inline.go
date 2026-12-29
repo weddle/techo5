@@ -15,6 +15,7 @@ import (
 // large panel. Plan from the painted rectangle, not the cell count. The
 // smallest dense grids keep a 24px key or a disclosure to the full controls.
 const tessMinKey = 24
+const tessMinModeKey = 54
 const tessMore = "control-details"
 
 type inlineRow struct {
@@ -117,7 +118,7 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 		if g.count > 1 {
 			key := tessMinKey
 			if kind == "mode" {
-				key = 54
+				key = tessMinModeKey
 			}
 			cols := max(1, (width+gap)/(key+gap))
 			if !side && b.Dy() >= 3*b.Dx() && body.Dy() >= 60*(g.count+len(rows)-1) {
@@ -311,10 +312,58 @@ func tessKeyGap(at image.Rectangle, n int) int {
 	return gap
 }
 
+// Equal keys normally fit. On a compact thermostat a long mode name
+// (Heat/Cool) can be cut off while a short one (Off) has room to spare.
+// Only redistribute when a label would hit tessLabel's ellipsis threshold.
+// Preserve the minimum touch width and all the gaps between the keys.
+func (r *paint) tessClimateWidths(labels []string, w, gap, px int) ([]int, int) {
+	if len(labels) < 2 || w < tessMinModeKey {
+		return nil, px
+	}
+	floor := max(12, min(16, px*2/3)) &^ 1
+	face := r.textFacePx(false, floor)
+	room := w - 2*min(gap, w/8)
+	fits := true
+	for _, label := range labels {
+		if r.width(face, label) > room {
+			fits = false
+			break
+		}
+	}
+	if fits {
+		return nil, px
+	}
+	widths := make([]int, len(labels))
+	for _, size := range [...]int{28, 24, 22, 20, 18, 16, 14, 12} {
+		if size > max(12, px) {
+			continue
+		}
+		face := r.textFacePx(false, size)
+		if face == nil {
+			continue
+		}
+		spare := len(labels) * w
+		for i, label := range labels {
+			widths[i] = max(tessMinModeKey, r.width(face, label)+2*min(6, gap))
+			spare -= widths[i]
+		}
+		if spare < 0 {
+			continue
+		}
+		for i := range widths {
+			extra := spare / (len(widths) - i)
+			widths[i] += extra
+			spare -= extra
+		}
+		return widths, size
+	}
+	return nil, px
+}
+
 func (g inlineRow) fit(at image.Rectangle) int {
 	target := tessMinKey
 	if g.kind == "mode" {
-		target = 54
+		target = tessMinModeKey
 	}
 	gap := tessKeyGap(at, g.count)
 	return max(1, (at.Dx()+gap)/(target+gap))

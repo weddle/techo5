@@ -803,20 +803,31 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		if w < 1 {
 			return nil
 		}
+		labels := t.Modes
+		px := min(28, a.Dy()*5/12)
+		var widths []int
+		if tesseraDomain(t.Entity) == "climate" {
+			labels = make([]string, n)
+			for j, m := range t.Modes {
+				labels[j] = climateWord(m)
+			}
+			widths, px = r.tessClimateWidths(labels, w, gap, px)
+		}
 		var zones []dashTile
-		for j, m := range t.Modes[:n] {
-			at := image.Rect(a.Min.X+j*(w+gap), a.Min.Y, a.Min.X+j*(w+gap)+w, a.Max.Y)
+		x := a.Min.X
+		for j, m := range t.Modes {
+			pad := min(gap, w/8)
+			if widths != nil {
+				w, pad = widths[j], min(6, gap)
+			}
+			at := image.Rect(x, a.Min.Y, x+w, a.Max.Y)
+			x = at.Max.X + gap
 			c, tc := key, pal.text
 			if m == t.Selected || t.Selected == "" && m == "off" {
 				c, tc = pal.accent, pal.bg
 			}
-			r.roundFill(at, float64(at.Dy())/2, c, c)
-			label := m
-			if tesseraDomain(t.Entity) == "climate" {
-				label = climateWord(m)
-			}
-			pad := min(gap, w/8)
-			r.tessLine(image.Rect(at.Min.X+pad, at.Min.Y, at.Max.X-pad, at.Max.Y), label, min(28, at.Dy()*5/12), false, tc)
+			r.roundFill(at, float64(min(at.Dx(), at.Dy()))/2, c, c)
+			r.tessLine(image.Rect(at.Min.X+pad, at.Min.Y, at.Max.X-pad, at.Max.Y), labels[j], px, false, tc)
 			zones = append(zones, zone(at, "mode:"+m))
 		}
 		return zones
