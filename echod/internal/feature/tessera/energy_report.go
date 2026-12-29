@@ -8,7 +8,8 @@ import (
 // EnergyReport is one read-only recorder answer. Statistics identifiers used
 // to open a row stay private. Never use the name, index or icon as a target.
 type EnergyReport struct {
-	periodKnown bool
+	periodKnown   bool
+	missingTotals uint8
 	EnergyDay
 	Name       string           `json:"name"`
 	Start      int64            `json:"t0"`
@@ -45,6 +46,20 @@ type EnergyRow struct {
 type BatteryReading struct {
 	Name              string
 	Percent, Capacity *float64
+}
+
+// SourceTotal distinguishes a measured zero from a missing total or
+// a source with no recorder readings anywhere in this period.
+func (e *EnergyReport) SourceTotal(i int) *float64 {
+	if i < 0 || i >= len(e.Totals) || i >= len(e.Series) || e.missingTotals&(1<<i) != 0 {
+		return nil
+	}
+	for _, v := range e.Series[i] {
+		if v != nil {
+			return &e.Totals[i]
+		}
+	}
+	return nil
 }
 
 func energyStat(id string) bool {
@@ -108,12 +123,13 @@ func decodeEnergy(raw []byte, q energyQuery, view uint32) *EnergyReport {
 		View                  uint32
 		What, Span, ID, Error string
 		Back                  *int
-		Offset                *int64   `json:"o"`
-		Current               *int     `json:"now"`
-		Page                  *int     `json:"pg"`
-		Tracked               *float64 `json:"t"`
-		Untracked             *float64 `json:"x"`
-		Max                   *float64 `json:"max"`
+		Totals                []*float64 `json:"tot"`
+		Offset                *int64     `json:"o"`
+		Current               *int       `json:"now"`
+		Page                  *int       `json:"pg"`
+		Tracked               *float64   `json:"t"`
+		Untracked             *float64   `json:"x"`
+		Max                   *float64   `json:"max"`
 		Per                   int
 		Devices               []struct {
 			ID     string          `json:"e"`
@@ -162,13 +178,19 @@ func decodeEnergy(raw []byte, q energyQuery, view uint32) *EnergyReport {
 		}
 		return e
 	}
-	if !e.validBars(n) || len(e.Totals) != len(e.Series) {
+	if !e.validBars(n) || len(m.Totals) != len(e.Series) {
 		return nil
 	}
-	for _, v := range e.Totals {
-		if !energyNumber(&v, 1e12) {
+	e.Totals = make([]float64, len(m.Totals))
+	for i, v := range m.Totals {
+		if !energyNumber(v, 1e12) {
 			return nil
 		}
+		if v == nil {
+			e.missingTotals |= 1 << i
+			continue
+		}
+		e.Totals[i] = *v
 	}
 	if q.what != "storage" {
 		return e

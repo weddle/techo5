@@ -182,3 +182,11 @@ func TestEnergyOverviewScope(t *testing.T) {
 		})
 	}
 }
+
+func TestEnergyOverviewNullTotals(t *testing.T) {
+	raw := "{\"view\":2," + strings.Replace(usageReport, "[1,3]", "[null,0]", 1) + "}"
+	d := decodeEnergy([]byte(raw), energyQuery{what: "usage", span: "week"}, 2)
+	if d == nil || d.SourceTotal(0) != nil || d.SourceTotal(1) == nil || *d.SourceTotal(1) != 0 {
+		t.Fatal("missing and explicit zero combined")
+	}
+}

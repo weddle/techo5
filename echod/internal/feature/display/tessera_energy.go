@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strconv"
 	"time"
 
@@ -320,7 +321,7 @@ func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick in
 		times = tessBand(area, 50, 66)
 		foot = tessBand(area, 66, 100)
 	}
-	c.energyLegend(foot, a)
+	c.energyLegend(foot, a, pick)
 	peak := c.energyBars(plot, &d.EnergyDay, p, p.card, storage, pick, d.Charge)
 	c.hit(plot, historyCursor)
 	if peak > 0 && area.Dx() >= 448 && plot.Dy() >= 105 && pick < 0 && a.What != "device" && len(d.Forecast) == 0 {
@@ -348,14 +349,66 @@ func (c *tessInfo) energyGraph(b image.Rectangle, a *tessera.EnergyView, pick in
 	}
 }
 
-func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView) {
+// Shares describe the measured layers in the current legend. Forecasts
+// and device consumption have their own scopes and never enter the mix.
+func energyMix(a *tessera.EnergyView, pick int) ([]*float64, float64) {
+	d := a.Report
+	measured := make([]*float64, len(d.Sources))
+	complete := !a.Loading && !a.TimedOut && (a.What == "usage" || a.What == "solar") && (pick >= 0 || d.Total != nil && *d.Total > 0)
+	sum := 0.
+	for i, key := range d.Sources {
+		if pick < 0 {
+			measured[i] = d.SourceTotal(i)
+		} else if i < len(d.Series) && pick < len(d.Series[i]) {
+			measured[i] = d.Series[i][pick]
+		}
+		if pick < 0 && i > 0 && measured[i] != nil {
+			// A share would silently count gaps as zero if only one
+			// layer had a reading in a particular interval.
+			for j, v := range d.Series[i] {
+				if j >= len(d.Series[0]) || (v == nil) != (d.Series[0][j] == nil) {
+					complete = false
+					break
+				}
+			}
+		}
+		if measured[i] == nil || slices.Contains(d.Sources[:i], key) {
+			complete = false
+			continue
+		}
+		sum += *measured[i]
+	}
+	if !complete {
+		sum = 0
+	}
+	return measured, sum
+}
+
+func energyFraction(v, total float64) string {
+	if total <= 0 {
+		return ""
+	}
+	if v > 0 && v < total/100 {
+		return "<1%"
+	}
+	if v < total && v > total*.99 {
+		return ">99%"
+	}
+	return energyPercent(v / total * 100)
+}
+
+func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView, pick int) {
 	d, p := a.Report, c.pal
 	type entry struct {
 		name  string
-		value float64
+		value *float64
 		ink   color.RGBA
 	}
 	var entries []entry
+	if a.What != "usage" && a.What != "solar" {
+		pick = -1
+	}
+	values, sum := energyMix(a, pick)
 	for k, key := range d.Sources {
 		label := key
 		if a.What == "storage" && key == "battery" {
@@ -375,29 +428,61 @@ func (c *tessInfo) energyLegend(b image.Rectangle, a *tessera.EnergyView) {
 				}
 			}
 			if n > 0 {
-				entries = []entry{{"average", sum / float64(n), ink}, {"peak", best, p.text}}
+				entries = []entry{{"average", new(sum / float64(n)), ink}, {"peak", &best, p.text}}
 			}
 			break
 		}
-		entries = append(entries, entry{label, d.Totals[k], ink})
+		entries = append(entries, entry{label, values[k], ink})
 	}
 	if len(d.Forecast) > 0 {
-		sum := 0.
-		for _, v := range d.Forecast {
-			sum += v
+		forecast := 0.
+		if pick >= 0 && pick < len(d.Forecast) {
+			forecast = d.Forecast[pick]
+		} else {
+			for _, v := range d.Forecast {
+				forecast += v
+			}
 		}
-		entries = append(entries, entry{"forecast", sum, p.sub})
+		entries = append(entries, entry{"forecast", &forecast, p.sub})
+	}
+	shares := sum > 0 && b.Dx() >= len(entries)*104 && b.Dy() >= 46
+	if shares && len(values) > 1 {
+		// Accumulate at full precision so rounding never inflates a tiny layer.
+		strip := b
+		strip.Max.Y = b.Min.Y + min(12, b.Dy()/10)
+		start, total := b.Min.X, 0.
+		for i, amount := range values {
+			total += *amount
+			end := b.Min.X + int(total/sum*float64(b.Dx()))
+			if end > start {
+				c.fillRect(image.Rect(start, b.Min.Y, end, strip.Max.Y), entries[i].ink)
+			}
+			start = end
+		}
+		b.Min.Y = strip.Max.Y + 2
 	}
 	for i, e := range entries {
 		cell := energyPart(b, i, len(entries), 2)
-		text := energyAmount(e.value)
+		name := energyWord(e.name)
+		text := "—"
+		if e.value != nil {
+			text = energyAmount(*e.value)
+		}
+		if shares && i < len(values) {
+			percentage := energyFraction(*e.value, sum)
+			if len(values) == 1 && (pick >= 0 || d.Total != nil && *d.Total == *e.value) {
+				text = percentage
+			} else {
+				name += " · " + percentage
+			}
+		}
 		if cell.Dy() < 32 {
 			if cell.Dx() >= 122 {
-				text = energyWord(e.name) + " " + text
+				text = name + " " + text
 			}
 			c.tessLine(cell, text, min(22, cell.Dy()*4/5), true, e.ink)
 		} else {
-			c.tessLine(tessBand(cell, 0, 50), energyWord(e.name), min(24, cell.Dy()/3), true, e.ink)
+			c.tessLine(tessBand(cell, 0, 50), name, min(24, cell.Dy()*2/5), true, e.ink)
 			c.tessLine(tessBand(cell, 50, 100), text, min(32, cell.Dy()*2/5), true, p.text)
 		}
 	}

@@ -63,3 +63,55 @@ func TestTesseraEnergyOverview(t *testing.T) {
 		})
 	}
 }
+
+func TestTesseraEnergyMix(t *testing.T) {
+	d := &tessera.EnergyReport{
+		EnergyDay: tessera.EnergyDay{Total: new(4.), Sources: []string{"solar", "return"}, Series: [][]*float64{{new(1.), new(0.), nil}, {new(1.), new(2.), nil}}, Forecast: []float64{9, 10, 11}},
+		Totals:    []float64{1, 3},
+	}
+	a := &tessera.EnergyView{What: "solar", Report: d}
+	v, sum := energyMix(a, -1)
+	if sum != 4 || *v[0] != 1 || *v[1] != 3 || energyFraction(*v[0], sum) != "25%" {
+		t.Fatal("forecast included in generation breakdown")
+	}
+	v, sum = energyMix(a, 0)
+	if sum != 2 || energyFraction(*v[0], sum) != "50%" || energyFraction(*v[1], sum) != "50%" {
+		t.Fatal("selected bucket still used period totals")
+	}
+	v, sum = energyMix(a, 1)
+	if sum != 2 || energyFraction(*v[0], sum) != "0%" || energyFraction(*v[1], sum) != "100%" {
+		t.Fatal("measured zero omitted")
+	}
+	v, sum = energyMix(a, 2)
+	if sum != 0 || v[0] != nil || v[1] != nil || energyFraction(0, sum) != "" {
+		t.Fatal("missing values rendered as zero")
+	}
+	d.Series[1] = []*float64{nil, nil, nil}
+	v, sum = energyMix(a, -1)
+	if sum != 0 || v[1] != nil || v[0] == nil {
+		t.Fatal("partial breakdown treated as complete")
+	}
+	d.Series[1][0] = new(0.)
+	if _, sum := energyMix(a, -1); sum != 0 {
+		t.Fatal("mismatched sample windows")
+	}
+	d.Series[1][1] = new(0.)
+	d.Totals = []float64{0, 0}
+	if _, sum := energyMix(a, -1); sum != 0 {
+		t.Fatal("zero source denominator")
+	}
+	d.Totals = []float64{1, 3}
+	d.Total = new(0.)
+	if _, sum := energyMix(a, -1); sum != 0 {
+		t.Fatal("zero headline denominator")
+	}
+	d.Total = new(4.)
+	d.Sources = []string{"grid", "grid"}
+	a.What = "usage"
+	if _, sum := energyMix(a, -1); sum != 0 {
+		t.Fatal("duplicate sources counted")
+	}
+	if energyFraction(.001, 1) != "<1%" || energyFraction(.999, 1) != ">99%" || energyAmount(.001) != "0.001 kWh" {
+		t.Fatal("tiny measured amounts rounded to zero or full scale")
+	}
+}

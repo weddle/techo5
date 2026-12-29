@@ -15,7 +15,12 @@ import (
 
 func energyAmount(v float64) string {
 	precision := 2
-	if v >= 100 {
+	if v > 0 && v < .001 {
+		return "<0.001 kWh"
+	}
+	if v > 0 && v < .01 {
+		precision = 3
+	} else if v >= 100 {
 		precision = 0
 	} else if v >= 10 {
 		precision = 1
