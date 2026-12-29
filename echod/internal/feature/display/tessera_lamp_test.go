@@ -153,10 +153,16 @@ func TestTesseraGlowOneInk(t *testing.T) {
 	r.card(b, p.rad, p.card)
 	r.tessGlow(b, tile, p, p.card, dashAdjusting{})
 	fill := r.dst.RGBAAt(20, 95)
-	if fill == p.card || colorContrast(p.text, fill) < 4.5 {
-		t.Errorf("low contrast on the filled half %v", fill)
+	if fill.R < 210 || fill.G < 160 || colorContrast(rgb(0x141518), fill) < 4.5 {
+		t.Errorf("dim or unreadable lamp fill %v", fill)
 	}
-	for _, area := range []image.Rectangle{image.Rect(0, 100, 150, 215), image.Rect(150, 100, 300, 215)} {
+	if edge := r.dst.RGBAAt(149, 95); edge.B <= fill.B || r.dst.RGBAAt(150, 95) != p.card {
+		t.Errorf("missing or misplaced highlight at half brightness")
+	}
+	tile.Lamp.Brightness = 25
+	r.card(b, p.rad, p.card)
+	r.tessGlow(b, tile, p, p.card, dashAdjusting{})
+	for _, area := range []image.Rectangle{image.Rect(0, 100, 75, 215), image.Rect(75, 100, 300, 215)} {
 		seen := false
 		for y := area.Min.Y; y < area.Max.Y && !seen; y++ {
 			for x := area.Min.X; x < area.Max.X; x++ {
@@ -260,6 +266,32 @@ func TestTesseraLampVisualTrack(t *testing.T) {
 			y := tc.travel.Min.Y + tc.travel.Dy()/2
 			if keys[0].tessSlide(image.Point{}, x, y) != float64(pct) || r.dst.RGBAAt(x, y) != p.active {
 				t.Errorf("thumb and mapped reading disagree at %d%% in %v", pct, tc.row)
+			}
+		}
+	}
+}
+
+func TestTesseraGlowColorRange(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 360, 240)
+	r := newRenderer(image.NewRGBA(b))
+	p := r.tessPalette()
+	for _, tile := range []tessera.Placed{{Kelvin: 2700}, {Kelvin: 5900}, {Color: rgb(0x0000ff)}} {
+		tile.On = true
+		tile.Lamp = &tessera.Lamp{Dim: true, Auto: true}
+		for _, level := range []int{1, 25, 50, 99} {
+			tile.Lamp.Brightness = level
+			clear(r.dst.Pix)
+			r.card(b, p.rad, p.card)
+			corner := r.dst.RGBAAt(0, 0)
+			r.tessGlow(b, tile, p, p.card, dashAdjusting{})
+			edge := (b.Dx()*level + 50) / 100
+			fill := r.dst.RGBAAt(1, 100)
+			if colorContrast(fill, rgb(0x141518)) < 4.5 || (fill.B > fill.R) != (tile.Color.A != 0) {
+				t.Errorf("wrong light color %v at %d%%", fill, level)
+			}
+			if r.dst.RGBAAt(0, 0) != corner || r.dst.RGBAAt(edge-1, 100) == p.card || r.dst.RGBAAt(edge, 100) != p.card {
+				t.Errorf("rounded fill escaped its bounds at %d%%", level)
 			}
 		}
 	}

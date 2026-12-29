@@ -52,8 +52,37 @@ func lampWords(t tessera.Placed, adj dashAdjusting, width int) string {
 	return t.Value
 }
 
-// Keep one ink across both sides of the moving edge. Toning the fill
-// toward the card preserves its hue without splitting a word or digit.
+// A narrow highlight inside the measured level gives the lamp a soft
+// edge without lighting any part of the unfilled track or its corners.
+func (r *paint) tessGlowFill(box image.Rectangle, edge int, p dashPal, t tessera.Placed) color.RGBA {
+	fill, ok := tessLightColor(t)
+	if !ok {
+		fill = lerp(p.active, rgb(0xffd4aa), .28)
+	}
+	white := rgb(0xffffff)
+	fill = lerp(fill, white, .30)
+	for i := 0; i < 6 && colorContrast(fill, rgb(0x141518)) < 5; i++ {
+		fill = lerp(fill, white, .12)
+	}
+	rad := r.cardRadius(box, p.rad)
+	r.roundFillClip(box, rad, edge, fill)
+	w := min(88, box.Dx()/5, edge-box.Min.X)
+	x0, y0, x1, y1 := rectF(box)
+	for x := edge - w; x < edge; x++ {
+		f := float64(x-edge+w+1) / float64(w)
+		for y := box.Min.Y; y < box.Max.Y; y++ {
+			a := .46 * f * f
+			if float64(min(y-box.Min.Y, box.Max.Y-1-y)) < rad {
+				a *= clamp01(.5 - rrDist(float64(x)+.5, float64(y)+.5, x0, y0, x1, y1, rad))
+			}
+			r.blendAt(x, y, white, a)
+		}
+	}
+	return fill
+}
+
+// Give each label one ink. If the level passes beneath it on a dark
+// card, shade just that label until it fits fully on the light side.
 func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
 	value := t.Value
 	level, moving := 0, false
@@ -74,16 +103,33 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		level = 100
 	}
 	edge := box.Min.X + (box.Dx()*min(100, max(0, level))+50)/100
-	fill := p.active
-	for i := 0; i < 12 && colorContrast(fill, p.text) < 4.5; i++ {
-		fill = lerp(fill, card, .12)
-	}
-	rad := r.cardRadius(box, p.rad)
-	r.roundFillClip(box, rad, edge, fill)
+	fill := r.tessGlowFill(box, edge, p, t)
 	pad := min(36, max(5, min(box.Dx(), box.Dy())/14))
 	b := box.Inset(pad)
 	if b.Empty() {
 		return
+	}
+	inkFor := func(area image.Rectangle, word string, px int, bold bool) color.RGBA {
+		if edge <= area.Min.X || colorContrast(fill, p.text) >= 4.5 {
+			return p.text
+		}
+		width := area.Dx()
+		if face := r.textFacePx(bold, px); face != nil {
+			width = min(width, r.width(face, word)+3)
+		}
+		if edge >= area.Min.X+width {
+			return rgb(0x141518)
+		}
+		c := readableOnTint(card, fill, p.text, .10)
+		gap := min(pad/2, max(3, px/7))
+		h := min(area.Dy(), px*4/3+gap*2)
+		if bold && width == area.Dx() {
+			h = area.Dy() // the name can wrap across the full heading
+		}
+		y := area.Min.Y + (area.Dy()-h)/2
+		bg := image.Rect(area.Min.X-gap, y, area.Min.X+width+gap, y+h)
+		r.roundFill(bg, float64(gap), c, c)
+		return p.text
 	}
 	head := tessBand(b, 0, 36)
 	if value == "" {
@@ -103,15 +149,17 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		head.Min.X = at.Max.X + max(3, d/5)
 	}
 	px := max(14, min(40, r.s(18), head.Dy()*3/4))
+	title := inkFor(head, t.Name, px, true)
 	// Allow a long name to wrap beside the bulb, above the live level.
 	if face := r.textFacePx(true, px); head.Dy() >= 48 && face != nil && r.width(face, t.Name) > head.Dx() {
-		r.tessEntityWords(head, tessera.Placed{Name: t.Name, Labels: t.Labels}, px, false, p.text, p.text)
+		r.tessEntityWords(head, tessera.Placed{Name: t.Name, Labels: t.Labels}, px, false, title, title)
 	} else {
-		r.tessLabel(head, t.Name, px, true, p.text, false)
+		r.tessLabel(head, t.Name, px, true, title, false)
 	}
 	if value != "" {
 		rest := tessBand(b, 47, 100)
-		r.tessLabel(rest, value, min(160, rest.Dy(), rest.Dx()/2), false, p.text, false)
+		px := min(128, rest.Dy(), max(32, rest.Dx()/4))
+		r.tessLabel(rest, value, px, false, inkFor(rest, value, px, false), false)
 	}
 }
 
