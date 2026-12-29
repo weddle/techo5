@@ -27,6 +27,7 @@ type ControlData struct {
 	Tilt           *Level
 	CoverInfo      *CoverReadings `json:"-"`
 	NoInline       bool
+	AutoCaption    bool `json:"-"`
 	Presets        []Preset
 	Run            *RunCard `json:"-"`
 	Robot          *VacuumTile
@@ -136,6 +137,7 @@ func (p *Placed) addKey(row, id, icon, service, next string, lit bool) {
 func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	d := domain(t.Entity)
 	p.Selected = t.State
+	p.AutoCaption = o.Sub == "" || o.Sub == "auto"
 	p.Unit = str(a, "unit_of_measurement")
 	p.NoInline = o.Inline == "none" || o.Display == "watch"
 	// A disabled tile can still show when it ran, but never gets keys.

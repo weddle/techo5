@@ -338,11 +338,13 @@ func (c *tessInfo) comfortRow(b image.Rectangle, row tessera.ComfortRow) {
 		if row.Kind == "mode" {
 			icon, shade := comfortMode(v.Value)
 			key.icon = icon
-			if shade != "" {
+			if tint, ok := swatches[c.p.Tile.Background]; ok {
+				c.pal.accent = tessLegible(tint, c.pal.card, c.pal)
+			} else if shade != "" {
 				c.pal.accent = tessLegible(swatches[shade], c.pal.card, c.pal)
 			}
 		}
-		if climate {
+		if climate || row.Kind == "mode" {
 			c.climateButton(at, key)
 		} else {
 			c.button(at, key)

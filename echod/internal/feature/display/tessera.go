@@ -813,6 +813,8 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		}
 		w := min(a.Dy()*3/2, max(min(tessMinKey, a.Dx()/3), a.Dx()/4))
 		down, up := image.Rect(a.Min.X, a.Min.Y, a.Min.X+w, a.Max.Y), image.Rect(a.Max.X-w, a.Min.Y, a.Max.X, a.Max.Y)
+		padding := min(10, max(1, a.Dx()/32))
+		space := image.Rect(down.Max.X+padding, a.Min.Y, up.Min.X-padding, a.Max.Y)
 		prev, next := "down", "up"
 		var label string
 		if len(t.Choices) > 0 && row == "stepper" {
@@ -827,24 +829,20 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 			if adj.entity == t.Entity && adj.kind == l.Kind {
 				v = adj.value
 			}
-			label = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, v)
+			if l.Kind == "temperature" {
+				// Keep the reported step precision. Omit the degree symbol
+				// first if even the smallest face would clip the value.
+				label = t.Numbers.Label(comfortNumber(v), "°")
+				if r.width(r.textFacePx(true, 12), label) > space.Dx() {
+					label = t.Numbers.Label(comfortNumber(v), "")
+				}
+			} else {
+				label = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, v)
+			}
 		} else {
 			return nil
 		}
-		padding := min(10, max(1, a.Dx()/32))
-		space := image.Rect(down.Max.X+padding, a.Min.Y, up.Min.X-padding, a.Max.Y)
-		if l := t.Level; l != nil && l.Kind == "temperature" {
-			v := l.Value
-			if adj.entity == t.Entity && adj.kind == l.Kind {
-				v = adj.value
-			}
-			size := min(sc(31), max(1, sc(31)*space.Dx()/max(1, a.Dy()*2)))
-			if r.s(size) < 12 {
-				size = max(1, 12*max(1, r.sDen)/max(1, r.sNum))
-			}
-			_, label = r.setpointText(v, size, space.Dx())
-		}
-		r.tessLine(space, label, min(44, a.Dy()*3/5), true, pal.text)
+		r.tessOptionText(space, label, min(88, a.Dy()*3/4), true, pal.text)
 		return []dashTile{zone(down, prev), zone(up, next)}
 	case "mode":
 		if len(t.Modes) == 0 {
@@ -856,14 +854,17 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		if w < 1 {
 			return nil
 		}
-		labels := t.Modes
-		px := min(28, a.Dy()*5/12)
+		labels := make([]string, n)
+		for j, m := range t.Modes {
+			if tesseraDomain(t.Entity) == "climate" {
+				labels[j] = climateWord(m)
+			} else {
+				labels[j] = comfortModeWord(m)
+			}
+		}
+		px := min(32, a.Dy()*5/12)
 		var widths []int
 		if tesseraDomain(t.Entity) == "climate" {
-			labels = make([]string, n)
-			for j, m := range t.Modes {
-				labels[j] = climateWord(m)
-			}
 			widths, px = r.tessClimateWidths(labels, w, gap, px)
 		}
 		var zones []dashTile
@@ -875,12 +876,7 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 			}
 			at := image.Rect(x, a.Min.Y, x+w, a.Max.Y)
 			x = at.Max.X + gap
-			c, tc := key, pal.text
-			if m == t.Selected || t.Selected == "" && m == "off" {
-				c, tc = pal.accent, pal.bg
-			}
-			r.roundFill(at, float64(min(at.Dx(), at.Dy()))/2, c, c)
-			r.tessLine(image.Rect(at.Min.X+pad, at.Min.Y, at.Max.X-pad, at.Max.Y), labels[j], px, false, tc)
+			r.tessModeKey(at, m, labels[j], pad, px, t, pal, card)
 			zones = append(zones, zone(at, "mode:"+m))
 		}
 		return zones

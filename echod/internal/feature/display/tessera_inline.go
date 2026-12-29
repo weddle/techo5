@@ -5,6 +5,7 @@ package display
 import (
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,7 +176,9 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 	// Numeric helpers and option steppers already show the exact value on
 	// the control. Leave room for the title instead of printing it twice.
 	title := t
-	if len(rows) == 1 && (rows[0] == "stepper" || rows[0] == "slider") && !t.Confirm {
+	status, reading := tessControlReading(t, rows)
+	title.Value = status
+	if t.Comfort == nil && len(rows) == 1 && (rows[0] == "stepper" || rows[0] == "slider") && !t.Confirm {
 		var label string
 		if l := t.Level; l != nil {
 			label = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, l.Value)
@@ -186,7 +189,11 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 			title.Value = ""
 		}
 	}
-	if !side && head.Dx() >= 128 && head.Dy() >= 112 && !t.Confirm && !t.Gone && t.Face != nil && t.Face.Kind == "timer" {
+	if !side && !t.Confirm && !t.Gone && t.Comfort == nil && (rows[0] == "stepper" || rows[0] == "slider") && head.Dx() >= 132 && head.Dy() >= 122 {
+		r.tessFullSummary(head, title, pal, card)
+	} else if reading != "" {
+		r.tessMeasuredHeader(head, title, reading, pal, card)
+	} else if !side && head.Dx() >= 128 && head.Dy() >= 112 && !t.Confirm && !t.Gone && t.Face != nil && t.Face.Kind == "timer" {
 		// The area above the buttons can fit a separate header,
 		// countdown and rail. Paint just the timer in that space.
 		title.Controls = nil
@@ -425,6 +432,11 @@ func (r *paint) tessOptionText(b image.Rectangle, label string, maxPx int, bold 
 		return
 	}
 	if len(label) <= 16 && !strings.Contains(label, " ") {
+		// tessLine normally truncates at 16px. A complete numeric value
+		// or short mode name at 12–14px is preferable on a narrow key.
+		if r.width(r.textFacePx(bold, 16), label) > b.Dx() {
+			maxPx = min(maxPx, 14)
+		}
 		r.tessLine(b, label, maxPx, bold, ink)
 		return
 	}
@@ -460,4 +472,133 @@ func (r *paint) tessOptionText(b image.Rectangle, label string, maxPx int, bold 
 		return
 	}
 	r.tessLine(b, label, maxPx, bold, ink)
+}
+
+// Separate the report from its target only on automatic captions.
+// A custom second line, Watch or confirmation owns all of its words.
+func tessControlReading(t tessera.Placed, rows []string) (status, reading string) {
+	if !t.AutoCaption || t.Confirm || t.Gone || t.Passive {
+		return t.Value, ""
+	}
+	if t.Fan != nil && slices.Contains(rows, "speed") {
+		return fanWord(t.State), ""
+	}
+	f := t.Comfort
+	if f == nil {
+		return t.Value, ""
+	}
+	status = comfortModeWord(t.State)
+	if tesseraDomain(t.Entity) == "humidifier" {
+		if f.Humidity != nil {
+			reading = t.Numbers.Label(comfortNumber(*f.Humidity), "%")
+		}
+		return status, reading
+	}
+	if f.Current != nil {
+		unit := "°"
+		if f.Unit == "°F" || f.Unit == "°C" {
+			unit = f.Unit
+		}
+		reading = t.Numbers.Label(comfortNumber(*f.Current), unit)
+	}
+	// With mode keys alone the target still belongs in the heading.
+	// With a range stepper the selected endpoint has its own key.
+	if t.State != "off" {
+		if step := f.Stepper; step != nil && slices.Contains(rows, "setpoint") {
+			mode, other := "cool", step.High.Value
+			if step.Cooling {
+				mode, other = "heat", step.Low.Value
+			}
+			status = climateWord(mode) + " " + t.Numbers.Label(comfortNumber(other), "°")
+		} else if f.Low != nil && f.High != nil {
+			status += " · " + t.Numbers.Label(comfortNumber(f.Low.Value), "") + "–" + t.Numbers.Label(comfortNumber(f.High.Value), "°")
+		} else if !slices.Contains(rows, "setpoint") {
+			if t.Level == nil {
+				return t.Value, ""
+			}
+			status += " · " + t.Numbers.Label(comfortNumber(t.Level.Value), "°")
+		}
+	}
+	return status, reading
+}
+
+func (r *paint) tessMeasuredHeader(b image.Rectangle, t tessera.Placed, reading string, pal dashPal, card color.RGBA) {
+	now := climateWord("now")
+	if b.Dy() < 84 && b.Dy() >= 31 && b.Dx() >= 178 {
+		current := b
+		current.Min.X = b.Max.X - min(134, b.Dx()*2/5)
+		b.Max.X = current.Min.X - 2
+		r.tessEntityRow(b, t, pal, card)
+		r.tessLine(tessBand(current, 0, 46), now, min(22, b.Dy()/3), false, pal.sub)
+		r.tessLine(tessBand(current, 46, 100), reading, min(32, b.Dy()*2/5), true, pal.text)
+		return
+	}
+	if b.Dy() < 84 || b.Dx() < 100 {
+		if b.Dy() >= 32 {
+			// A narrow column needs the full second line for the reading.
+			// Keep the power word when the appliance is off.
+			caption := now + " " + reading
+			if t.State == "off" {
+				caption = t.Value + " · " + reading
+			}
+			r.tessLine(tessBand(b, 0, 48), t.Name, min(22, b.Dy()/3), true, pal.text)
+			r.tessOptionText(tessBand(b, 48, 100), caption, min(24, b.Dy()/3), true, pal.text)
+		} else {
+			r.tessEntityRow(b, t, pal, card)
+		}
+		return
+	}
+	top := b
+	top.Max.Y = b.Min.Y + min(140, max(38, b.Dy()*38/100))
+	r.tessEntityRow(top, t, pal, card)
+	b.Min.Y = top.Max.Y
+	if b.Dy() < 75 {
+		r.tessLine(b, now+" "+reading, min(36, b.Dy()*3/5), true, pal.text)
+		return
+	}
+	height := min(180, b.Dy())
+	y := b.Min.Y + (b.Dy()-height)/2
+	label := min(42, height/4)
+	r.tessLine(image.Rect(b.Min.X, y, b.Max.X, y+label), now, label*3/4, false, pal.sub)
+	r.tessLine(image.Rect(b.Min.X, y+label, b.Max.X, y+height), reading, min(104, height*3/5), true, pal.text)
+}
+
+// Every offered mode keeps its caption and service identity, including
+// Off. Add a symbol only if there is still room for the entire label.
+func (r *paint) tessModeKey(b image.Rectangle, mode, label string, pad, px int, t tessera.Placed, pal dashPal, card color.RGBA) {
+	icon, shade := comfortMode(mode)
+	if mode == "off" {
+		icon, shade = "power", "gray"
+	}
+	selected := mode == t.Selected
+	bg, ink := lerp(card, pal.sub, .16), pal.text
+	if selected {
+		bg = pal.accent
+		if c, ok := swatches[shade]; ok {
+			bg = tessLegible(c, card, pal)
+		}
+		if c, ok := swatches[t.Background]; ok {
+			bg = tessLegible(c, card, pal)
+		}
+		if colorContrast(pal.bg, bg) > colorContrast(ink, bg) {
+			ink = pal.bg
+		}
+	}
+	r.roundFill(b, float64(min(b.Dx(), b.Dy()))/2, bg, bg)
+	b.Min.X += pad
+	b.Max.X -= pad
+	if icon != "" && b.Dy() >= 30 {
+		side := min(48, b.Dy()/2)
+		gap := max(4, side/4)
+		width := r.width(r.textFacePx(false, max(12, px)), label)
+		if pad := (b.Dx() - side - gap - width) / 2; pad >= 2 {
+			b.Min.X += pad
+			mark := b
+			mark.Max.X = mark.Min.X + side
+			r.tessKeyIcon(icon, mark, side, ink)
+			b.Min.X = mark.Max.X + gap
+			b.Max.X -= pad - 1
+		}
+	}
+	r.tessOptionText(b, label, px, false, ink)
 }
