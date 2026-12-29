@@ -12,9 +12,7 @@ import (
 func instrumentFixture(t *testing.T, id, state, a, o string, enabled bool) *Screen {
 	t.Helper()
 	r := lampReceiver(t)
-	caps := capabilities(gridFor(true, false))
-	caps.Features = append(caps.Features, "places")
-	r.takes(caps)
+	r.takes(capabilities(gridFor(true, false)))
 	r.managerEnabled(enabled)
 	hello(t, r)
 	for i, body := range []string{
@@ -45,6 +43,16 @@ func instrument(t *testing.T, s *Screen) *Instrument {
 		t.Fatal("no live instrument")
 	}
 	return c
+}
+
+func TestConsoleDisabledRemainsAReading(t *testing.T) {
+	keyedLampPeer(t, 1)
+	got := calls(t)
+	s := instrumentFixture(t, "light.desk", "on", lampAttributes, `{}`, false)
+	p := s.View(time.Now()).Pages[0].Tiles[0]
+	if p.Instrument != nil || p.Value == "" || ConsoleControl(0, p.Entity, rev1, 1, "off", 0) || len(got()) != 0 {
+		t.Fatal("disabled console should have a reading without a direct command")
+	}
 }
 
 func TestConsoleAuthorizedAction(t *testing.T) {

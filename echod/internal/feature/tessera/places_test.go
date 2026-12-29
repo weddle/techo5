@@ -10,8 +10,7 @@ import (
 
 const mixedPlaces = `[[0,0,1,3,"","","",8],[1,1,3,2,"","Workshop","13 W",0],[1,0,3,1,"","","",20]]`
 
-// A receiver constructed by a test is the only place that opts in.
-// Ordinary firmware must continue negotiating titled sections alone.
+// Override only the negotiated feature list to test older profiles.
 func placesReceiver(t *testing.T, features ...string) *Receiver {
 	t.Helper()
 	r, _ := newTestReceiver(t)
@@ -22,10 +21,20 @@ func placesReceiver(t *testing.T, features ...string) *Receiver {
 	r.Receive(packet(1, rev1, `"op":"begin","pages":1,"tiles":1,"inbox":"text.synthetic_tile_settings"`))
 	return r
 }
-func TestPlacesRequireBothFeatures(t *testing.T) {
-	if slices.Contains(capabilities(gridFor(true, false)).Features, "places") {
-		t.Fatal("unreviewed feature advertised")
+
+// Layout support is independent of permission to operate equipment.
+func TestPlacesProfile(t *testing.T) {
+	for _, g := range []grid{gridFor(false, false), gridFor(true, false), gridFor(false, true), gridForSize(240, 240), gridForSize(600, 1024), gridForSize(2560, 720)} {
+		r, _ := newTestReceiver(t)
+		r.takes(capabilities(g))
+		a := hello(t, r)
+		if !slices.Contains(a.Features, "sections") || !slices.Contains(a.Features, "places") || slices.Contains(a.Features, "tile_press") {
+			t.Fatal("unexpected geometry or action capability", g, a.Features)
+		}
 	}
+}
+
+func TestPlacesRequireBothFeatures(t *testing.T) {
 	for _, set := range [][]string{nil, {"places"}, {"sections"}, {"sections", "places"}} {
 		r := placesReceiver(t, set...)
 		a := r.Receive(packet(2, rev1, `"op":"page","p":0,"sections":`+mixedPlaces))
@@ -64,7 +73,9 @@ func TestPlacesRequireBothFeatures(t *testing.T) {
 		if normal.Layout() != nil {
 			t.Fatal("unsupported restore")
 		}
-		r.takes(capabilities(gridFor(true, false)))
+		legacy := capabilities(gridFor(true, false))
+		legacy.Features = []string{"sections"}
+		r.takes(legacy)
 		if r.Layout() != nil {
 			t.Fatal("kept disabled places")
 		}
