@@ -4,7 +4,6 @@ package display
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"image"
@@ -42,13 +41,15 @@ const (
 	tessCamIdle  = 10 * time.Second // undrawn this long, and its snapshots stop
 	tessCamRetry = 15 * time.Second // after a snapshot that would not come
 
+	tessLiveDwell = time.Second      // let a swipe pass before starting a decoder
+	tessLiveIdle  = 5 * time.Second  // a stream wakes the page on every frame
 	tessLiveStart = 20 * time.Second // the most a live picture's first frame may take
 	tessLiveStall = 10 * time.Second // the most a live picture may go without a frame once started
 	tessLiveRetry = time.Minute      // after a live picture that failed, snapshots this long
 )
 
-// Each live tile needs a decoder. When both slots are occupied, try
-// again at the next snapshot. Only a stream failure needs a long retry.
+// Each live tile needs a decoder. Only a stream failure needs a long
+// retry. A busy slot may become available as soon as a page changes.
 var tessLiveSlots = make(chan struct{}, 2)
 
 // Independent outputs let two tiles use the same source at different
@@ -71,6 +72,7 @@ type tessCam struct {
 	tessPicture
 	every      time.Duration // the layout's refresh
 	last       time.Time     // last snapshot attempt completed
+	liveAt     time.Time     // when to try a live decoder, if available
 	liveFailed time.Time     // last stream failure
 }
 
@@ -114,7 +116,7 @@ var (
 // frame returns the latest picture at the requested size, or nil until
 // the first one comes. A tile drawn again after expiry starts afresh.
 func (s *tessCamSet) frame(entity string, size image.Point, whole bool, every time.Duration) *image.RGBA {
-	if !tessPictureFits(size) || !tessImageEntity.MatchString(entity) {
+	if !tessPictureFits(size) {
 		return nil
 	}
 	s.mu.Lock()
@@ -123,12 +125,17 @@ func (s *tessCamSet) frame(entity string, size image.Point, whole bool, every ti
 	now := time.Now()
 	c := s.cams[key]
 	if c == nil || !s.current(key, c, now) {
+		if !tessImageEntity.MatchString(entity) {
+			return nil
+		}
 		c = &tessCam{tessPicture: newTessPicture(s.cams, size, func(c *tessCam) *tessPicture { return &c.tessPicture })}
 		s.cams[key] = c
 	}
-	resume := c.hidden(now)
+	resume := !c.refreshing(now)
 	c.touch(now)
-	every = cmp.Or(every, tessCamEvery)
+	if every <= 0 {
+		every = tessCamEvery
+	}
 	if c.every != every || resume {
 		c.every = every
 		s.schedule(key, c, now)
@@ -155,7 +162,20 @@ func (s *tessCamSet) current(key tessCamKey, c *tessCam, now time.Time) bool {
 // retires a camera waiting for a fetch slot or a stalled live decoder.
 func (s *tessCamSet) schedule(key tessCamKey, c *tessCam, now time.Time) {
 	wait := tessCamIdle - now.Sub(c.drawn)
-	if !c.busy && !c.hidden(now) {
+	refresh := !c.busy && c.refreshing(now)
+	if refresh && !c.liveAt.IsZero() {
+		if !now.Before(c.liveAt) {
+			if s.startLive(key, c) {
+				c.busy, c.liveAt = true, time.Time{}
+			} else {
+				c.liveAt = now.Add(tessLiveDwell)
+			}
+		}
+		if !c.liveAt.IsZero() {
+			wait = min(wait, c.liveAt.Sub(now))
+		}
+	}
+	if refresh && !c.busy {
 		every := c.every
 		if c.img == nil && !c.last.IsZero() {
 			every = tessCamRetry
@@ -196,10 +216,9 @@ func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
 	if err != nil {
 		slog.Debug("tessera camera: no snapshot", "entity", key.entity, "err", err)
 	}
-	var addr, user, pass string
 	var live bool
 	if err == nil && home.CameraEntity(key.entity) {
-		addr, user, pass, live = tessLiveAddr(key.entity)
+		_, _, _, live = tessLiveAddr(key.entity)
 	}
 	s.mu.Lock()
 	now = time.Now()
@@ -210,8 +229,11 @@ func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
 	// A failed refresh clears a previously visible picture.
 	changed := shot != nil || c.img != nil
 	c.img, c.last = shot, now
+	c.busy, c.liveAt = false, time.Time{}
+	if live && now.Sub(c.liveFailed) >= tessLiveRetry {
+		c.liveAt = now.Add(tessLiveDwell)
+	}
 	visible := !c.hidden(now)
-	c.busy = live && visible && now.Sub(c.liveFailed) >= tessLiveRetry && s.startLive(key, c, addr, user, pass)
 	s.schedule(key, c, now)
 	wake := s.wake
 	s.mu.Unlock()
@@ -222,7 +244,7 @@ func (s *tessCamSet) fetch(key tessCamKey, c *tessCam) {
 
 // The still is available while the stream starts. Keep the live decoder
 // outside the snapshot queue for the whole of its lifetime.
-func (s *tessCamSet) startLive(key tessCamKey, c *tessCam, addr, user, pass string) bool {
+func (s *tessCamSet) startLive(key tessCamKey, c *tessCam) bool {
 	select {
 	case tessLiveSlots <- struct{}{}:
 	default:
@@ -230,7 +252,11 @@ func (s *tessCamSet) startLive(key tessCamKey, c *tessCam, addr, user, pass stri
 	}
 	safe.Go("tessera live camera", func() {
 		defer func() { <-tessLiveSlots }()
-		err := s.live(key, c, addr, user, pass)
+		// Resolve again at startup. Never cache an address or login in a tile.
+		var err error
+		if a, u, p, ok := tessLiveAddr(key.entity); ok && c.ctx.Err() == nil && c.peer == tessPicturePeer() {
+			err = s.live(key, c, a, u, p)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		now := time.Now()
@@ -288,8 +314,9 @@ func (s *tessCamSet) liveFrame(key tessCamKey, c *tessCam, shot *image.RGBA) boo
 		s.mu.Unlock()
 		return false
 	}
-	visible := !c.hidden(now)
-	if !visible && shot != nil {
+	if c.hidden(now) || now.Sub(c.drawn) >= tessLiveIdle {
+		delete(s.cams, key)
+		c.stop()
 		s.mu.Unlock()
 		return false
 	}
@@ -299,7 +326,7 @@ func (s *tessCamSet) liveFrame(key tessCamKey, c *tessCam, shot *image.RGBA) boo
 	}
 	wake := s.wake
 	s.mu.Unlock()
-	if visible && wake != nil {
+	if wake != nil {
 		wake()
 	}
 	return true

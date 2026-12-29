@@ -58,6 +58,14 @@ func (p *tessPicture) hidden(now time.Time) bool {
 	return now.Sub(p.drawn) >= tessPictureGrace && tessPictureFrames.Load() > p.frame+1
 }
 
+// Finish the first load even on a slow page. Starting another one, or
+// starting a decoder, needs a current frame. The screen can also go dark
+// without composing a replacement frame.
+func (p *tessPicture) refreshing(now time.Time) bool {
+	n := tessPictureFrames.Load()
+	return n == p.frame || n == p.frame+1 && now.Sub(p.drawn) < tessPictureGrace
+}
+
 func (p *tessPicture) expired(now time.Time, idle time.Duration) bool {
 	return now.Sub(p.drawn) >= idle || p.peer != tessPicturePeer()
 }
@@ -69,7 +77,7 @@ func (p *tessPicture) stop() {
 }
 
 // Make room by retiring the least recently drawn pictures. Only run on
-// insertion, under the owning cache's lock. The usual draw is one lookup.
+// insertion, under the owning cache's lock. A cache hit needs no scan.
 func newTessPicture[K comparable, T any](cache map[K]*T, size image.Point, picture func(*T) *tessPicture) tessPicture {
 	cost := 4 * size.X * size.Y
 	for {

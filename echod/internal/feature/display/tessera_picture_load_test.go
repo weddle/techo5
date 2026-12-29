@@ -260,6 +260,13 @@ func TestTesseraPicturePageSwitch(t *testing.T) {
 		show(0)
 		synctest.Sleep(250 * time.Millisecond)
 		show(1)
+		synctest.Sleep(time.Second)
+		synctest.Wait()
+		if opened.Load() != 0 || stills.Load() != 2 || art.Load() != 1 {
+			t.Error("a swiped-past page should load stills without starting a live decoder")
+		}
+		show(0)
+		show(1)
 		synctest.Sleep(250 * time.Millisecond)
 		show(0)
 		if stills.Load() != 2 || art.Load() != 1 || opened.Load() != 1 || len(tessLiveSlots) != 1 {
@@ -272,6 +279,8 @@ func TestTesseraPicturePageSwitch(t *testing.T) {
 			t.Errorf("hidden page kept %d live slots, requested %d stills", n, stills.Load())
 		}
 		show(0)
+		synctest.Sleep(tessLiveDwell + 100*time.Millisecond)
+		synctest.Wait()
 		if stills.Load() != 4 || art.Load() != 1 || opened.Load() != 2 || len(tessLiveSlots) != 1 {
 			t.Errorf("after return got %d stills, %d covers and %d stream starts", stills.Load(), art.Load(), opened.Load())
 		}
