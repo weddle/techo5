@@ -297,6 +297,7 @@ type Receiver struct {
 	historyView uint32
 	energy      func([]byte, uint64) bool
 	energyView  uint32
+	energyNext  func()      // a scoped follow-up to this reply, sent only after unlocking
 	lampPicker  *LampPicker // the only active device option request
 	browse      *Browser
 	browseView  uint32
@@ -441,6 +442,8 @@ func (r *Receiver) Receive(raw string) Answer {
 	r.shown, r.lazy = false, false
 	previous := r.active
 	answer, saved := r.receive(raw)
+	follow := r.energyNext
+	r.energyNext = nil
 	var next *LampPicker
 	if q := r.lampPicker; q != nil && q.more {
 		q.more = false
@@ -466,6 +469,9 @@ func (r *Receiver) Receive(raw string) Answer {
 	r.say(stamp, status)
 	if next != nil {
 		next.ask()
+	}
+	if follow != nil {
+		follow()
 	}
 	if saved && r.applied != nil {
 		r.applied(applied)

@@ -262,6 +262,9 @@ func (s *Screen) panelViewLocked(v *View, now time.Time, feed readingFeed) {
 								return
 							}
 							copy := card.EnergyView
+							if !v.FeedStale {
+								copy.Equipment = card.equipment(now)
+							}
 							v.Panel.Energy = &copy
 						} else if p.energy != "" {
 							v.Panel, s.panel = nil, nil

@@ -8,6 +8,7 @@ import (
 // EnergyReport is one read-only recorder answer. Statistics identifiers used
 // to open a row stay private. Never use the name, index or icon as a target.
 type EnergyReport struct {
+	periodKnown bool
 	EnergyDay
 	Name       string           `json:"name"`
 	Start      int64            `json:"t0"`
@@ -106,7 +107,14 @@ func decodeEnergy(raw []byte, q energyQuery, view uint32) *EnergyReport {
 		EnergyReport
 		View                  uint32
 		What, Span, ID, Error string
-		Back, Per             int
+		Back                  *int
+		Offset                *int64   `json:"o"`
+		Current               *int     `json:"now"`
+		Page                  *int     `json:"pg"`
+		Tracked               *float64 `json:"t"`
+		Untracked             *float64 `json:"x"`
+		Max                   *float64 `json:"max"`
+		Per                   int
 		Devices               []struct {
 			ID     string          `json:"e"`
 			Name   string          `json:"n"`
@@ -117,10 +125,17 @@ func decodeEnergy(raw []byte, q energyQuery, view uint32) *EnergyReport {
 		} `json:"d"`
 		Cells [][]json.RawMessage `json:"bt"`
 	}
-	if len(raw) > MaxMessage || json.Unmarshal(raw, &m) != nil || m.Error != "" || m.View != view || m.What != q.what || m.Span != q.span || m.Back != q.back || m.ID != q.id {
+	if len(raw) > MaxMessage || json.Unmarshal(raw, &m) != nil || m.Error != "" || m.View != view || m.What != q.what || m.Span != q.span || (m.Back == nil && q.back != 0 || m.Back != nil && *m.Back != q.back) || m.ID != q.id {
 		return nil
 	}
 	e := &m.EnergyReport
+	e.periodKnown = m.Back != nil && m.Offset != nil && m.Current != nil
+	if m.Offset != nil {
+		e.Offset = *m.Offset
+	}
+	if m.Current != nil {
+		e.Current = *m.Current
+	}
 	if e.Start <= 0 || e.Start > 253402300799 || e.Offset < -86400 || e.Offset > 86400 || e.Tabs < 0 || e.Tabs > 7 || e.Total == nil || !energyNumber(e.Total, 1e12) || e.Current < -1 || e.Current >= e.Count {
 		return nil
 	}
@@ -129,6 +144,10 @@ func decodeEnergy(raw []byte, q energyQuery, view uint32) *EnergyReport {
 		return nil
 	}
 	if q.what == "devices" {
+		if m.Page == nil || m.Tracked == nil || m.Untracked == nil || m.Max == nil {
+			return nil
+		}
+		e.Page, e.Tracked, e.Untracked, e.Max = *m.Page, *m.Tracked, *m.Untracked, *m.Max
 		if m.Per != q.per || e.Pages < 1 || e.Pages > 65535 || e.Page != min(q.page, e.Pages-1) || m.Devices == nil || len(m.Devices) > q.per || !energyNumber(&e.Tracked, 1e12) || !energyNumber(&e.Untracked, 1e12) || !energyNumber(&e.Max, 1e12) {
 			return nil
 		}

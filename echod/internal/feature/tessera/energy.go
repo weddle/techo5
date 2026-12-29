@@ -114,7 +114,7 @@ type EnergyView struct {
 	What, Span               string
 	Back, Tabs               int
 	House, Loading, TimedOut bool
-	Report                   *EnergyReport
+	Report, Equipment        *EnergyReport
 }
 
 func (e EnergyView) Key(action string) string {
@@ -160,13 +160,15 @@ type energyAnswer struct {
 
 type energyPanel struct {
 	EnergyView
-	root    string
-	query   energyQuery
-	parents []energyQuery
-	recent  []energyAnswer
-	asked   time.Time
-	retried bool
-	timer   *time.Timer
+	root          string
+	query         energyQuery
+	parents       []energyQuery
+	recent        []energyAnswer
+	asked         time.Time
+	retried       bool
+	wide, direct  bool
+	equipmentView uint32
+	timer         *time.Timer
 }
 
 const (
@@ -176,7 +178,7 @@ const (
 
 // Only select an ID from the current, validated response. A stale row
 // cannot open another device even if it occupies the same pixel.
-func (p *energyPanel) navigate(key string) bool {
+func (p *energyPanel) navigate(key string, now time.Time) bool {
 	q := p.query
 	switch key {
 	case "usage", "solar", "devices", "storage":
@@ -224,19 +226,26 @@ func (p *energyPanel) navigate(key string) bool {
 			return false
 		}
 	default:
-		raw, ok := strings.CutPrefix(key, "row:")
+		var list *EnergyReport
+		prefix, raw, ok := strings.Cut(key, ":")
+		switch {
+		case prefix == "row" && q.what == "devices":
+			list = p.Report
+		case prefix == "equipment":
+			list = p.equipment(now)
+		}
 		n, err := strconv.Atoi(raw)
-		if !ok || err != nil || q.what != "devices" || p.Report == nil || n < 0 || n >= len(p.Report.Rows) || len(p.parents) >= 8 {
+		if !ok || err != nil || list == nil || n < 0 || n >= len(list.Rows) || len(p.parents) >= 8 {
 			return false
 		}
-		row := p.Report.Rows[n]
+		row := list.Rows[n]
 		for _, parent := range p.parents {
 			if parent.id == row.id {
 				return false
 			}
 		}
 		p.parents = append(p.parents, q)
-		q.id, q.page = row.id, 0
+		q.what, q.id, q.page = "devices", row.id, 0
 		if row.Inside == 0 {
 			q.what = "device"
 		}
@@ -255,7 +264,7 @@ func OpenEnergy(i int, entity, rev string, grant uint64, source string) bool {
 func (s *Screen) navigateEnergy(i int, entity, rev, key string) {
 	id, action, ok := strings.Cut(strings.TrimPrefix(key, "panel-energy:"), ":")
 	view, err := strconv.ParseUint(id, 10, 32)
-	if ok && err == nil && view > 0 && action != "tick" {
+	if ok && err == nil && view > 0 && action != "tick" && action != "equipment" {
 		s.stepEnergy(i, entity, rev, 0, uint32(view), action)
 	}
 }
@@ -276,7 +285,7 @@ func (s *Screen) armEnergy(p *panelRef, delay time.Duration) {
 // finger. A closed card, new peer or replaced layout stops both.
 func (s *Screen) stepEnergy(i int, entity, rev string, grant uint64, view uint32, key string) bool {
 	var event component.Event
-	var link uint64
+	var eventGrant uint64
 	changed := false
 	r := s.recv
 	r.with(func(l *Layout) {
@@ -288,7 +297,7 @@ func (s *Screen) stepEnergy(i int, entity, rev string, grant uint64, view uint32
 		}
 		t := l.Tiles[i]
 		t.grant = r.managerGrant(now)
-		link = r.managerLink()
+		link := r.managerLink()
 		root := t.liveEnergy(tileOptions(t))
 		if link == 0 || t.energyPeer != link || root == "" || t.I != i || t.Entity != entity {
 			return
@@ -307,12 +316,28 @@ func (s *Screen) stepEnergy(i int, entity, rev string, grant uint64, view uint32
 			}
 			p = &panelRef{index: i, entity: entity, rev: rev, grant: grant, energy: &energyPanel{root: root, query: q}}
 			p.energy.House = root != "device"
+			p.energy.wide = !s.preview && EnergyOverviewFits(s.grid.width, s.grid.height)
 			s.clearConfirmationsLocked()
 			s.panel = p
 		} else if p == nil || p.index != i || p.entity != entity || p.rev != rev || p.grant != t.grant || p.energy == nil || p.energy.Scope != view || p.energy.root != root {
 			return
 		}
 		a := p.energy
+		eventGrant = p.grant
+		if key == "equipment" {
+			// Only receiveEnergy can schedule this second question. Recheck the
+			// original view, link and tile above in case the panel has changed.
+			if !a.canShowEquipment() || !a.direct || a.equipmentView != 0 || r.feedStale(now) || a.equipment(now) != nil {
+				return
+			}
+			r.nextEnergyView()
+			a.equipmentView, a.asked = r.energyView, now
+			event = a.equipmentQuery().event(l.Begin.Inbox, r.session, rev, a.equipmentView)
+			return
+		}
+		if strings.HasPrefix(key, "equipment:") && r.feedStale(now) {
+			return
+		}
 		if view != 0 && key == "back" && len(a.parents) == 0 {
 			if a.timer != nil {
 				a.timer.Stop()
@@ -336,45 +361,40 @@ func (s *Screen) stepEnergy(i int, entity, rev string, grant uint64, view uint32
 				a.retried = false
 			}
 		} else {
-			if view != 0 && !a.navigate(key) {
+			if view != 0 && !a.navigate(key, now) {
 				return
 			}
 			a.retried = false
 		}
 		changed = true
+		a.direct, a.equipmentView = key != "tick", 0
 		r.nextEnergyView()
 		q := a.query
 		a.Scope, a.What, a.Span, a.Back = r.energyView, q.what, q.span, q.back
-		a.Loading, a.TimedOut, a.Report = true, false, nil
-		for _, sample := range a.recent {
-			if sample.query != q {
-				continue
-			}
-			off := sample.report.Offset
-			if (now.Unix()+off)/86400 != (sample.at.Unix()+off)/86400 {
-				continue
-			}
-			a.Report = sample.report
-			if age := now.Sub(sample.at); age >= 0 && age < energyFresh {
-				a.Loading = false
-				s.armEnergy(p, energyFresh-age)
-				return
-			}
+		cached, fresh := a.cached(q, now)
+		a.Report, a.Loading, a.TimedOut = cached, fresh <= 0, false
+		if fresh > 0 {
+			s.armEnergy(p, fresh)
+			return
 		}
 		a.asked = now
-		event = component.Event{Name: "esphome.screen_energy", Data: map[string]string{
-			"inbox": l.Begin.Inbox, "session": r.session, "rev": rev, "view": strconv.FormatUint(uint64(a.Scope), 10),
-			"what": q.what, "span": q.span, "back": strconv.Itoa(q.back), "page": strconv.Itoa(q.page), "per": strconv.Itoa(q.per), "id": q.id,
-		}}
+		event = q.event(l.Begin.Inbox, r.session, rev, a.Scope)
 		s.armEnergy(p, energyWait)
 	})
-	if event.Name != "" && current.Load() == s && link == peerEpoch() {
-		component.Fire.Emit(event)
+	if event.Name != "" {
+		s.emitManager(eventGrant, event)
 	}
 	if changed {
 		Changed.Emit(struct{}{})
 	}
 	return changed
+}
+
+func (q energyQuery) event(inbox, session, rev string, scope uint32) component.Event {
+	return component.Event{Name: "esphome.screen_energy", Data: map[string]string{
+		"inbox": inbox, "session": session, "rev": rev, "view": strconv.FormatUint(uint64(scope), 10),
+		"what": q.what, "span": q.span, "back": strconv.Itoa(q.back), "page": strconv.Itoa(q.page), "per": strconv.Itoa(q.per), "id": q.id,
+	}}
 }
 
 func (r *Receiver) nextEnergyView() {
@@ -393,7 +413,7 @@ func (s *Screen) receiveEnergy(raw []byte, grant uint64) bool {
 		return false
 	}
 	a := p.energy
-	if !a.Loading || time.Since(a.asked) >= energyWait {
+	if time.Since(a.asked) >= energyWait {
 		return false
 	}
 	l := s.recv.active
@@ -404,6 +424,20 @@ func (s *Screen) receiveEnergy(raw []byte, grant uint64) bool {
 	t.grant = grant
 	if t.Entity != p.entity || t.liveEnergy(tileOptions(t)) != a.root {
 		return false
+	}
+	now := time.Now()
+	if !a.Loading {
+		if a.equipmentView == 0 || !a.canShowEquipment() || s.recv.feedStale(now) {
+			return false
+		}
+		q := a.equipmentQuery()
+		answer := decodeEnergy(raw, q, a.equipmentView)
+		if !a.matchesEquipment(answer) {
+			return false
+		}
+		a.equipmentView = 0
+		a.remember(q, answer, now)
+		return true
 	}
 	data := decodeEnergy(raw, a.query, a.Scope)
 	if data == nil {
@@ -418,12 +452,85 @@ func (s *Screen) receiveEnergy(raw []byte, grant uint64) bool {
 		s.recv.nextEnergyView()
 		a.Scope = s.recv.energyView
 	}
+	if a.Tabs != data.Tabs {
+		a.recent = nil
+	}
 	a.Report, a.Tabs, a.Loading = data, data.Tabs, false
 	s.armEnergy(p, energyFresh)
-	a.recent = slices.DeleteFunc(a.recent, func(x energyAnswer) bool { return x.query == a.query })
-	a.recent = append(a.recent, energyAnswer{a.query, data, time.Now()})
+	a.remember(a.query, data, now)
+	if a.direct && a.canShowEquipment() && a.equipment(now) == nil {
+		scope, i, entity, rev := a.Scope, p.index, p.entity, p.rev
+		s.recv.energyNext = func() { s.stepEnergy(i, entity, rev, 0, scope, "equipment") }
+	}
+	return true
+}
+
+func (a *energyPanel) remember(q energyQuery, data *EnergyReport, now time.Time) {
+	a.recent = slices.DeleteFunc(a.recent, func(x energyAnswer) bool { return x.query == q })
+	a.recent = append(a.recent, energyAnswer{q, data, now})
 	if len(a.recent) > 6 {
 		a.recent = a.recent[1:]
 	}
-	return true
+}
+
+// EnergyOverviewFits reserves space for both the graph and four usable
+// rows. Other sizes still offer the complete paged Devices tab.
+func EnergyOverviewFits(width, height int) bool { return width >= 800 && height >= 480 }
+
+func (a *energyPanel) canShowEquipment() bool {
+	if !a.wide || !a.Tab("devices") || a.Loading || a.TimedOut || a.Report == nil || !a.Report.periodKnown || (a.What != "usage" && a.What != "solar") {
+		return false
+	}
+	for _, series := range a.Report.Series {
+		for _, sample := range series {
+			if sample != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *energyPanel) equipmentQuery() energyQuery {
+	return energyQuery{what: "devices", span: a.Span, back: a.Back, per: a.query.per}
+}
+
+// A separate reply must describe the same actual window. Relative
+// periods can cross midnight between questions. A Solar total measures
+// generation, so it cannot stand in for the household's consumption.
+func (a *energyPanel) matchesEquipment(d *EnergyReport) bool {
+	r := a.Report
+	return d != nil && d.periodKnown && d.Tabs == r.Tabs && d.Page == 0 && (d.Pages == 1 || len(d.Rows) == a.query.per) &&
+		d.Start == r.Start && d.Offset == r.Offset && d.Count == r.Count && d.Current == r.Current
+}
+
+func (a *energyPanel) equipment(now time.Time) *EnergyReport {
+	if !a.canShowEquipment() {
+		return nil
+	}
+	d, fresh := a.cached(a.equipmentQuery(), now)
+	if fresh > 0 && a.matchesEquipment(d) {
+		return d
+	}
+	return nil
+}
+
+// The main card may keep a previous reading visible with its loading
+// status. Only a fresh answer may be joined to another card.
+func (a *energyPanel) cached(q energyQuery, now time.Time) (*EnergyReport, time.Duration) {
+	for _, e := range a.recent {
+		if e.query != q {
+			continue
+		}
+		off := e.report.Offset
+		if (now.Unix()+off)/86400 != (e.at.Unix()+off)/86400 {
+			continue
+		}
+		age := now.Sub(e.at)
+		if age >= 0 && age < energyFresh {
+			return e.report, energyFresh - age
+		}
+		return e.report, 0
+	}
+	return nil, 0
 }
