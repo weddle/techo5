@@ -3,9 +3,11 @@
 package display
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -175,5 +177,59 @@ func TestTesseraPlayerWithoutLibraryGrant(t *testing.T) {
 	tap(mediaPartOptions)
 	if !d.dashMedia.options || len(sent) != 2 || sent[1].Service != "media_player.media_play_pause" {
 		t.Fatal("legacy transport or lists", sent)
+	}
+}
+
+func TestTesseraPlayerUntimedRow(t *testing.T) {
+	d, v := playerCardSetup(t)
+	m := v.Pages[0].Tiles[0].Media
+	at := time.Unix(100, 0)
+	m.Duration, m.Position, m.UntimedSince = 0, -1, at
+	for _, controls := range []*tessera.PlayerControls{nil, {Scope: 10, Step: true, Seek: true}, {Scope: 11, Source: "TV", Sources: []string{"TV", "Bluetooth"}}} {
+		m.Controls = controls
+		for _, sz := range placeSizes {
+			d.r = newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+			d.r.tessPlayer(d.mediaViewNow(), v, 0, at)
+			before := slices.Clone(d.r.mediaZones)
+			var old []byte
+			if sz == image.Pt(800, 480) {
+				old = slices.Clone(d.r.dst.Pix)
+			}
+			d.r.tessPlayer(d.mediaViewNow(), v, 0, at.Add(3*time.Second))
+			checkPlayerLayout(t, d.r)
+			if !slices.Equal(before, d.r.mediaZones) {
+				t.Fatal("status moved touch targets", sz)
+			}
+			if old != nil && bytes.Equal(old, d.r.dst.Pix) {
+				t.Fatal("missing untimed status")
+			}
+			for _, z := range d.r.mediaZones {
+				if z.kind == mediaPartSeek {
+					t.Fatal("untimed player offered seek", sz)
+				}
+			}
+		}
+	}
+}
+
+func TestTesseraPlayerElapsedAndTotal(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 640, 40)))
+	p := r.tessPalette()
+	m := &tessera.Playback{Duration: 243}
+	track := r.tessTimeline(r.dst.Bounds(), m, 37, p, p.card)
+	left := image.Rect(0, 0, track.Min.X, 40)
+	right := image.Rect(track.Max.X, 0, 640, 40)
+	elapsed, total := pixels(r.dst, left), pixels(r.dst, right)
+	clear(r.dst.Pix)
+	r.tessTimeline(r.dst.Bounds(), m, 119, p, p.card)
+	if bytes.Equal(elapsed, pixels(r.dst, left)) || !bytes.Equal(total, pixels(r.dst, right)) {
+		t.Fatal("expected elapsed on the left and the fixed total on the right")
+	}
+	m.Duration = 485
+	clear(r.dst.Pix)
+	r.tessTimeline(r.dst.Bounds(), m, 119, p, p.card)
+	if bytes.Equal(total, pixels(r.dst, right)) {
+		t.Fatal("the total label did not follow a new duration")
 	}
 }

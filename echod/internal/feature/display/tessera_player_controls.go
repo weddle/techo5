@@ -137,6 +137,13 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 			r.roundFill(image.Rect(x-handle, y-handle, x+handle, y+handle), float64(handle), p.accent, p.accent)
 			out = append(out, mediaZone{kind: mediaPartSeek, r: track, index: t.Media.Duration, scope: c.Scope})
 		}
+	} else if !t.Media.UntimedSince.IsZero() && b.Dy() > 128 && b.Dx() > 210 {
+		// Reserve the space up front so the Source key never shifts
+		// under a finger when the playback mark appears.
+		row := bottom(min(56, max(28, h/11)))
+		if t.Media.Untimed(now) {
+			r.tessUntimed(row, p, ground, true)
+		}
 	}
 	if !sideBySide {
 		if b.Dy() >= 163 {

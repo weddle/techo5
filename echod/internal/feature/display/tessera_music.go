@@ -131,7 +131,29 @@ func (r *paint) tessTrackWords(b image.Rectangle, t tessera.Placed, p dashPal, c
 	r.tessLabel(b, title, px, true, p.text, center)
 }
 
-// If no progress pair was sent, leave the whole row to the other controls.
+// The sender omits the content type. Give an untimed track an empty
+// rail with no knob, clock or seek target. On a player that already
+// names the state, mark playback without repeating the same word.
+func (r *paint) tessUntimed(b image.Rectangle, p dashPal, card color.RGBA, hasStatus bool) {
+	mid := b.Min.Add(b.Max).Div(2)
+	half := min(88, b.Dx()/4)
+	ink := tessLegible(p.accent, card, p)
+	if hasStatus {
+		w := max(2, min(5, b.Dy()/8))
+		half = 8 * w
+		for i, scale := range [...]int{3, 6, 4, 7, 3} {
+			x, h := mid.X+(i-2)*w*2, w*scale/2
+			r.roundFill(image.Rect(x-w/2, mid.Y-h, x+(w+1)/2, mid.Y+h), float64(w)/2, ink, ink)
+		}
+	} else {
+		label := image.Rect(mid.X-half+6, b.Min.Y, mid.X+half-6, b.Max.Y)
+		r.tessLine(label, mediaWord(6), min(22, max(14, b.Dx()/18)), true, ink)
+	}
+	dim := lerp(card, p.sub, .36)
+	r.roundFill(image.Rect(b.Min.X, mid.Y-2, mid.X-half, mid.Y+2), 2, dim, dim)
+	r.roundFill(image.Rect(mid.X+half, mid.Y-2, b.Max.X, mid.Y+2), 2, dim, dim)
+}
+
 // Return the rail by itself. A seekable player card uses it for touch;
 // the inline tile and all other players keep a read-only timeline.
 func (r *paint) tessTimeline(b image.Rectangle, m *tessera.Playback, elapsed int, p dashPal, card color.RGBA) image.Rectangle {
@@ -185,11 +207,20 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 		zones = append(zones, r.tessTransport(at, t, p, card, true)...)
 		b.Max.Y = at.Min.Y - max(2, h/48)
 	}
-	if elapsed, ok := t.Media.Elapsed(now, t.On); ok && b.Dy() > 128 && b.Dx() > 210 {
+	if b.Dy() > 128 && b.Dx() > 210 {
 		row := b
 		row.Min.Y = row.Max.Y - min(40, h/10)
-		r.tessTimeline(row, t.Media, elapsed, p, card)
-		b.Max.Y = row.Min.Y
+		if elapsed, ok := t.Media.Elapsed(now, t.On); ok {
+			r.tessTimeline(row, t.Media, elapsed, p, card)
+			b.Max.Y = row.Min.Y
+		} else if !t.Media.UntimedSince.IsZero() {
+			// Reserve the row during the grace period to keep the
+			// sleeve at the same size when the status appears.
+			if t.Media.Untimed(now) {
+				r.tessUntimed(row, p, card, t.Media.Full)
+			}
+			b.Max.Y = row.Min.Y
+		}
 	}
 	text := b
 	if b.Dy() >= 115 {

@@ -114,7 +114,7 @@ func (l *Layout) forDisk() *Layout {
 		t := &saved.Tiles[i]
 		t.takeMembers(0)
 		t.instrument = nil
-		t.playerFrame = 0
+		t.clearPlayer()
 		if t.forgetLightSettings() {
 			saved.refresh = true
 		}

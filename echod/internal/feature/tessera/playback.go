@@ -15,6 +15,44 @@ type Playback struct {
 	Updated                     int64
 	Tint                        [2]color.RGBA
 	Controls                    *PlayerControls `json:"-"`
+	UntimedSince                time.Time       `json:"-"`
+}
+
+func (t *Tile) clearPlayer() {
+	t.playerFrame = 0
+	t.untimedAt = time.Time{}
+}
+
+// A missing duration does not identify radio. Video and a song still
+// waiting for metadata can arrive in the same shape. Wait on one title
+// from a complete report and leave idle and known video players alone.
+func untimedStart(t Tile, prior *Tile) time.Time {
+	if t.State != "playing" || domain(t.Entity) != "media_player" {
+		return time.Time{}
+	}
+	if _, hasDuration := attrs(t.X)["dur"]; hasDuration {
+		return time.Time{}
+	}
+	a := attrs(t.A)
+	title := str(a, "media_title")
+	if class := str(a, "device_class"); title == "" || class != "" && class != "speaker" {
+		return time.Time{}
+	}
+	switch str(a, "media_content_type") {
+	case "", "music", "audio", "radio":
+	default:
+		return time.Time{}
+	}
+	if prior != nil && !prior.untimedAt.IsZero() && title == str(attrs(prior.A), "media_title") {
+		return prior.untimedAt
+	}
+	return time.Now()
+}
+
+// Untimed is a playing status only, never grounds for a seek action.
+// Allow two dashboard frame intervals for duration metadata to follow.
+func (p *Playback) Untimed(now time.Time) bool {
+	return p != nil && p.Duration == 0 && !p.UntimedSince.IsZero() && now.Sub(p.UntimedSince) >= 2*time.Second
 }
 
 // CurrentPlayer checks a player's capabilities again on release. Only
@@ -44,6 +82,9 @@ func playback(t Tile, o options, a map[string]any, lang string) *Playback {
 	p.Controls = t.playerControls(o, a, x)
 	if t.State == "playing" {
 		p.Play = feature(a, 1, true) // pause
+		if t.playerFrame != 0 && t.linked {
+			p.UntimedSince = t.untimedAt
+		}
 	}
 	if t.State != "playing" && t.State != "paused" && t.State != "buffering" && t.State != "idle" {
 		return p

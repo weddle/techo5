@@ -214,6 +214,9 @@ func (s *Screen) View(now time.Time) View {
 					return item.Kind == "text" || item.Kind == "ago"
 				})
 				for _, t := range v.Pages[i].Tiles {
+					if t.Media != nil {
+						t.Media.UntimedSince = time.Time{}
+					}
 					if t.Face != nil && t.Face.Agenda != nil {
 						t.Face.Agenda.Offline = true
 					}

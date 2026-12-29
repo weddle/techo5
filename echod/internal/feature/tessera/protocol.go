@@ -172,6 +172,7 @@ type Tile struct {
 	lampScope   uint64          // one full state of a parent lamp, never serialized
 	lampRows    []LampSetting   // immutable, private to this frame
 	playerFrame uint64          // changes with the player or its media, even within the same layout revision
+	untimedAt   time.Time       // first complete untimed playing report for the current title
 
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
@@ -623,7 +624,7 @@ func (r *Receiver) hello(env envelope) Answer {
 				r.active.relink = true
 				t.lampScope, t.lampRows = 0, nil
 			}
-			t.playerFrame = 0
+			t.clearPlayer()
 			if t.instrument != nil {
 				t.instrument = nil
 				r.active.relink = true
@@ -762,6 +763,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		t.markEnergy(r)
 		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
 		t.playerFrame = t.mediaFrame()
+		t.untimedAt = untimedStart(t, nil)
 		t.protect()
 		t.takeMembers(r.groupLink(domain(t.Entity)))
 		r.pending.Tiles[t.I], r.pending.gotTiles[t.I] = t, true
@@ -900,6 +902,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 		old.X, old.History, old.Icon = nil, nil, nil
 		old.linked = true
 	}
+	old.untimedAt = untimedStart(t, old)
 	if t.Name != "" {
 		old.Name = t.Name
 	}
