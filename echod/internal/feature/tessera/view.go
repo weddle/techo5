@@ -248,6 +248,7 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 		if holding {
 			t = p.over(t)
 		}
+		t.protect()
 		pl := describe(t, o, lang)
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
@@ -460,6 +461,9 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 	p.Value = words(lang, d, state, a)
+	if (d == "text" || d == "input_text") && str(a, "mode") == "text" && !p.Gone && state != "unknown" {
+		p.Value = state // literal text, including case, underscores and blank strings
+	}
 	p.Reading = d == "sensor" || d == "input_number" || d == "number" || d == "weather"
 	// A tile whose entity is unavailable says so, whatever line was chosen: words of the owner's own
 	// ("Front door locked") would say something Home Assistant no longer knows.
@@ -597,7 +601,7 @@ func words(lang, domain, state string, a map[string]any) string {
 		// letter capitalized, "eco_plus" to "Eco plus") but never translated, nor taken for a word of a
 		// state that happens to be spelled the same ("dry", "away").
 		return human(state)
-	case "climate":
+	case "climate", "water_heater":
 		// The mode in the thermostat sheet's own words, as its button says it.
 		w, ok := locale.Climate(lang, state)
 		if !ok {

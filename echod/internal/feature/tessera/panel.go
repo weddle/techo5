@@ -19,6 +19,9 @@ func panelRows(p Placed) []string {
 	if p.Passive {
 		return nil
 	}
+	if readable(p.Entity) {
+		return []string{"document"}
+	}
 	switch domain(p.Entity) {
 	case "select", "input_select":
 		if len(p.Choices) > 0 {

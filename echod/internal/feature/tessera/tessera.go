@@ -24,8 +24,9 @@ func init() {
 // firmwareClaim is the Tessera firmware version the screen reports. The add-on turns some of what it
 // offers on by this number rather than by the hello, and speaks the second protocol only to 0.3.0 and
 // later, so a screen that says nothing, or something low, is sent nothing it can use. It is the release
-// whose protocol this was written from; what it says it takes beyond that is in the hello (capabilities).
-const firmwareClaim = "0.57.0"
+// compatibility level for the catalogue (including text, lists and water heaters).
+// Modules are negotiated separately in the hello. This is not a TECHO5 version.
+const firmwareClaim = "0.72.0"
 
 // featuresClaim is what the screen says it can do, in the add-on's Screen features words: its backlight dims and
 // goes dark, as the add-on takes a screen of no board of its own to, and it draws a camera's picture on the
@@ -141,7 +142,7 @@ func capabilities(g grid) Capabilities {
 		BarValues:         true,
 		AppearanceUpdates: true,
 		TileKeys:          true,
-		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history"},
+		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history", "text_card", "todo_card"},
 		PluginAPI:         pluginAPI,
 		Plugins:           slices.Clone(builtInPlugins),
 	}

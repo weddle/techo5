@@ -17,6 +17,7 @@ type Face struct {
 	Agenda              *Agenda
 	Power               *Power
 	Energy              *EnergyDay
+	Document            *Document
 	End                 int64
 	Remaining, Duration int
 	Rise, Set           string
@@ -137,6 +138,9 @@ func durationSeconds(v string) int {
 }
 
 func faceOf(t Tile, o options) *Face {
+	if readable(t.Entity) {
+		return &Face{Kind: "document", Document: document(t)}
+	}
 	switch t.Entity {
 	case "screen.clock", "screen.nightstand":
 		return &Face{Kind: t.Entity, Style: o.Display}
@@ -149,8 +153,17 @@ func faceOf(t Tile, o options) *Face {
 		return f
 	case "screen.energy_today", "screen.solar_today":
 		var x struct{ Et *EnergyDay }
-		_ = json.Unmarshal(t.X, &x)
-		return &Face{Kind: t.Entity, Energy: x.Et}
+		if json.Unmarshal(t.X, &x) == nil && x.Et != nil && x.Et.Total != nil {
+			// The sender sends a zero total even when every bucket is null.
+			for _, layer := range x.Et.Series {
+				for _, value := range layer {
+					if value != nil {
+						return &Face{Kind: t.Entity, Energy: x.Et}
+					}
+				}
+			}
+		}
+		return &Face{Kind: t.Entity}
 	}
 	switch domain(t.Entity) {
 	case "sensor":

@@ -34,7 +34,7 @@ func plan(t Tile, o options) tapPlan {
 		}
 		return tapPlan{}
 	case o.Tap == "detail":
-		return tapPlan{detail: hasSheet(d), local: d == "camera"}
+		return tapPlan{detail: hasSheet(d) || readable(t.Entity), local: d == "camera"}
 	case o.Tap == "toggle":
 		if canToggle(d) {
 			return tapPlan{call: component.Call{Service: d + ".toggle"}}
@@ -53,6 +53,8 @@ func plan(t Tile, o options) tapPlan {
 	switch {
 	case d == "camera" || t.Entity == "screen.settings":
 		return tapPlan{local: true}
+	case readable(t.Entity):
+		return tapPlan{detail: true}
 	case d == "media_player" && o.Display == "favorite":
 		// Tessera keeps the media ID and speaker on the server. Play/pause
 		// here would act on whatever happens to be playing instead.

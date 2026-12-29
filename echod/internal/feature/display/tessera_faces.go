@@ -63,6 +63,8 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		p.accent = tessLegible(c, card, p)
 	}
 	switch f.Kind {
+	case "document":
+		r.tessDocument(b, t, p, now, -1)
 	case "screen.clock", "screen.nightstand":
 		return r.tessClock(b, t, p, card, now), true
 	case "meter":

@@ -7,6 +7,7 @@ import (
 	"image"
 	"math"
 	"strconv"
+	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -77,7 +78,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			s := r.fit(f, label, max(0, at.Dx()-2*gap))
 			r.text(f, s, at.Min.X+(at.Dx()-r.width(f, s))/2, at.Min.Y+at.Dy()/2+r.s(8), ink)
 		}
-		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id})
+		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev})
 	}
 
 	key(image.Rect(left, pad, left+header, pad+header), "panel-close", "chevron-left", "", false)
@@ -89,6 +90,9 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		titleEnd -= header + 2*gap
 	}
 	title, subtitle := t.Name, t.Value
+	if t.Face != nil && t.Face.Document != nil && domain != "todo" {
+		subtitle = ""
+	}
 	if t.Confirm {
 		subtitle = confirmLabel(t.Entity)
 	}
@@ -98,6 +102,22 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		r.text(f, r.fit(f, subtitle, titleEnd-start), start, pad+r.s(55), pal.sub)
 	}
 
+	if t.Face != nil && t.Face.Document != nil {
+		h := min(header, r.h/6)
+		base := r.h - pad - h
+		page, pages := r.tessDocument(image.Rect(left, pad+header+gap, right, base-gap), t, pal, time.Now(), p.Page)
+		if pages > 1 {
+			if page > 0 {
+				key(image.Rect(left, base, left+2*h, base+h), "panel-prev", "chevron-left", "", false)
+			}
+			if page+1 < pages {
+				key(image.Rect(right-2*h, base, right, base+h), "panel-next", "chevron-right", "", false)
+			}
+			r.tessLine(image.Rect(left+2*h, base, right-2*h, base+h), fmt.Sprintf("%d / %d", page+1, pages), r.s(24), false, pal.sub)
+		}
+		r.setDash(zones, r.h)
+		return
+	}
 	// Six options per page preserve a useful hit area even at 800 x 480.
 	// Remote activities share the view with a directional pad and media keys.
 	per, tag := 6, "choice:"
