@@ -215,6 +215,14 @@ func (r *paint) tessEntityWords(b image.Rectangle, t tessera.Placed, px int, cen
 		if longName && left >= th {
 			top++
 		}
+		// A larger stacked heading should not cost the end of a custom
+		// name. Fit both labels before falling back to their usual paging.
+		if center && size > max(16, px/2) && tessPlainIdentity(t) {
+			if longName && len(name) <= 384 && len(r.wrap(title, name, b.Dx())) > top ||
+				longValue && len(value) <= 384 && len(r.wrap(sub, value, b.Dx())) > bottom {
+				continue
+			}
+		}
 		names := r.tessLabelLines(title, name, b.Dx(), top, paging.Name, paging.Step)
 		values := r.tessLabelLines(sub, value, b.Dx(), bottom, paging.Value, paging.Step)
 		y := b.Min.Y + (b.Dy()+1-th*len(names)-sh*len(values))/2

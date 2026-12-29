@@ -174,3 +174,73 @@ func TestTesseraFullActionHeader(t *testing.T) {
 		t.Errorf("large span changed to full-page layout: %v", b)
 	}
 }
+
+func TestTesseraStackedStatus(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for _, tc := range []struct{ entity, state string }{
+		{"alarm_control_panel.home", "armed_home"}, {"binary_sensor.gate", "off"},
+		{"lock.gate", "locked"}, {"person.demo", "home"}, {"sensor.office", "642"},
+	} {
+		for _, size := range []string{"square", "tall"} {
+			layout := tessOneControl(tc.entity, tc.state, "{}", `{"size":"`+size+`","tap":"none"}`, "{}")
+			tile := tessera.Place(layout, 4, 3).Pages[0].Tiles[0]
+			tile.Name = "Hall"
+			box := image.Rect(0, 0, 618, 478)
+			if size == "tall" {
+				box.Max.X = 301
+			}
+			if !tile.Passive || tile.Value == "" || tile.Icon == "" {
+				t.Fatalf("expected passive status for %s, got %+v", tc.entity, tile)
+			}
+			render := func() image.Rectangle {
+				return inkBounds(box.Dx(), box.Dy(), func(r *renderer) {
+					p := r.tessPalette()
+					r.tessSummary(box, tile, p, p.card, dashAdjusting{})
+				})
+			}
+			visible := render()
+			tile.Icon = ""
+			hidden := render()
+			for _, ink := range []image.Rectangle{visible, hidden} {
+				if ink.Empty() || abs(ink.Min.X+ink.Max.X-box.Dx()) > 12 || abs(ink.Min.Y+ink.Max.Y-box.Dy()) > 32 {
+					t.Errorf("%s %s: status off center in %v: %v", tc.entity, size, box, ink)
+				}
+			}
+			if visible.Dy()-hidden.Dy() < min(box.Dx(), box.Dy())/3 || hidden.Dy() < 56 {
+				t.Errorf("%s %s: badge and labels do not fill the center: %v vs %v", tc.entity, size, visible, hidden)
+			}
+		}
+	}
+}
+
+func TestTesseraStackedLabelsKeepTheirEndings(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 570, 323)))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "switch.entry", Rows: 2, Cols: 2, Icon: "toggle-switch", Value: "On"}
+	render := func(suffix string) uint32 {
+		clear(r.dst.Pix)
+		tile.Name = "Entrée éclairée près de l’escalier et de la porte du " + suffix
+		r.tessFullSummary(r.dst.Bounds(), tile, p, p.card)
+		return crc32.ChecksumIEEE(r.dst.Pix)
+	}
+	if render("jardin") == render("garage") {
+		t.Fatal("the heading lost the part that distinguishes these switches")
+	}
+}
+
+func TestTesseraStackedSummaryScope(t *testing.T) {
+	box := image.Rect(0, 0, 570, 323)
+	for _, tile := range []tessera.Placed{
+		{Entity: "switch.room", Rows: 1},
+		{Entity: "switch.room", Rows: 2, Confirm: true},
+		{Entity: "switch.room", Rows: 2, Display: "watch"},
+		{Entity: "sensor.room", Rows: 2, Face: &tessera.Face{Kind: "meter"}},
+		{Entity: "light.room", Rows: 2},
+		{Entity: "screen.button", Rows: 2},
+	} {
+		if tessRoomySummary(box, tile) {
+			t.Errorf("unexpected plain heading for %s %q", tile.Entity, tile.Display)
+		}
+	}
+}

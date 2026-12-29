@@ -130,8 +130,7 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 	}
 }
 
-// A regular entity uses a single centered row with the name over the
-// value. Keep its badge proportional to the cell even in a very wide row.
+// Leave room for graphs and confirmation before laying out the identity.
 func (r *paint) tessSummary(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
 	pad := min(28, max(4, min(b.Dx(), b.Dy())/15))
 	body := b.Inset(pad)
@@ -177,20 +176,42 @@ func (r *paint) tessSummary(b image.Rectangle, t tessera.Placed, p dashPal, card
 	if t.Lamp != nil && !t.Gone && !t.Confirm {
 		t.Value = lampWords(t, adj, body.Dx()*2/3)
 	}
-	if t.FullPage && !t.Confirm && len(t.Graph) == 0 && len(t.Controls) == 0 && t.Face == nil && body.Dx() >= 135 && body.Dy() >= 126 {
+	full := t.FullPage && !t.Confirm && len(t.Graph) == 0 && len(t.Controls) == 0 && t.Face == nil && body.Dx() >= 135 && body.Dy() >= 126
+	if full || body.Dx() <= 2*body.Dy() && tessRoomySummary(body, t) {
 		r.tessFullSummary(body, t, p, card)
 		return
 	}
 	r.tessEntityRow(body, t, p, card)
 }
 
-// A full-page plain tile puts the icon and both lines in one centered
-// stack. Leave no hole when the sender deliberately suppresses the icon.
+// Use the tile, not a height-capped heading, to decide if the layout
+// is wide. The heading needs room for the badge and both labels.
+func tessRoomySummary(b image.Rectangle, t tessera.Placed) bool {
+	return b.Dx() >= 100 && b.Dy() >= 116 && tessPlainIdentity(t)
+}
+
+func tessPlainIdentity(t tessera.Placed) bool {
+	if t.Rows < 2 || t.Confirm || t.Face != nil || t.Display == "watch" || len(t.Graph) != 0 {
+		return false
+	}
+	switch tesseraDomain(t.Entity) {
+	case "alarm_control_panel", "binary_sensor", "lock", "person", "device_tracker", "sensor",
+		"automation", "button", "input_button", "script", "scene", "switch", "input_boolean", "fan", "remote":
+		return true
+	}
+	return false
+}
+
+// Keep the badge and both labels in one centered stack. Leave no hole
+// when the sender deliberately suppresses the icon.
 func (r *paint) tessFullSummary(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
 	w, h := b.Dx(), b.Dy()
-	side, gap := 0, 0
+	side, px := min(176, w*2/5, h/3), min(44, max(18, min(w, h)/9))
+	if tessRoomySummary(b, t) {
+		side, px = min(176, w/2, h*45/100), min(44, max(18, min(w, h)/7))
+	}
+	gap := 0
 	if t.Icon != "" {
-		side = min(176, w*2/5, h/3)
 		gap = max(5, side/10)
 		b.Min.Y += side + gap
 	}
@@ -198,8 +219,8 @@ func (r *paint) tessFullSummary(b image.Rectangle, t tessera.Placed, p dashPal, 
 	if t.Gone {
 		ink = lerp(card, p.text, .78)
 	}
-	first := r.tessEntityWords(b, t, min(44, max(18, min(w, h)/9)), true, ink, p.sub)
-	if side != 0 {
+	first := r.tessEntityWords(b, t, px, true, ink, p.sub)
+	if t.Icon != "" {
 		x := b.Min.X + (w-side)/2
 		r.tessEntityBadge(image.Rect(x, first-gap-side, x+side, first-gap), t, p, card)
 	}
@@ -223,8 +244,7 @@ func (r *paint) tessEntityBadge(b image.Rectangle, t tessera.Placed, p dashPal, 
 	r.tessKeyIcon(t.Icon, b, size, ink)
 }
 
-// tessEntityRow also labels inline controls, so adding the control doesn't
-// turn a device name into a large centered title or move the icon to the top.
+// Keep the badge beside the words in compact and wide identity rows.
 func (r *paint) tessEntityRow(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
 	if b.Empty() {
 		return
