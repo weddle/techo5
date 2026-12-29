@@ -378,14 +378,12 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		x, y := area.Min.X+t.Col*(cw+gap), area.Min.Y+t.Row*(ch+gap)
 		box := image.Rect(x, y, x+t.Cols*cw+(t.Cols-1)*gap, y+t.Rows*ch+(t.Rows-1)*gap)
 		// A tile's controls go first, for a finger on one to find it rather than the tile.
-		zones = append(zones, r.tessTile(box, t, pal, adj, now)...)
-		z := dashTile{r: box, entity: t.Entity, tess: t.I + 1}
-		if l := t.Level; l != nil {
-			z.adjust = &dashboard.Adjust{Entity: t.Entity, Kind: l.Kind, Value: l.Value, Min: l.Min, Max: l.Max, Step: l.Step}
+		controls := r.tessTile(box, t, pal, adj, now)
+		for i := range controls {
+			controls[i].tessRev = v.Rev
 		}
-		if t.Taps || z.adjust != nil || tesseraDomain(t.Entity) == "camera" && !t.Gone || t.Plugin != "" {
-			zones = append(zones, z)
-		}
+		zones = append(zones, controls...)
+		zones = append(zones, tessZone(box, t, v.Rev))
 	}
 	// No scroll: the page is what fits.
 	r.setDash(zones, r.h)
@@ -602,7 +600,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	case pill:
 		r.pillButton(b.Max.X-pad, ring.Min.Y+badge/2, again, btnDanger)
 	case t.Confirm:
-	case t.Taps && toggles(t.Entity) && !t.Gone:
+	case t.Toggle && !t.Gone:
 		sw := image.Rect(b.Max.X-pad-r.s(sc(46)), ring.Min.Y+(badge-r.s(sc(26)))/2, b.Max.X-pad, ring.Min.Y+(badge+r.s(sc(26)))/2)
 		r.tessSwitch(sw, t.On, card, pal)
 	}
@@ -701,7 +699,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		switch {
 		case pill:
 			right = min(right, b.Max.X-pad-r.width(r.faces().button, again)-r.s(52))
-		case t.Taps && toggles(t.Entity) && !t.Gone:
+		case t.Toggle && !t.Gone:
 			right = min(right, b.Max.X-pad-r.s(sc(46))-r.s(8))
 		}
 		top, low, first, second, firstC := name, sub, t.Name, value, textC
@@ -904,15 +902,6 @@ func tessFrac(v, lo, hi float64) float64 {
 	return min(max(f, 0), 1)
 }
 
-// toggles is whether an entity's tap turns it on and off, which its tile shows with a switch.
-func toggles(entity string) bool {
-	switch tesseraDomain(entity) {
-	case "light", "switch", "input_boolean", "fan", "automation", "humidifier", "siren", "remote":
-		return true
-	}
-	return false
-}
-
 func tesseraDomain(entity string) string {
 	for i := range len(entity) {
 		if entity[i] == '.' {
@@ -955,6 +944,8 @@ func (d *Display) tessTap(x, y int) {
 		}
 	case t.page > 0:
 		d.tessGo(t.page - 1)
+	case t.tess > 0 && !t.tessCurrent():
+		return // the active layout or this tile changed after the frame
 	case t.tess > 0 && t.ctl != "":
 		d.tessControl(t.tess-1, t.entity, t.ctl)
 	case t.tess > 0 && strings.HasPrefix(t.entity, "plugin:"):
@@ -1005,7 +996,7 @@ var tessKeys = map[string]string{"prev": "media_player.media_previous_track", "p
 // tessControl is a tap on one of tile i's controls. A player's keys go where the drawn dashboard's do,
 // worked out off the finger's goroutine.
 func (d *Display) tessControl(i int, entity, ctl string) {
-	if service, ok := tessKeys[ctl]; ok {
+	if service, ok := tessKeys[ctl]; ok && tessera.MediaKeys(i, entity) {
 		slog.Info("tessera control", "entity", entity, "service", service)
 		go func() { tessera.Call(tessRoute(entity), service, nil) }()
 		return
@@ -1082,7 +1073,7 @@ func (d *Display) tessRelease(x, y int) {
 	d.mu.Unlock()
 	switch {
 	case dr.held:
-	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tess > 0:
+	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.SetLevel(dr.tile.tess-1, dr.tile.entity, dr.value)
 	case dr.scrolling && abs(x-dr.at.X) > d.r.s(tessSwipe):

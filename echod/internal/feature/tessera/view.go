@@ -61,8 +61,10 @@ type Placed struct {
 	// pink, gray), empty for none.
 	Background string
 	// Taps is whether a tap does something; Level is a level a finger sliding along it sets.
-	Taps  bool
-	Level *Level
+	// Passive tiles consume touches without invoking an action or starting Assist.
+	Passive, Toggle bool
+	Taps            bool
+	Level           *Level
 	// Detail is a tile whose tap opens its card, the sheet a long press opens, rather than doing what it
 	// is for: a thermostat's, and any the layout says so of.
 	Detail bool
@@ -139,6 +141,10 @@ type options struct {
 	Icon       json.RawMessage `json:"icon"`
 	Background json.RawMessage `json:"background"`
 	Tap        string          `json:"tap"`
+	Act        json.RawMessage `json:"act"`
+	ButtonTap  json.RawMessage `json:"bt"`
+	ButtonHold json.RawMessage `json:"bh"`
+	Inline     string          `json:"inline"`
 	Guard      string          `json:"guard"`
 	Controls   string          `json:"controls"`
 	// How a camera's tile shows its picture: display live (else its icon), fit contain (the whole
@@ -161,7 +167,9 @@ const lockOnly = "lock_only"
 // tileOptions is a tile's options, decoded.
 func tileOptions(t Tile) options {
 	var o options
-	_ = json.Unmarshal(t.O, &o)
+	if len(t.O) != 0 && json.Unmarshal(t.O, &o) != nil {
+		return options{Tap: "none"}
+	}
 	return o
 }
 
@@ -230,7 +238,7 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 		// A tile running past the right edge or the foot is moved in, as far as it can be.
 		col, row = max(min(col, cols-w), 0), max(min(row, rows-h), 0)
 		p, holding := held[i]
-		holding = holding && p.holds(t, now)
+		holding = holding && p.holds(t, l.Rev, now)
 		if holding {
 			t = p.over(t)
 		}
@@ -441,29 +449,11 @@ func describe(t Tile, o options, lang string) Placed {
 	if line, ok := chosenSub(o.Sub, attrs(t.X)); ok && !p.Reading && !p.Gone {
 		p.Value = line
 	}
-	_, p.Taps = tapService(t.Entity, state)
-	if _, ok := PageOf(t.Entity); ok {
-		p.Taps = true // Tessera's "go to page" tile
-	}
-	switch {
-	case o.Tap == "none":
-		p.Taps = false
-	case o.Tap == "action" && d == "remote":
-		// A key of a remote (Perform action, Send command) sends a command, which isn't read here; a
-		// toggle would switch the whole remote off.
-		p.Taps = false
-	case o.Tap == "detail":
-		// Its card, where the screen has one; nothing where it has none.
-		p.Taps = hasSheet(d) && !p.Gone
-		p.Detail = p.Taps
-	case (o.Tap == "" || o.Tap == "auto") && (d == "climate" || d == "alarm_control_panel" || d == "vacuum") && !p.Gone:
-		// A thermostat's controls, an alarm panel's buttons and keypad, a vacuum's start and dock keys:
-		// the card is what a tap is for.
-		p.Taps, p.Detail = true, true
-	case d == "lock" && state == "locked" && o.Guard == lockOnly:
-		p.Taps = false
-	}
-	if !p.Gone {
+	press := plan(t, o)
+	p.Taps, p.Detail = press.active(), press.detail
+	p.Passive = p.Gone || !p.Taps && !press.automatic
+	p.Toggle = strings.HasSuffix(press.call.Service, ".toggle")
+	if !p.Passive && o.Display != "watch" && o.Inline != "none" {
 		p.Level = level(d, state, a)
 	}
 	if d == "weather" {
@@ -477,7 +467,7 @@ func describe(t Tile, o options, lang string) Placed {
 		// stopped on (Music Assistant and Sonos players go idle on a pause).
 		p.Cover = coverMark(a, attrs(t.X))
 	}
-	if !p.Gone {
+	if !p.Passive && o.Display != "watch" {
 		p.Controls = controlRows(d, o.Controls)
 	}
 	p.Volume = -1
@@ -685,6 +675,10 @@ func level(domain, state string, a map[string]any) *Level {
 		}
 		return &Level{Kind: "brightness", Value: v, Min: 0, Max: 100, Step: 1}
 	case "cover":
+		// Doors and gates use the guarded open button. A slide cannot confirm an opening.
+		if accessCover(a) {
+			return nil
+		}
 		if p, ok := num(a, "current_position"); ok {
 			return &Level{Kind: "position", Value: p, Min: 0, Max: 100, Step: 1}
 		}
@@ -789,7 +783,7 @@ func controlRows(domain, key string) []string {
 // hasSheet is whether the screen has a card for an entity of this domain, the sheet a long press opens:
 // a light's colors, a thermostat's controls, a player's music, a vacuum's keys.
 func hasSheet(domain string) bool {
-	return domain == "light" || domain == "climate" || domain == "media_player" || domain == "alarm_control_panel" ||
+	return domain == "light" || domain == "fan" || domain == "climate" || domain == "media_player" || domain == "alarm_control_panel" ||
 		domain == "vacuum"
 }
 

@@ -495,7 +495,9 @@ func (d *Display) tileHeld() {
 	}
 	d.pressClear() // what it was pressing has answered
 	if t.tess > 0 {
-		d.tessSheet(t.entity)
+		if t.tessCanHold() {
+			d.tessSheet(t.entity)
+		}
 	} else {
 		d.longPress(t)
 	}

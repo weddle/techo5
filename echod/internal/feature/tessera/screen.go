@@ -37,11 +37,12 @@ const confirmFor = 4 * time.Second
 // state or attributes change from what they were when it was asked, or pendingFor passes. A confirm is a
 // first tap waiting for the second, for confirmFor.
 type pending struct {
-	at        time.Time
-	was, wasA string
-	state     string
-	level     *float64
-	confirm   bool
+	at                              time.Time
+	was, wasA                       string
+	rev, entity, options, operation string
+	state                           string
+	level                           *float64
+	confirm                         bool
 }
 
 // life is how long p stands.
@@ -53,8 +54,8 @@ func (p pending) life() time.Duration {
 }
 
 // holds is whether p still stands in for what the tile says.
-func (p pending) holds(t Tile, now time.Time) bool {
-	return now.Sub(p.at) < p.life() && t.State == p.was && string(t.A) == p.wasA
+func (p pending) holds(t Tile, rev string, now time.Time) bool {
+	return rev == p.rev && t.Entity == p.entity && string(t.O) == p.options && !now.Before(p.at) && now.Sub(p.at) < p.life() && t.State == p.was && string(t.A) == p.wasA
 }
 
 // over is t as the screen shows it while p stands: in the state asked for, at the level asked for. A
@@ -147,22 +148,22 @@ func (s *Screen) View(now time.Time) View {
 // tile is tile i of the layout in force, false unless it shows entity: as Home Assistant last said
 // (raw), and as the screen shows it, with what a finger asked while that stands. What a finger does
 // goes by the second, so a second quick step of a thermostat steps on from the first.
-func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, ok bool) {
+func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, rev string, ok bool) {
 	s.recv.with(func(l *Layout) {
 		if l != nil && i >= 0 && i < len(l.Tiles) && l.Tiles[i].Entity == entity {
-			raw, ok = l.Tiles[i], true
+			raw, rev, ok = l.Tiles[i], l.Rev, true
 		}
 	})
 	if !ok {
-		return raw, raw, false
+		return raw, raw, rev, false
 	}
 	s.mu.Lock()
 	p, held := s.held[i]
 	s.mu.Unlock()
-	if held && p.holds(raw, now) {
-		return raw, p.over(raw), true
+	if held && p.holds(raw, rev, now) {
+		return raw, p.over(raw), rev, true
 	}
-	return raw, raw, true
+	return raw, raw, rev, true
 }
 
 // Tap calls the action a tap on tile i is for, and shows its outcome until Home Assistant says. A tile
@@ -171,25 +172,23 @@ func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, ok 
 // gate or door is opened the same way. Locking and shutting take one. A player's play or pause goes
 // where the drawn dashboard's does (Transport).
 func (s *Screen) Tap(i int, entity string, now time.Time) bool {
-	raw, t, ok := s.tile(i, entity, now)
+	raw, t, rev, ok := s.tile(i, entity, now)
 	if !ok {
 		return false
 	}
-	if p := describe(t, tileOptions(t), screenLang()); !p.Taps {
-		return false
-	} else if p.Detail {
-		return true
+	press := plan(t, tileOptions(t))
+	c := press.call
+	if c.Service == "" {
+		return press.detail
 	}
-	service, ok := tapService(t.Entity, t.State)
-	if !ok {
-		return false
-	}
-	if guarded(t, service) && !s.sure(i, raw, now) {
+	if guarded(t, c.Service) && !s.sure(i, raw, rev, c.Service, now) {
 		return false
 	}
-	slog.Info("tessera tap", "entity", t.Entity, "service", service)
-	c := component.Call{Service: service, Data: map[string]string{"entity_id": t.Entity}}
-	if service == "media_player.media_play_pause" {
+	if c.Data == nil {
+		c.Data = map[string]string{}
+	}
+	c.Data["entity_id"] = t.Entity
+	if press.automatic && c.Service == "media_player.media_play_pause" {
 		route := Transport
 		go func() {
 			c.Data["entity_id"] = route(t.Entity)
@@ -198,8 +197,8 @@ func (s *Screen) Tap(i int, entity string, now time.Time) bool {
 	} else {
 		component.CallService.Emit(c)
 	}
-	if next, ok := tapOutcome(t.Entity, t.State); ok {
-		s.hold(i, raw, pending{state: next}, now)
+	if next, ok := tapOutcome(t.Entity, t.State); ok && press.automatic {
+		s.hold(i, raw, rev, pending{state: next}, now)
 	} else {
 		s.drop(i) // a cover stopped: where it stopped is Home Assistant's to say
 	}
@@ -212,47 +211,82 @@ func guarded(t Tile, service string) bool {
 	switch service {
 	case "lock.unlock":
 		return true
-	case "cover.open_cover":
-		switch str(attrs(t.A), "device_class") {
-		case "garage", "garage_door", "gate", "door":
-			return t.State != "open" && t.State != "opening"
-		}
+	case "cover.open_cover", "cover.toggle", "cover.set_cover_position", "cover.open_cover_tilt", "cover.close_cover_tilt", "cover.set_cover_tilt_position":
+		return accessCover(attrs(t.A))
+	}
+	return false
+}
+
+func accessCover(a map[string]any) bool {
+	switch str(a, "device_class") {
+	case "garage", "garage_door", "gate", "door":
+		return true
 	}
 	return false
 }
 
 // sure is whether a first tap on tile i, as it was at raw, asked to be sure less than confirmFor ago.
 // When none did, this one is the first, and asks.
-func (s *Screen) sure(i int, raw Tile, now time.Time) bool {
+func (s *Screen) sure(i int, raw Tile, rev, operation string, now time.Time) bool {
 	s.mu.Lock()
 	p, armed := s.held[i]
-	s.mu.Unlock()
-	if armed && p.confirm && p.holds(raw, now) {
-		return true
+	confirmed := armed && p.confirm && p.operation == operation && p.holds(raw, rev, now)
+	// A confirmation can be consumed once, on the same operation and tile.
+	for j, other := range s.held {
+		if other.confirm {
+			delete(s.held, j)
+		}
 	}
-	slog.Info("tessera tap asks to be sure", "entity", raw.Entity)
-	s.hold(i, raw, pending{confirm: true}, now)
-	return false
+	if !confirmed {
+		s.held[i] = pending{confirm: true, operation: operation}.on(raw, rev, now)
+	}
+	s.mu.Unlock()
+	Changed.Emit(struct{}{})
+	if !confirmed {
+		time.AfterFunc(confirmFor, func() { Changed.Emit(struct{}{}) })
+	}
+	return confirmed
+}
+
+// CancelPending clears confirmations and local optimistic changes on navigation.
+// The caller is changing the page and already requests a redraw.
+func CancelPending() {
+	if s := current.Load(); s != nil {
+		s.mu.Lock()
+		clear(s.held)
+		s.mu.Unlock()
+	}
 }
 
 // SetLevel calls the action that sets tile i's level to v, and shows it until Home Assistant says.
 func (s *Screen) SetLevel(i int, entity string, v float64, now time.Time) {
-	raw, t, ok := s.tile(i, entity, now)
+	raw, t, rev, ok := s.tile(i, entity, now)
 	if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
 		return
 	}
-	s.setLevel(i, raw, t, v, now)
+	p := describe(t, tileOptions(t), screenLang())
+	if p.Passive {
+		return
+	}
+	if p.Level != nil {
+		v = snap(v, *p.Level)
+	} else if domain(t.Entity) == "media_player" && slices.Contains(p.Controls, "volume") && p.Volume >= 0 {
+		v = min(100, max(0, v))
+	} else {
+		return
+	}
+	s.setLevel(i, raw, t, rev, v, now)
 }
 
 // setLevel is SetLevel on tile i as Home Assistant last said (raw) and as it is shown (t).
-func (s *Screen) setLevel(i int, raw, t Tile, v float64, now time.Time) {
+func (s *Screen) setLevel(i int, raw, t Tile, rev string, v float64, now time.Time) {
 	call, state, ok := levelCall(t.Entity, t.State, v)
 	if !ok {
 		return
 	}
 	slog.Info("tessera slide", "entity", t.Entity, "service", call.Service, "to", v)
 	component.CallService.Emit(call)
-	s.hold(i, raw, pending{state: state, level: &v}, now)
+	s.hold(i, raw, rev, pending{state: state, level: &v}, now)
 }
 
 // drop lets go of what a finger asked of tile i.
@@ -267,8 +301,14 @@ func (s *Screen) drop(i int) {
 }
 
 // hold keeps p for tile i, as it was at t.
-func (s *Screen) hold(i int, t Tile, p pending, now time.Time) {
+func (p pending) on(t Tile, rev string, now time.Time) pending {
 	p.at, p.was, p.wasA = now, t.State, string(t.A)
+	p.rev, p.entity, p.options = rev, t.Entity, string(t.O)
+	return p
+}
+
+func (s *Screen) hold(i int, t Tile, rev string, p pending, now time.Time) {
+	p = p.on(t, rev, now)
 	s.mu.Lock()
 	s.held[i] = p
 	s.mu.Unlock()
@@ -553,8 +593,12 @@ func Control(i int, entity, what string) {
 // Control is Control on this screen. A garage door, a gate or a door is opened only by a second tap, on
 // the key or the tile, as a tap on the tile opens it.
 func (s *Screen) Control(i int, entity, what string, now time.Time) {
-	raw, t, ok := s.tile(i, entity, now)
-	if !ok || t.State == "unavailable" {
+	raw, t, rev, ok := s.tile(i, entity, now)
+	if !ok {
+		return
+	}
+	p := describe(t, tileOptions(t), screenLang())
+	if p.Passive {
 		return
 	}
 	call := func(service string, data map[string]string, next string) {
@@ -565,13 +609,13 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 		slog.Info("tessera control", "entity", t.Entity, "service", service)
 		component.CallService.Emit(c)
 		if next != "" {
-			s.hold(i, raw, pending{state: next}, now)
+			s.hold(i, raw, rev, pending{state: next}, now)
 		} else {
 			s.drop(i)
 		}
 	}
 	switch d := domain(t.Entity); {
-	case d == "climate" && (what == "down" || what == "up"):
+	case d == "climate" && slices.Contains(p.Controls, "setpoint") && (what == "down" || what == "up"):
 		l := level(d, t.State, attrs(t.A))
 		if l == nil {
 			return
@@ -580,18 +624,18 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 		if what == "down" {
 			step = -step
 		}
-		s.setLevel(i, raw, t, snap(l.Value+step, *l), now)
-	case d == "climate" && strings.HasPrefix(what, "mode:"):
+		s.setLevel(i, raw, t, rev, snap(l.Value+step, *l), now)
+	case d == "climate" && slices.Contains(p.Controls, "mode") && strings.HasPrefix(what, "mode:") && slices.Contains(p.Modes, strings.TrimPrefix(what, "mode:")):
 		mode := strings.TrimPrefix(what, "mode:")
 		call("climate.set_hvac_mode", map[string]string{"hvac_mode": mode}, mode)
-	case d == "cover" && what == "open":
-		if guarded(t, "cover.open_cover") && !s.sure(i, raw, now) {
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "open":
+		if guarded(t, "cover.open_cover") && !s.sure(i, raw, rev, "cover.open_cover", now) {
 			return
 		}
 		call("cover.open_cover", nil, "opening")
-	case d == "cover" && what == "close":
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "close":
 		call("cover.close_cover", nil, "closing")
-	case d == "cover" && what == "stop":
+	case d == "cover" && slices.Contains(p.Controls, "buttons") && what == "stop":
 		call("cover.stop_cover", nil, "")
 	}
 }

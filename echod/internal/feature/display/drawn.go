@@ -28,6 +28,7 @@ type dashTile struct {
 	// tess is a Tessera tile's place in its layout, one past it (zero for none); page is a page of the
 	// Tessera page a tap goes to, one past it; ctl is one of a Tessera tile's controls (tessera.go).
 	tess, page int
+	tessRev    string // revision that supplied this control
 	ctl        string
 }
 
