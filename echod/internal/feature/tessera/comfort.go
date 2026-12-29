@@ -198,8 +198,8 @@ func (s *Screen) comfortControl(i int, raw, t Tile, rev string, p Placed, key st
 		if values[0] > values[1] {
 			return
 		}
-		Call(p.Entity, "climate.set_temperature", map[string]any{"target_temp_low": values[0], "target_temp_high": values[1]})
-		s.hold(i, raw, rev, pending{state: p.State, temperatures: &values}, now)
+		c := serviceCall(p.Entity, "climate.set_temperature", map[string]any{"target_temp_low": values[0], "target_temp_high": values[1]})
+		s.request(i, raw, rev, c, pending{state: p.State, temperatures: &values}, now)
 	default:
 		kind, value, ok := strings.Cut(key, ":")
 		if !ok {

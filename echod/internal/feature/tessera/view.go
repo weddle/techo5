@@ -98,7 +98,8 @@ type Placed struct {
 	// is for: a thermostat's, and any the layout says so of.
 	Detail bool
 	// Confirm is a tile a tap has asked to be sure about: a lock a second tap unlocks.
-	Confirm bool
+	Confirm  bool
+	Feedback ActionFeedback
 	// A manager action needs the same live generation as the hit zone.
 	PressGrant   uint64
 	ConfirmPress bool
@@ -332,13 +333,19 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		// A tile running past the right edge or the foot is moved in, as far as it can be.
 		col, row = max(min(col, cols-w), 0), max(min(row, rows-h), 0)
 		p, holding := held[i]
-		holding = holding && p.holds(t, l.Rev, now)
+		feedback := p.feedback(t, l.Rev, now)
+		if p.request != nil {
+			holding = feedback.provisional()
+		} else {
+			holding = holding && p.holds(t, l.Rev, now)
+		}
 		if holding {
 			t = p.over(t)
 		}
 		t.protect()
 		pl := describe(t, o, lang)
 		pl.Clock24h = v.Clock24h
+		pl.Feedback = feedback
 		if pl.Run != nil && (o.Sub == "" || o.Sub == "auto") {
 			pl.showRunStatus(o, lang, now)
 		}

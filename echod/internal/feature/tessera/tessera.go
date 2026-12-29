@@ -233,7 +233,9 @@ func (t *Tessera) Restore(cfg config.Config) {
 	}
 	t.recv.Restore(l)
 	t.inbox.Set(t.recv.Status())
-	current.Store(newScreen(t.recv, g))
+	live := newScreen(t.recv, g)
+	live.ask = component.CallService.Emit
+	current.Store(live)
 	Changed.Emit(struct{}{})
 }
 

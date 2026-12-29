@@ -159,6 +159,7 @@ type Tile struct {
 	X      json.RawMessage `json:"x,omitempty"`
 
 	// These belong to the live draw or gesture. Never received or saved per tile.
+	request *actionRequest
 	grant   uint64
 	numbers NumberFormat
 	// linked is state supplied by this manager session, never a restored list of devices.
@@ -594,6 +595,7 @@ func (r *Receiver) hello(env envelope) Answer {
 		}
 		for i := range r.active.Tiles {
 			t := &r.active.Tiles[i]
+			t.request = nil
 			t.linked = false
 			t.playerFrame = 0
 			if t.instrument != nil {
@@ -858,6 +860,9 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	}
 	if t.Name != "" {
 		old.Name = t.Name
+	}
+	if old.request != nil && !old.request.unchanged(*old, t) {
+		old.request = nil
 	}
 	old.State = t.State
 	if t.A != nil || domain(old.Entity) == "text" || domain(old.Entity) == "input_text" {

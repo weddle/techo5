@@ -28,7 +28,7 @@ import (
 var Changed hook.Hook[struct{}]
 
 // pendingFor is how long a tile shows what a finger asked when Home Assistant says nothing back.
-const pendingFor = 5 * time.Second
+const pendingFor = 10 * time.Second
 
 // confirmFor is how long a second tap has to confirm the first: the settings' Restart and Forget give
 // as long.
@@ -38,6 +38,7 @@ const confirmFor = 4 * time.Second
 // state or attributes change from what they were when it was asked, or pendingFor passes. A confirm is a
 // first tap waiting for the second, for confirmFor.
 type pending struct {
+	request                         *actionRequest
 	at                              time.Time
 	was, wasA                       string
 	rev, entity, options, operation string
@@ -61,11 +62,18 @@ func (p pending) life() time.Duration {
 	if p.confirm {
 		return confirmFor
 	}
-	return pendingFor
+	if p.request != nil {
+		return pendingFor
+	}
+	// Unwatched presets and remote activities keep their short preview.
+	return 5 * time.Second
 }
 
 // holds is whether p still stands in for what the tile says.
 func (p pending) holds(t Tile, rev string, now time.Time) bool {
+	if p.request != nil {
+		return p.feedback(t, rev, now).provisional()
+	}
 	if len(p.rooms) > 0 && (!t.linked || string(t.X) != p.roomSource) {
 		return false
 	}
@@ -95,6 +103,7 @@ func (p pending) over(t Tile) Tile {
 
 // Screen is a receiver's layout as something to draw and touch.
 type Screen struct {
+	ask     func(component.Call) // direct single-recipient action transport, nil on standalone previews
 	preview bool
 	recv    *Receiver
 	grid    grid
@@ -257,10 +266,10 @@ func (s *Screen) Tap(i int, entity string, now time.Time) bool {
 		c.Data = map[string]string{}
 	}
 	c.Data["entity_id"] = t.Entity
-	component.CallService.Emit(c)
 	if next, ok := tapOutcome(t.Entity, t.State); ok && press.automatic {
-		s.hold(i, raw, rev, pending{state: next}, now)
+		s.request(i, raw, rev, c, pending{state: next}, now)
 	} else {
+		component.CallService.Emit(c)
 		s.drop(i) // a cover stopped: where it stopped is Home Assistant's to say
 	}
 	return false
@@ -355,8 +364,7 @@ func (s *Screen) setLevel(i int, raw, t Tile, rev string, v float64, now time.Ti
 		return
 	}
 	slog.Info("tessera slide", "entity", t.Entity, "service", call.Service, "to", v)
-	component.CallService.Emit(call)
-	s.hold(i, raw, rev, pending{state: state, level: &v}, now)
+	s.request(i, raw, rev, call, pending{state: state, level: &v}, now)
 }
 
 // drop lets go of what a finger asked of tile i.
@@ -646,7 +654,14 @@ func call(entity, service string, data map[string]any, secret bool) {
 }
 
 func callWith(entity, service string, data map[string]any, secret bool, minVersion string, reply func(json.RawMessage, error)) {
-	c := component.Call{Secret: secret, Reply: reply, MinVersion: minVersion, Service: service, Data: map[string]string{}, Templates: map[string]string{}}
+	c := serviceCall(entity, service, data)
+	c.Secret, c.Reply, c.MinVersion = secret, reply, minVersion
+	slog.Info("tessera sheet", "entity", entity, "service", service)
+	component.CallService.Emit(c)
+}
+
+func serviceCall(entity, service string, data map[string]any) component.Call {
+	c := component.Call{Service: service, Data: map[string]string{}, Templates: map[string]string{}}
 	for k, v := range data {
 		if text, ok := v.(string); ok {
 			c.Data[k] = text
@@ -663,8 +678,7 @@ func callWith(entity, service string, data map[string]any, secret bool, minVersi
 	if _, listed := c.Templates["entity_id"]; !named && !listed && entity != "" {
 		c.Data["entity_id"] = entity
 	}
-	slog.Info("tessera sheet", "entity", entity, "service", service)
-	component.CallService.Emit(c)
+	return c
 }
 
 // Control is a tap on one of tile i's controls, of entity: a thermostat's step down or up ("down", "up")
@@ -694,10 +708,10 @@ func (s *Screen) Control(i int, entity, what string, now time.Time) {
 			c.Data[k] = v
 		}
 		slog.Info("tessera control", "entity", t.Entity, "service", service)
-		component.CallService.Emit(c)
 		if next != "" {
-			s.hold(i, raw, rev, pending{state: next}, now)
+			s.request(i, raw, rev, c, pending{state: next}, now)
 		} else {
+			component.CallService.Emit(c)
 			s.drop(i)
 		}
 	}
