@@ -44,6 +44,8 @@ var readOnly = []string{
 	// on the clock, serving the camera, and which device answers a wake word.
 	"ambient_noise_sensor", "clap_gesture", "clap_sensitivity", "clock_hold_gesture", "camera_streaming", "camera_login_from_ha",
 	"nearest_device_answers", "person_detection",
+	// Screen manager events can request actions in Home Assistant.
+	"tessera_manager_actions",
 	// Taking settings from the other devices.
 	"settings_sharing",
 	// Calls, and what may end one or listen during one.

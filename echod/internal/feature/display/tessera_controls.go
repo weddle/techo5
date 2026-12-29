@@ -16,7 +16,7 @@ func tessZone(box image.Rectangle, t tessera.Placed, rev string) dashTile {
 	if t.Passive || !t.Taps && t.Level == nil && t.Plugin == "" {
 		return z
 	}
-	z.entity, z.tess = t.Entity, t.I+1
+	z.entity, z.tess, z.tessGrant = t.Entity, t.I+1, t.PressGrant
 	if l := t.Level; l != nil && !t.NoInline {
 		z.adjust = &dashboard.Adjust{Entity: t.Entity, Kind: l.Kind, Value: l.Value, Min: l.Min, Max: l.Max, Step: l.Step}
 	}
@@ -35,6 +35,6 @@ func (t *dashTile) tessCanHold() bool {
 // hit box. Keep the command the user saw and verify its current identity.
 func (t *dashTile) sameTessZone(other *dashTile) bool {
 	return t != nil && other != nil && t.tessRev == other.tessRev && t.entity == other.entity &&
-		t.tess == other.tess && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel &&
+		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel &&
 		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)
 }

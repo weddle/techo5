@@ -16,6 +16,7 @@ type keptSetting struct {
 // keptByRestore is every read-only entity backed by a setting, which a restored file must never turn
 // on either: what this API may not change, a settings file may not change behind it.
 var keptByRestore = map[string]keptSetting{
+	"tessera_manager_actions":      {func(c *config.Config) { c.Tessera.ManagerActions = true }, func(c config.Config) bool { return c.Tessera.ManagerActions }},
 	"remote_api":                   {func(c *config.Config) { c.Remote.On = true }, func(c config.Config) bool { return c.Remote.On }},
 	"ssh":                          {func(c *config.Config) { c.Security.SSH = true }, func(c config.Config) bool { return c.Security.SSH }},
 	"camera_web_access":            {func(c *config.Config) { c.Security.Camera = true }, func(c config.Config) bool { return c.Security.Camera }},

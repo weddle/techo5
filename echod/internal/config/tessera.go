@@ -8,6 +8,9 @@ type Tessera struct {
 	// Grid is the screen's grid as columns by rows ("6x3"), chosen in Home Assistant; empty is the
 	// screen's own (feature/tessera gridFor, gridForSize).
 	Grid string `json:"grid,omitempty"`
+	// ManagerActions allows physical presses to emit Tessera manager events.
+	// The manager resolves these to its own HA service calls.
+	ManagerActions bool `json:"manager_actions,omitempty"`
 }
 
 type TesseraWriter struct{ st *Store }
@@ -20,4 +23,8 @@ func (w TesseraWriter) On(v bool) error {
 
 func (w TesseraWriter) Grid(v string) error {
 	return w.st.Update(func(c *Config) { c.Tessera.Grid = v })
+}
+
+func (w TesseraWriter) ManagerActions(v bool) error {
+	return w.st.UpdateOrUndo(func(c *Config) { c.Tessera.ManagerActions = v })
 }

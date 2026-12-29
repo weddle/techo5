@@ -154,6 +154,9 @@ type Tile struct {
 	O      json.RawMessage `json:"o,omitempty"`
 	X      json.RawMessage `json:"x,omitempty"`
 
+	// grant is copied onto a tile only for a live draw or gesture. Never received or saved.
+	grant uint64
+
 	// Icon is the icon worked out from the state, which a state message carries beside the options.
 	Icon json.RawMessage `json:"icon,omitempty"`
 	// History is a sensor tile's recent values, {"hours": 24, "values": [...]}, oldest first and null
@@ -205,6 +208,10 @@ type Layout struct {
 	Pages []Page `json:"pages"`
 	Tiles []Tile `json:"tiles"`
 
+	// A cached fallback for a different opt-in state needs a full layout, even
+	// when the editor revision has not changed.
+	ManagerActions bool `json:"manager_actions,omitempty"`
+
 	// Backgrounds are the tiles' backgrounds an appearance message changed, by tile, which until then are
 	// in the tile's options.
 	Backgrounds map[int]json.RawMessage `json:"backgrounds,omitempty"`
@@ -241,7 +248,8 @@ func (l *Layout) clone() *Layout {
 // sent, and the status. Safe for use from several goroutines, as Home Assistant may call the action
 // while an earlier call is still being answered.
 type Receiver struct {
-	caps Capabilities
+	caps    Capabilities
+	manager managerState
 
 	// save keeps a layout that has just come into force; newID makes a session. Both are replaced in tests.
 	save  func(*Layout) error
@@ -331,6 +339,7 @@ func (r *Receiver) Restore(l *Layout) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.manager.seen = time.Time{}
 	if len(l.Pages) > r.caps.MaxPages || len(l.Tiles) > r.caps.MaxTiles || !r.validPages(l.Pages) {
 		return
 	}
@@ -338,6 +347,7 @@ func (r *Receiver) Restore(l *Layout) {
 		for i := range copy.Tiles {
 			copy.Tiles[i].protect()
 		}
+		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
 		r.active = copy
 	}
 }
@@ -488,6 +498,20 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
 		r.lastPacket, r.lastStatus = digest, status
+		if r.manager.enabled && status == StatusSynced && r.pending == nil {
+			if env.Op == "begin" || env.Op == "commit" {
+				// A ping alone cannot arm a restored layout.
+				r.manager.generation++
+				r.manager.seen = time.Now()
+				r.shown = true
+			} else if !r.manager.seen.IsZero() {
+				if time.Since(r.manager.seen) > managerGrace {
+					r.manager.generation++
+					r.shown = true
+				}
+				r.manager.seen = time.Now()
+			}
+		}
 	}
 	// A refused message is answered with the revision held, not the one it was about: the add-on compares
 	// them, and only an answer with its own revision, session and sequence counts as taken.
@@ -592,6 +616,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			return r.refuse(errInvalid), false
 		}
 		r.active, r.pending = r.pending, nil
+		r.active.ManagerActions = r.manager.enabled
 		r.active.gotPages, r.active.gotTiles = nil, nil
 		slog.Info("tessera: layout in force", "rev", r.active.Rev, "pages", len(r.active.Pages), "tiles", len(r.active.Tiles))
 		return r.set(StatusSynced), true
@@ -638,7 +663,7 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		r.pending = nil
 		return r.refuse(errInvalid), false
 	}
-	if a := r.active; a != nil && !a.refresh && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles {
+	if a := r.active; a != nil && !a.refresh && a.Rev == env.Rev && a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles && (!r.manager.enabled || a.Begin.Inbox == b.Inbox) {
 		r.pending = nil
 		// The region may have changed with no change to the layout's revision: its ways of writing a
 		// clock and a number, and the title and keepalive beside them. Where the pages and tiles are
@@ -801,6 +826,10 @@ func (r *Receiver) refuse(status string) string {
 // session, and everything the screen can take.
 func (r *Receiver) answer(status string) Answer {
 	r.status = status
+	if status != StatusSynced && !r.manager.seen.IsZero() {
+		r.manager.seen = time.Time{}
+		r.shown = true
+	}
 	rev := ""
 	if r.active != nil {
 		rev = r.active.Rev
@@ -815,6 +844,9 @@ func (r *Receiver) answer(status string) Answer {
 		return 0
 	}
 	features := slices.Clone(r.caps.Features)
+	if r.manager.enabled {
+		features = append(features, "button", "tile_press")
+	}
 	if features == nil {
 		features = []string{}
 	}

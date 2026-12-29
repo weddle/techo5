@@ -42,7 +42,9 @@ var restart = update.Restart
 
 // Tessera is the switch, the screen's entities and the receiver behind them.
 type Tessera struct {
-	on *esphome.Switch
+	on             *esphome.Switch
+	managerActions *esphome.Switch
+	managerMu      sync.Mutex
 
 	// What the add-on looks for, on a sub-device of their own (component.DeviceTessera): an entity named
 	// Tile settings is what makes a device a screen to it, and the sensors say what kind.
@@ -85,6 +87,10 @@ func build() *Tessera {
 			ObjectID: "tessera_screen", Name: "Tessera screen", Icon: "mdi:view-dashboard-variant",
 			Category: esphome.CategoryConfig,
 		}},
+		managerActions: &esphome.Switch{Base: esphome.Base{
+			ObjectID: "tessera_manager_actions", Name: "Tessera manager actions", Icon: "mdi:gesture-tap-button",
+			Category: esphome.CategoryConfig,
+		}},
 		// No category: the inbox is where the add-on reads the screen's status, as a screen of its own has it.
 		inbox: &esphome.Text{
 			Base: esphome.Base{
@@ -115,6 +121,7 @@ func build() *Tessera {
 	t.recv.drawn = func() { Changed.Emit(struct{}{}) }
 
 	t.on.OnCommand = t.set
+	t.managerActions.OnCommand = t.setManagerActions
 	t.gridSel = &esphome.Select{Base: esphome.Base{
 		ObjectID: "tessera_grid", Name: "Tessera grid", Icon: "mdi:grid-large",
 		Category: esphome.CategoryConfig,
@@ -171,7 +178,7 @@ func (t *Tessera) Entities() []esphome.Entity {
 	if !t.enabled.Load() {
 		return []esphome.Entity{t.on}
 	}
-	return []esphome.Entity{t.on, t.gridSel, t.inbox, t.firmware, t.node, t.shape, t.features}
+	return []esphome.Entity{t.on, t.gridSel, t.inbox, t.firmware, t.node, t.shape, t.features, t.managerActions}
 }
 
 // Actions is screen_message while it is on: the add-on hands every message to it, as
@@ -194,6 +201,8 @@ func (t *Tessera) Restore(cfg config.Config) {
 	on := cfg.Tessera.On
 	t.on.Set(on)
 	t.enabled.Store(on)
+	t.managerActions.Set(cfg.Tessera.ManagerActions)
+	t.recv.managerEnabled(on && cfg.Tessera.ManagerActions)
 	slog.Info("restored", "what", t.on.ObjectID, "using", on)
 	if !on {
 		return

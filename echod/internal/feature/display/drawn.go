@@ -29,6 +29,7 @@ type dashTile struct {
 	// Tessera page a tap goes to, one past it; ctl is one of a Tessera tile's controls (tessera.go).
 	tess, page int
 	tessRev    string // revision that supplied this control
+	tessGrant  uint64 // manager grant associated with this hit zone
 	tessPanel  bool   // a control on the focused Tessera tile
 	ctl        string
 }

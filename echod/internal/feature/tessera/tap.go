@@ -24,8 +24,13 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{}
 	}
 	switch {
-	case t.State == "unavailable", o.Tap == "none", len(o.ButtonTap) != 0:
+	case t.State == "unavailable", o.Tap == "none":
 		return tapPlan{}
+	case len(o.ButtonTap) != 0 || t.Entity == "screen.button":
+		return tapPlan{local: t.grant != 0 && (o.validPress(t, false) || o.validPress(t, true))}
+	case d == "media_player" && o.Display == "favorite" && o.Tap != "action":
+		// The manager owns the playlist and speaker. Never toggle the current player.
+		return tapPlan{local: t.grant != 0 && (o.Tap == "" || o.Tap == "auto")}
 	case o.Tap == "action":
 		return tapPlan{call: tileAction(t, o)}
 	case o.Tap == "run":
@@ -55,10 +60,6 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{local: true}
 	case readable(t.Entity):
 		return tapPlan{detail: true}
-	case d == "media_player" && o.Display == "favorite":
-		// Tessera keeps the media ID and speaker on the server. Play/pause
-		// here would act on whatever happens to be playing instead.
-		return tapPlan{}
 	case d == "select" || d == "input_select" || d == "input_number" || d == "number" || d == "humidifier" || d == "water_heater":
 		return tapPlan{detail: true}
 	case d == "remote" && (feature(attrs(t.A), remoteActivity, false) || len(attrs(t.X)) > 0 && attrs(t.X)["keys"] != nil):
@@ -289,8 +290,9 @@ func Touchable(i int, entity, rev string) bool {
 	if !ok || active != rev {
 		return false
 	}
-	p := plan(t, tileOptions(t))
-	return p.active() || p.automatic
+	o := tileOptions(t)
+	p := plan(t, o)
+	return p.active() || p.automatic || (t.grant != 0 && len(o.ButtonHold) != 0 && o.validPress(t, true))
 }
 
 // MediaKeys only routes playback keys that still belong to this player.

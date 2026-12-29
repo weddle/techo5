@@ -75,6 +75,10 @@ type Placed struct {
 	Detail bool
 	// Confirm is a tile a tap has asked to be sure about: a lock a second tap unlocks.
 	Confirm bool
+	// A manager action needs the same live generation as the hit zone.
+	PressGrant   uint64
+	ConfirmPress bool
+	Button       *ButtonStyle
 	// Days is the forecast a weather tile has room for, from today.
 	Days []Day
 	// Graph is the recent history of a sensor tile the layout sets to display graph, oldest first and
@@ -148,6 +152,8 @@ type options struct {
 	Background json.RawMessage `json:"background"`
 	Tap        string          `json:"tap"`
 	Act        json.RawMessage `json:"act"`
+	ButtonKey  string          `json:"bk"`
+	Ask        bool            `json:"ask"`
 	ButtonTap  json.RawMessage `json:"bt"`
 	ButtonHold json.RawMessage `json:"bh"`
 	Inline     string          `json:"inline"`
@@ -217,6 +223,10 @@ func span(size string, cols, rows int) (int, int) {
 // slot counts the cells of every page before its own: slot / cells is the page, and the rest is the row
 // and column. A tile of the top bar alone, or a key of another tile, has no slot and is not placed.
 func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
+	return liveView(l, g, now, held, 0)
+}
+
+func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint64) View {
 	if l == nil {
 		return View{Columns: g.columns, Rows: g.rows}
 	}
@@ -238,6 +248,7 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 		if page >= len(v.Pages) {
 			continue
 		}
+		t.grant = grant
 		o := tileOptions(t)
 		w, h := span(o.Size, cols, rows)
 		row, col := local/cols, local%cols
@@ -267,7 +278,10 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 		}
 		if holding && p.confirm && pl.Taps {
 			pl.Confirm, pl.Value = true, locale.Text(lang, "tessera_tap_again_to_unlock")
-			if domain(t.Entity) == "cover" {
+			if strings.HasPrefix(p.operation, "press:") {
+				pl.ConfirmPress = true
+				pl.Value = locale.Text(lang, "ui_confirm")
+			} else if domain(t.Entity) == "cover" {
 				pl.Value = locale.Text(lang, "tessera_tap_again_to_open")
 			}
 		}
@@ -472,6 +486,9 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	press := plan(t, o)
 	p.Taps, p.Detail = press.active(), press.detail
+	if t.grant != 0 && len(o.ButtonHold) != 0 && o.validPress(t, true) {
+		p.Taps = true
+	}
 	p.Passive = p.Gone || !p.Taps && !press.automatic
 	p.Toggle = strings.HasSuffix(press.call.Service, ".toggle")
 	if !p.Passive {
@@ -507,11 +524,26 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 
 	p.controlData(t, o, a)
+	if o.isPress(t) {
+		p.PressGrant = t.grant
+		if len(o.ButtonTap) != 0 || o.Display == "favorite" {
+			p.NoInline = true
+		}
+		if o.Display == "favorite" {
+			p.Controls = nil
+		}
+		if t.Entity == "screen.button" {
+			p.Value = ""
+		}
+	}
 
 	// The icon: the one the state message worked out, else the tile's own, else its domain's.
 	name, ok := iconName(t.Icon)
 	if !ok {
 		name, ok = iconName(o.Icon)
+	}
+	if t.Entity == "screen.button" {
+		p.Button = buttonStyle(t.O, ok)
 	}
 	if !ok {
 		name = defaultIcon(d, state, a)

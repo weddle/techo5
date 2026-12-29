@@ -503,8 +503,10 @@ func (d *Display) tileHeld() {
 	}
 	d.pressClear() // what it was pressing has answered
 	if t.tess > 0 {
-		if !t.tessPanel && !tessera.PanelOpen() && t.tessCanHold() {
-			d.tessDetail(t)
+		if !t.tessPanel && !tessera.PanelOpen() && t.tessCurrent() {
+			if !d.tessManager(t, true) && t.tessCanHold() {
+				d.tessDetail(t)
+			}
 		}
 	} else {
 		d.longPress(t)

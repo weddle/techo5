@@ -75,7 +75,7 @@ func TestEntitiesFollowTheSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Restore(config.Get())
-	want := []string{"tessera_screen", "tessera_grid", "tessera_tile_settings", "tessera_screen_firmware", "tessera_device_name", "tessera_screen_layout", "tessera_screen_features"}
+	want := []string{"tessera_screen", "tessera_grid", "tessera_tile_settings", "tessera_screen_firmware", "tessera_device_name", "tessera_screen_layout", "tessera_screen_features", "tessera_manager_actions"}
 	got := ids(tt.Entities())
 	if len(got) != len(want) {
 		t.Fatalf("on: entities %v, want %v", got, want)
@@ -194,5 +194,34 @@ func TestNonPanelLayoutUnchanged(t *testing.T) {
 		if slices.Contains(opts, tc.reject) {
 			t.Errorf("%s: portrait choice %s unexpectedly offered in %v", tc.name, tc.reject, opts)
 		}
+	}
+}
+
+func TestTesseraManagerSwitchNegotiatesWithoutRestart(t *testing.T) {
+	useTemp(t)
+	old := current.Load()
+	t.Cleanup(func() { current.Store(old) })
+	if err := config.Set().Tessera().On(true); err != nil {
+		t.Fatal(err)
+	}
+	previous := restart
+	restart = func(string) { t.Error("restarted on manager permission change") }
+	t.Cleanup(func() { restart = previous })
+	tt := build()
+	tt.Restore(config.Get())
+	if tt.managerActions.Get() || config.Get().Tessera.ManagerActions {
+		t.Fatal("manager permission defaults on")
+	}
+	hello(t, tt.recv)
+	tt.managerActions.OnCommand(true)
+	if !tt.managerActions.Get() || !config.Get().Tessera.ManagerActions || tt.inbox.Get() != StatusReady {
+		t.Fatal("switch did not invalidate previous link")
+	}
+	if a := hello(t, tt.recv); !slices.Contains(a.Features, "button") || !slices.Contains(a.Features, "tile_press") {
+		t.Error("missing opted-in capabilities")
+	}
+	tt.managerActions.OnCommand(false)
+	if tt.managerActions.Get() || config.Get().Tessera.ManagerActions {
+		t.Fatal("could not revoke manager permission")
 	}
 }

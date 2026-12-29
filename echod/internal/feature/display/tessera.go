@@ -511,6 +511,10 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if t.Confirm {
 		card = lerp(pal.card, swatches["red"], 0.3)
 	}
+	if t.Button != nil && !t.Gone {
+		r.tessButton(b, t, pal, card)
+		return nil
+	}
 	// A light that is on is drawn in its own color, its card leaning a little to it as a drawn tile's
 	// does; a reading on a swatch in the swatch's color. Each is kept readable on the card.
 	light, isLight := tessLightColor(t)
@@ -631,6 +635,9 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	// sure says what the second tap does there: Unlock, or Open.
 	// The button where it fits beside the badge: the tint and the words say it on a narrow tile.
 	again := confirmLabel(t.Entity)
+	if t.ConfirmPress {
+		again = tr("ui_confirm")
+	}
 	pill := t.Confirm && b.Max.X-pad-r.width(r.faces().button, again)-r.s(44) > ring.Max.X+r.s(8)
 	switch {
 	case pill:
@@ -1049,6 +1056,8 @@ func (d *Display) tessTapZone(t *dashTile) {
 		return // the active layout or this tile changed after the frame
 	case t.tess > 0 && t.ctl != "":
 		d.tessControl(t.tess-1, t.entity, t.ctl)
+	case t.tess > 0 && d.tessManager(t, false):
+		return
 	case t.tess > 0 && strings.HasPrefix(t.entity, "plugin:"):
 		plugin, _, _ := strings.Cut(strings.TrimPrefix(t.entity, "plugin:"), ".")
 		if tessPluginTap(plugin) {

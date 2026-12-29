@@ -40,6 +40,7 @@ type pending struct {
 	at                              time.Time
 	was, wasA                       string
 	rev, entity, options, operation string
+	grant                           uint64
 	state                           string
 	level                           *float64
 	confirm                         bool
@@ -56,7 +57,7 @@ func (p pending) life() time.Duration {
 
 // holds is whether p still stands in for what the tile says.
 func (p pending) holds(t Tile, rev string, now time.Time) bool {
-	return rev == p.rev && t.Entity == p.entity && string(t.O) == p.options && !now.Before(p.at) && now.Sub(p.at) < p.life() && t.State == p.was && string(t.A) == p.wasA
+	return (p.grant == 0 || p.grant == t.grant) && rev == p.rev && t.Entity == p.entity && string(t.O) == p.options && !now.Before(p.at) && now.Sub(p.at) < p.life() && t.State == p.was && string(t.A) == p.wasA
 }
 
 // over is t as the screen shows it while p stands: in the state asked for, at the level asked for. A
@@ -145,7 +146,7 @@ func (s *Screen) View(now time.Time) View {
 	}
 	s.mu.Unlock()
 	var v View
-	s.recv.with(func(l *Layout) { v = view(l, s.grid, now, held) })
+	s.recv.with(func(l *Layout) { v = liveView(l, s.grid, now, held, s.recv.managerGrant(now)) })
 	s.panelView(&v)
 	return v
 }
@@ -157,6 +158,7 @@ func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, rev
 	s.recv.with(func(l *Layout) {
 		if l != nil && i >= 0 && i < len(l.Tiles) && l.Tiles[i].Entity == entity {
 			raw, rev, ok = l.Tiles[i], l.Rev, true
+			raw.grant = s.recv.managerGrant(now)
 		}
 	})
 	if !ok {
@@ -295,6 +297,9 @@ func (s *Screen) drop(i int) {
 func (p pending) on(t Tile, rev string, now time.Time) pending {
 	p.at, p.was, p.wasA = now, t.State, string(t.A)
 	p.rev, p.entity, p.options = rev, t.Entity, string(t.O)
+	if strings.HasPrefix(p.operation, "press:") {
+		p.grant = t.grant
+	}
 	return p
 }
 
