@@ -18,20 +18,34 @@ func (c *tessInfo) weatherCard() {
 	var keys []infoKey
 	if len(w.Hours) > 0 && len(w.Daily) > 0 {
 		keys = []infoKey{{"panel-weather-days", "calendar-today", tr("ui_days"), !t.Hourly}, {"panel-weather-hours", "clock-outline", tr("ui_hour"), t.Hourly}}
+		if min(c.h/9, c.w/6) < 52 {
+			keys[0].text, keys[1].text = "", ""
+		}
 	}
 	b := c.header(t.Name, keys...)
 	// Reuse TECHO5's painted weather symbols with this framebuffer only.
 	// The native weather page, service, units and location are unrelated.
 	icons := &renderer{paint: paint{dst: c.dst, sNum: c.sNum, sDen: c.sDen}}
-	per := min(7, max(1, b.Dx()/82))
+	// Wide cards keep the trend in columns. On a tall, narrow panel,
+	// let the same pager use the available height instead of splitting a
+	// two-day report into two-hour pages.
+	vertical := b.Dx() < 520 && b.Dy() >= 390
+	limit := 7
 	if t.Hourly {
-		t.Days = w.Hours
-		per = min(12, max(1, b.Dx()/86))
+		t.Days, limit = w.Hours, 12
+	}
+	per := min(limit, max(1, b.Dx()/72))
+	if vertical {
+		per = min(limit, max(1, (b.Dy()-210)/48))
 	}
 	body, lo, hi := c.pager(b, len(t.Days), per)
 	now := body
 	if len(t.Days) > 0 {
-		now.Max.Y = now.Min.Y + max(48, min(200, body.Dy()/5))
+		height := max(48, min(200, body.Dy()/5))
+		if len(w.Readings) > 0 && body.Dx() < 680 && body.Dy() >= 280 {
+			height = max(height, 148)
+		}
+		now.Max.Y = now.Min.Y + height
 		body.Min.Y = now.Max.Y + c.gap
 	}
 	c.card(now, c.pal.rad, c.pal.card)
@@ -42,6 +56,10 @@ func (c *tessInfo) weatherCard() {
 	c.card(body, c.pal.rad, c.pal.card)
 	body = body.Inset(min(c.gap, body.Dy()/14))
 	t.Days = t.Days[lo:hi]
+	if vertical {
+		c.tessForecastRows(body, t, c.pal, c.pal.card)
+		return
+	}
 	if body.Dy() < 175 || len(t.Days) < 2 {
 		c.tessForecastColumns(body, t, c.pal, c.pal.card)
 		return
@@ -59,16 +77,16 @@ func (c *tessInfo) currentWeather(icons *renderer, b image.Rectangle, t tessera.
 	// Optional observations share a strip below on portrait screens.
 	if len(values) > 0 {
 		grid := b
-		if b.Dy() >= 132 && b.Dx() < 680 || b.Dy() >= b.Dx()/3 {
-			main.Max.Y = b.Min.Y + b.Dy()*3/5
+		if b.Dy() >= 100 && b.Dx() < 680 || b.Dy() >= b.Dx()/3 {
+			main.Max.Y = b.Min.Y + max(40, b.Dy()/2)
 			grid.Min.Y = main.Max.Y
 		} else {
-			main.Max.X = b.Min.X + max(min(430, b.Dx()), b.Dx()/2)
+			main.Max.X = b.Min.X + min(b.Dx(), max(220, b.Dx()*2/5))
 			grid.Min.X = main.Max.X
 		}
-		cols := min(len(values), grid.Dx()/112)
+		cols := min(len(values), grid.Dx()/102)
 		if cols > 0 {
-			rows := min(max(1, grid.Dy()/34), (len(values)+cols-1)/cols)
+			rows := min(max(1, grid.Dy()/21), (len(values)+cols-1)/cols)
 			cols = (min(rows*cols, len(values)) + rows - 1) / rows
 			for j, m := range values[:min(len(values), cols*rows)] {
 				col, row := j%cols, j/cols
@@ -85,10 +103,12 @@ func (c *tessInfo) currentWeather(icons *renderer, b image.Rectangle, t tessera.
 	if len(t.Days) == 0 && main.Dx() > main.Dy() {
 		main.Min.X += main.Dx() / 10
 	}
-	icon := main
-	icon.Max.X = icon.Min.X + min(148, icon.Dx()/5, icon.Dy())
-	icons.weatherIcon(t.State, (icon.Min.X+icon.Max.X)/2, (icon.Min.Y+icon.Max.Y)/2, icon.Dx()*4/5)
-	main.Min.X = icon.Max.X
+	if t.Icon != "" && t.State != "" {
+		icon := main
+		icon.Max.X = icon.Min.X + min(148, icon.Dx()/5, icon.Dy())
+		icons.weatherIcon(t.State, (icon.Min.X+icon.Max.X)/2, (icon.Min.Y+icon.Max.Y)/2, icon.Dx()*4/5)
+		main.Min.X = icon.Max.X
+	}
 	if temp != "" {
 		at := main
 		at.Max.X = at.Min.X + min(320, main.Dx()/2, main.Dy()*5/2)
@@ -96,8 +116,8 @@ func (c *tessInfo) currentWeather(icons *renderer, b image.Rectangle, t tessera.
 		main.Min.X = at.Max.X + c.gap/2
 	}
 	if daily := t.Weather.Daily; len(daily) > 0 && daily[0].HasHigh && daily[0].HasLow && main.Dy() >= 38 {
-		line := tessMeasure(daily[0].High, true, "°") + " / " + tessMeasure(daily[0].Low, true, "°")
-		c.tessLabel(tessBand(main, 54, 100), line, min(36, main.Dy()/3), false, c.pal.sub, false)
+		line := tessForecastRange(daily[0])
+		c.tessLabel(tessBand(main, 54, 100), line, min(36, main.Dy()/3, main.Dx()/7), false, c.pal.sub, false)
 		main = tessBand(main, 0, 54)
 	}
 	c.tessLabel(main, cond, min(46, main.Dy()*2/3), true, c.pal.text, false)
@@ -106,6 +126,7 @@ func (c *tessInfo) currentWeather(icons *renderer, b image.Rectangle, t tessera.
 // Plot only values present in the wire report. Highs and lows are separate
 // series: a missing hour is a gap, not a zero or an interpolated reading.
 func (c *tessInfo) weatherTrend(icons *renderer, b image.Rectangle, t tessera.Placed) {
+	b = c.tessRainStrip(b, t, c.pal, c.pal.card)
 	low, chance := false, false
 	mn, mx := math.Inf(1), math.Inf(-1)
 	for _, d := range t.Days {
@@ -137,8 +158,10 @@ func (c *tessInfo) weatherTrend(icons *renderer, b image.Rectangle, t tessera.Pl
 		}
 		name := tessBand(cell, 0, 16)
 		c.tessHourOrDay(name, d, t, min(38, name.Dy()*2/3), p.text)
-		icon := tessBand(cell, 16, 37)
-		icons.weatherIcon(d.Condition, (icon.Min.X+icon.Max.X)/2, (icon.Min.Y+icon.Max.Y)/2, min(98, icon.Dy()*4/5, icon.Dx()*4/5))
+		if t.Icon != "" && d.Condition != "" {
+			icon := tessBand(cell, 16, 37)
+			icons.weatherIcon(d.Condition, (icon.Min.X+icon.Max.X)/2, (icon.Min.Y+icon.Max.Y)/2, min(98, icon.Dy()*4/5, icon.Dx()*4/5))
+		}
 		c.tessLine(tessBand(cell, 38, 54), tessMeasure(d.High, d.HasHigh, "°"), min(52, cell.Dy()/6), true, p.text)
 		if low {
 			c.tessLine(tessBand(cell, end, end+12), tessMeasure(d.Low, d.HasLow, "°"), min(38, cell.Dy()/9), false, p.sub)
@@ -172,7 +195,7 @@ func (c *tessInfo) weatherTrend(icons *renderer, b image.Rectangle, t tessera.Pl
 			if !bottom {
 				ink = lerp(cool, tessLegible(sunInk(), p.card, p), f)
 			}
-			if valid {
+			if valid && (!t.Hourly || tessConsecutiveHours(t.Days[j-1], d)) {
 				c.aaLine(float64(last.X), float64(last.Y), float64(pt.X), float64(pt.Y), float64(max(2, c.gap/5)), ink)
 			}
 			c.aaDisc(float64(pt.X), float64(pt.Y), float64(max(2, c.gap/4)), ink)

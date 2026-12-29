@@ -91,7 +91,7 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 	col := 35
 	if t.Hourly {
 		col = 43
-		if !t.Clock24h {
+		if !t.Clock24h || t.Days[0].HasOffset {
 			col = 65
 		}
 	}
@@ -165,7 +165,7 @@ func weatherWords(value string) (string, string) {
 func (r *paint) tessWeatherNow(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
 	temp, cond := weatherWords(t.Value)
 	// A side panel has space for a proper entity row, the current
-	// temperature, and just today's high and low if both were sent.
+	// temperature, and the first forecast range if both were sent.
 	if b.Dx() >= 104 && b.Dy() >= 96 && b.Dx() < b.Dy()*5/2 && temp != "" {
 		header := b
 		header.Max.Y = header.Min.Y + min(104, max(34, b.Dy()/3))
@@ -177,7 +177,7 @@ func (r *paint) tessWeatherNow(b image.Rectangle, t tessera.Placed, p dashPal, c
 			if d.HasHigh && d.HasLow {
 				row := b
 				row.Min.Y = row.Max.Y - min(58, b.Dy()/4)
-				highLow := tessMeasure(d.High, true, "°") + " / " + tessMeasure(d.Low, true, "°")
+				highLow := tessForecastRange(d)
 				r.tessLabel(row, highLow, min(40, row.Dy()*3/4), false, p.sub, false)
 				b.Max.Y = row.Min.Y
 			}
@@ -219,28 +219,70 @@ func (r *paint) tessWeatherNow(b image.Rectangle, t tessera.Placed, p dashPal, c
 // The manager sends local weekday labels and local 24-hour clock strings.
 // Do not infer dates or apply the device time zone to them a second time.
 func tessForecastLabel(d tessera.Day, t tessera.Placed) string {
-	if t.Hourly && !t.Clock24h {
+	if !t.Hourly {
+		return d.Name
+	}
+	label := d.Name
+	if !t.Clock24h {
 		if at, err := time.Parse("15:04", d.Name); err == nil {
 			if at.Minute() == 0 {
-				return at.Format("3 PM")
+				label = at.Format("3 PM")
+			} else {
+				label = tessTime(at, false)
 			}
-			return tessTime(at, false)
 		}
 	}
-	return d.Name
+	return label
+}
+
+// The hours have no calendar date, and the daily list can start tomorrow.
+// A relative day marker distinguishes repeated clock labels across pages.
+func tessHourDayMarker(d tessera.Day) string {
+	if d.HasOffset {
+		if d.HourOffset < 0 {
+			return "-1"
+		}
+		if d.HourOffset >= 24 {
+			return "+" + strconv.Itoa(d.HourOffset/24)
+		}
+	}
+	return ""
 }
 
 func (r *paint) tessHourOrDay(b image.Rectangle, d tessera.Day, t tessera.Placed, limit int, ink color.RGBA) {
-	if t.Hourly {
-		// Leave room between adjacent hours. The twelve-hour form can
-		// include both minutes and an AM/PM suffix.
-		width := 3
-		if !t.Clock24h {
-			width = 5
-		}
-		limit = min(limit, b.Dx()/width)
+	label := tessForecastLabel(d, t)
+	if !t.Hourly {
+		r.tessLine(b, label, limit, false, ink)
+		return
 	}
-	r.tessLine(b, tessForecastLabel(d, t), limit, false, ink)
+	// Keep the clock the same size and at the same height before and
+	// after midnight. Only a short strip needs the marker on one line.
+	width := 3
+	if !t.Clock24h {
+		width = 5
+	}
+	if d.HasOffset {
+		marker := tessHourDayMarker(d)
+		if b.Dy() >= 38 {
+			if !t.Clock24h {
+				width = 4 // compact hours have no minutes
+			}
+			height := min(24, max(16, b.Dy()/3))
+			pad := max(0, (b.Dy()-height-min(limit, b.Dx()/width)*3/2)/2)
+			b.Min.Y += pad
+			b.Max.Y -= pad
+			note := b
+			note.Min.Y = b.Max.Y - height
+			b.Max.Y = note.Min.Y
+			r.tessLine(note, marker, height*3/4, false, ink)
+		} else {
+			width = 5
+			if marker != "" {
+				label += " " + marker
+			}
+		}
+	}
+	r.tessLine(b, label, min(limit, b.Dx()/width), false, ink)
 }
 
 func tessMeasure(v float64, present bool, suffix string) string {
@@ -378,13 +420,15 @@ func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal,
 	for _, d := range t.Days {
 		chance = chance || d.HasChance && b.Dx() >= 190
 	}
+	amount := b.Dx() >= 177 && tessRainPeak(t) >= 0
+
 	// Keep the labels beside the graph in the same order as the
 	// observations. Reserve enough width for any reported rain chance.
 	if !t.Hourly {
 		graph := b
 		graph.Min.X += max(108, b.Dx()*3/5)
-		if chance {
-			graph.Min.X = max(graph.Min.X, b.Min.X+156)
+		if chance || amount {
+			graph.Min.X = max(graph.Min.X, b.Min.X+164)
 		}
 		if graph.Dx() >= 30 && r.tessDailyCurve(graph, t, p, card, true) {
 			b.Max.X = graph.Min.X - 3
@@ -392,18 +436,27 @@ func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal,
 	}
 	for i, d := range t.Days {
 		row := image.Rect(b.Min.X, b.Min.Y+i*b.Dy()/len(t.Days), b.Max.X, b.Min.Y+(i+1)*b.Dy()/len(t.Days))
-		if chance {
+		if chance || amount {
 			rain := row
-			rain.Min.X = row.Max.X - row.Dx()/4
+			rain.Min.X = row.Max.X - max(50, row.Dx()/4)
 			row.Max.X = rain.Min.X
-			r.tessChance(rain, d, t, cool)
+			top := rain
+			if amount && chance {
+				top, rain = tessBand(rain, 0, 50), tessBand(rain, 50, 100)
+			}
+			if amount {
+				r.tessRainValue(top, d, t, cool)
+			}
+			if chance {
+				r.tessChance(rain, d, t, cool)
+			}
 		}
 		name := row
 		name.Max.X = row.Min.X + row.Dx()/3
 		if t.Hourly {
 			name.Max.X = max(name.Max.X, row.Min.X+34)
-			if !t.Clock24h {
-				name.Max.X = max(name.Max.X, row.Min.X+min(55, row.Dx()*55/100))
+			if !t.Clock24h || d.HasOffset {
+				name.Max.X = max(name.Max.X, row.Min.X+min(62, row.Dx()*55/100))
 			}
 		}
 		r.tessHourOrDay(name, d, t, 32, p.text)
@@ -421,6 +474,20 @@ func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal,
 	}
 }
 
+// The same wall clock on another day is not an adjacent sample.
+// Repeated or skipped hours at a clock change also break the trace.
+func tessConsecutiveHours(a, b tessera.Day) bool {
+	if a.HasOffset || b.HasOffset {
+		return a.HasOffset && b.HasOffset && b.HourOffset == a.HourOffset+1
+	}
+	x, err := time.Parse("15:04", a.Name)
+	if err != nil {
+		return false
+	}
+	y, err := time.Parse("15:04", b.Name)
+	return err == nil && y.Hour() == (x.Hour()+1)%24 && y.Minute() == x.Minute()
+}
+
 // A chart can carry every sample without printing a row of tiny identical
 // cloud icons. Keep the actual first and last timestamps and thin only the
 // intermediate labels. Fall back to columns for gaps, repeats and bad times.
@@ -429,17 +496,10 @@ func hourMarks(b image.Rectangle, t tessera.Placed) []int {
 	if n < 3 || n > 48 || b.Dx() < 174 || b.Dy() < 118 {
 		return nil
 	}
-	last := -1
-	for _, d := range t.Days {
-		at, err := time.Parse("15:04", d.Name)
-		if err != nil || !d.HasHigh || d.HasLow || math.IsNaN(d.High) || math.IsInf(d.High, 0) {
+	for i, d := range t.Days {
+		if !d.HasHigh || d.HasLow || math.IsNaN(d.High) || math.IsInf(d.High, 0) || i > 0 && !tessConsecutiveHours(t.Days[i-1], d) {
 			return nil
 		}
-		minute := at.Hour()*60 + at.Minute()
-		if last >= 0 && minute != (last+60)%1440 {
-			return nil
-		}
-		last = minute
 	}
 	cell := 104
 	if !t.Clock24h {
@@ -471,6 +531,7 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		minTemp, maxTemp = min(minTemp, d.High), max(maxTemp, d.High)
 		chance = chance || d.HasChance
 	}
+	peak := tessRainPeak(t)
 	chance = chance && b.Dy() >= 155
 	head := tessBand(b, 0, 41)
 	labels := b
@@ -481,6 +542,15 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	if chance {
 		rain.Min.Y = rain.Max.Y - min(46, max(18, b.Dy()/8))
 		chart.Max.Y = rain.Min.Y
+	}
+	buckets := chart
+	if peak >= 0 {
+		height := min(66, max(24, b.Dy()/6))
+		if chart.Dy()-height < 24 {
+			height = 10
+		}
+		buckets.Min.Y = buckets.Max.Y - height
+		chart.Max.Y = buckets.Min.Y
 	}
 	inset := b.Dx() / (2 * len(marks))
 	span := b.Dx() - inset*2
@@ -493,6 +563,15 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	line := lerp(card, p.sub, .25)
 	for _, y := range []int{chart.Min.Y, chart.Max.Y - 1} {
 		r.fillRect(image.Rect(b.Min.X, y, b.Max.X, y+1), line)
+	}
+	if peak >= 0 {
+		depth := min(buckets.Dy(), max(8, buckets.Dy()/3))
+		width := max(1, span/(n-1)-1)
+		for i, d := range t.Days {
+			left := x(i) - width/2
+			r.tessRainBar(image.Rect(left, buckets.Min.Y, left+width, buckets.Min.Y+depth), d, peak, low)
+		}
+		buckets.Min.Y += depth
 	}
 	for _, i := range marks {
 		d, cx := t.Days[i], x(i)
@@ -508,6 +587,9 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		}
 		r.tessLine(top, tessMeasure(d.High, true, "°"), min(50, head.Dy()*2/5), true, p.text)
 		r.tessHourOrDay(cell(labels), d, t, min(36, labels.Dy()*2/3), p.sub)
+		if peak >= 0 {
+			r.tessRainValue(cell(buckets), d, t, low)
+		}
 		if chance {
 			r.tessLine(cell(rain), tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), min(32, rain.Dy()*2/3), false, low)
 		}
@@ -550,8 +632,16 @@ func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPa
 		icons = icons || t.Icon != "" && d.Condition != ""
 	}
 	n := len(t.Days)
-	chance = chance && b.Dy() >= 116
+	// On a short daily tile keep the existing high/low curve. The
+	// detail panel can show amounts even when there is no chart.
+	if !daily || !low || b.Dy() >= 121 {
+		b = r.tessRainStrip(b, t, p, card)
+	}
+	chance = chance && (b.Dy() >= 84 || !daily && b.Dy() >= 77)
 	line, high := max(16, b.Dy()/5), max(17, b.Dy()/4)
+	if chance && low && b.Dy() < 88 {
+		line, high = 16, 16
+	}
 	chartHeight := 0
 	if daily && low {
 		// Start with the label rows and give the graph the rest. A
@@ -575,7 +665,7 @@ func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPa
 		// Separate adjacent minus signs, units and probabilities as well
 		// as their headings.
 		gap := min(8, cell.Dx()/12)
-		if daily && cell.Dx() < 48 {
+		if daily && cell.Dx() < 48 || t.Hourly && cell.Dx() < 78 {
 			gap = 1
 		}
 		cell.Min.X += gap
@@ -602,4 +692,14 @@ func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPa
 			r.tessDayGlyph(cell, d, p, card)
 		}
 	}
+}
+
+// The first forecast can start tomorrow. Keep the supplied weekday
+// with its range so the report cannot look like today's high and low.
+func tessForecastRange(d tessera.Day) string {
+	line := tessMeasure(d.High, true, "°") + "/" + tessMeasure(d.Low, true, "°")
+	if d.Name != "" {
+		line = d.Name + " " + line
+	}
+	return line
 }
