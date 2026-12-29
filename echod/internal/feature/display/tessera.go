@@ -373,15 +373,15 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		return
 	}
 	paints := map[int]*paint{r.sNum: r}
+	sections := r.tessSections(grid, p.Sections, pal)
 	for _, t := range p.Tiles {
-		box := grid.box(t.Col, t.Row, t.Cols, t.Rows)
+		box, theme := tessSectionCell(grid, sections, t, pal)
 		scale := r.tessScale(box)
 		cell := paints[scale]
 		if cell == nil {
 			cell = r.tessPaint(scale)
 			paints[scale] = cell
 		}
-		theme := pal
 		if cell != r {
 			theme.rad = cell.sf(16)
 		}
