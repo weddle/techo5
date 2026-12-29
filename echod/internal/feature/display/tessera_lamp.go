@@ -26,6 +26,9 @@ func lampLevel(t tessera.Placed, adj dashAdjusting) (int, bool) {
 
 func lampWords(t tessera.Placed, adj dashAdjusting, width int) string {
 	v, moving := lampLevel(t, adj)
+	if !moving && !t.On && t.Lamp.Auto && t.Level != nil && slices.Contains(t.Controls, "brightness") {
+		return "" // the inactive rail already says Off
+	}
 	if !moving && (!t.Lamp.Auto || !t.On) {
 		return t.Value
 	}
@@ -43,15 +46,14 @@ func lampWords(t tessera.Placed, adj dashAdjusting, width int) string {
 	if level != "" {
 		return level
 	}
-	if t.Lamp.Dim && slices.Contains(t.Controls, "brightness") && t.Level != nil {
+	if v >= 0 && t.Lamp.Dim && slices.Contains(t.Controls, "brightness") && t.Level != nil {
 		return ""
 	}
 	return t.Value
 }
 
-// A Glow tile already has a level control filling the card. Its label
-// and percentage move together with the same value the drag will commit.
-// Two clipped draws keep both halves legible when the edge crosses a glyph.
+// Keep one ink across both sides of the moving edge. Toning the fill
+// toward the card preserves its hue without splitting a word or digit.
 func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
 	value := t.Value
 	level, moving := 0, false
@@ -68,18 +70,13 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 	}
 	if !t.On && !moving {
 		level = 0
-	} else if level < 0 || t.Lamp != nil && !t.Lamp.Dim {
+	} else if t.Lamp != nil && !t.Lamp.Dim {
 		level = 100
 	}
 	edge := box.Min.X + (box.Dx()*min(100, max(0, level))+50)/100
-	fill, ok := tessLightColor(t)
-	if !ok {
-		fill = p.active
-	}
-	fill = lerp(fill, rgb(0xffffff), .18)
-	dark := rgb(0x161719)
-	for i := 0; i < 6 && colorContrast(fill, dark) < 6; i++ {
-		fill = lerp(fill, rgb(0xffffff), .16)
+	fill := p.active
+	for i := 0; i < 12 && colorContrast(fill, p.text) < 4.5; i++ {
+		fill = lerp(fill, card, .12)
 	}
 	rad := r.cardRadius(box, p.rad)
 	r.roundFillClip(box, rad, edge, fill)
@@ -89,45 +86,33 @@ func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card 
 		return
 	}
 	head := tessBand(b, 0, 36)
-	rest := tessBand(b, 38, 100)
 	if value == "" {
 		head = b
 	}
-	full := r.dst
-	paintWords := func(clip image.Rectangle, ink, badge color.RGBA) {
-		if clip.Empty() {
-			return
+	if t.Icon != "" && head.Dx() >= 82 {
+		d := min(max(r.s(46), 26), head.Dy(), head.Dx()/3)
+		y := head.Min.Y + (head.Dy()-d)/2
+		at := image.Rect(head.Min.X, y, head.Min.X+d, y+d)
+		badge := lerp(card, p.text, .10)
+		r.roundFill(at, float64(d)/2, badge, badge)
+		glyph := p.sub
+		if t.On || moving {
+			glyph = p.active
 		}
-		r.dst = full.SubImage(clip).(*image.RGBA)
-		name := head
-		if t.Icon != "" && head.Dx() >= 82 {
-			d := min(r.s(46), head.Dy(), head.Dx()/3)
-			y := head.Min.Y + (head.Dy()-d)/2
-			at := image.Rect(head.Min.X, y, head.Min.X+d, y+d)
-			r.roundFill(at, float64(d)/2, badge, badge)
-			r.tessKeyIcon(t.Icon, at, d*7/10, ink)
-			name.Min.X = at.Max.X + max(3, d/5)
-		}
-		px := max(14, min(40, r.s(18), name.Dy()*3/4))
-		// A tall lamp has room for two words beside the bulb. Use the
-		// ordinary name layout without taking space from the live level.
-		wrap := false
-		if t.Lamp != nil && box.Dy() > box.Dx()*3/2 && name.Dy() >= 48 {
-			face := r.textFacePx(true, px)
-			wrap = face != nil && r.width(face, t.Name) > name.Dx()
-		}
-		if wrap {
-			r.tessEntityWords(name, tessera.Placed{Name: t.Name, Labels: t.Labels}, px, false, ink, ink)
-		} else {
-			r.tessLabel(name, t.Name, px, true, ink, false)
-		}
-		if value != "" {
-			r.tessLabel(rest, value, min(200, rest.Dy(), rest.Dx()*2/3), false, ink, false)
-		}
-		r.dst = full
+		r.tessKeyIcon(t.Icon, at, d*7/10, tessLegible(glyph, badge, p))
+		head.Min.X = at.Max.X + max(3, d/5)
 	}
-	paintWords(image.Rect(box.Min.X, box.Min.Y, edge, box.Max.Y), dark, lerp(fill, rgb(0xffffff), .56))
-	paintWords(image.Rect(edge, box.Min.Y, box.Max.X, box.Max.Y), p.text, lerp(card, p.text, .14))
+	px := max(14, min(40, r.s(18), head.Dy()*3/4))
+	// Allow a long name to wrap beside the bulb, above the live level.
+	if face := r.textFacePx(true, px); head.Dy() >= 48 && face != nil && r.width(face, t.Name) > head.Dx() {
+		r.tessEntityWords(head, tessera.Placed{Name: t.Name, Labels: t.Labels}, px, false, p.text, p.text)
+	} else {
+		r.tessLabel(head, t.Name, px, true, p.text, false)
+	}
+	if value != "" {
+		rest := tessBand(b, 47, 100)
+		r.tessLabel(rest, value, min(160, rest.Dy(), rest.Dx()/2), false, p.text, false)
+	}
 }
 
 // The narrow arc is the active color scale. Its pip tracks the white
@@ -191,4 +176,64 @@ func (r *paint) tessLampBadge(b image.Rectangle, t tessera.Placed, p dashPal, ca
 		ink = tessLegible(ink, top, p)
 	}
 	r.tessKeyIcon(t.Icon, face, side*3/5, ink)
+}
+
+// On a roomy tile put the lamp above its keys. Preset-only layouts
+// have space for the current reading between the name and the swatches.
+// A brightness row carries its own reading alongside the track.
+func (r *paint) tessLampHeading(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
+	t.Value = lampWords(t, adj, b.Dx())
+	if !slices.Contains(t.Controls, "brightness") && slices.Contains(t.Controls, "presets") && t.Lamp.Auto && t.Value != "" {
+		reading := t.Value
+		t.Value = ""
+		r.tessEntityRow(tessBand(b, 0, 44), t, p, card)
+		r.tessLine(tessBand(b, 45, 96), reading, min(84, b.Dy()/3), true, p.text)
+		return
+	}
+	if b.Dy() < 160 || t.Icon == "" {
+		r.tessFullSummary(b, t, p, card)
+		return
+	}
+	side := min(192, b.Dy()/2, b.Dx()/2)
+	gap := max(5, side/12)
+	b.Min.Y += side + gap
+	first := r.tessEntityWords(b, t, min(44, max(20, side/4)), true, p.text, p.sub)
+	x := b.Min.X + (b.Dx()-side)/2
+	r.tessEntityBadge(image.Rect(x, first-gap-side, x+side, first-gap), t, p, card)
+}
+
+// Paint the reading outside the track so that even a one-percent fill
+// has room for a thumb. A dimmer with no measured level is still usable.
+func (r *paint) tessBrightnessBar(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
+	level, moving := lampLevel(t, adj)
+	known := level >= 0 && (t.On || moving)
+	text := "—"
+	if known {
+		text = t.Numbers.Percent(level)
+	} else if !t.On && t.Lamp.Auto {
+		text = t.Value
+	}
+	track, label := b, b
+	if b.Dy() >= 58 {
+		label, track = tessBand(b, 0, 58), tessBand(b, 58, 100)
+	} else {
+		label.Min.X = b.Max.X - min(b.Dx()/2, max(44, min(92, b.Dx()/3)))
+		track.Max.X = label.Min.X - 2
+	}
+	r.tessOptionText(label, text, min(60, label.Dy()*3/4), true, p.text)
+	thumb := float64(min(23, track.Dy()/2-1, track.Dx()/5))
+	if thumb < 2 {
+		return
+	}
+	y := float64(track.Min.Y+track.Max.Y) / 2
+	left, right := float64(track.Min.X)+thumb+1, float64(track.Max.X)-thumb-1
+	r.aaLine(left, y, right, y, thumb*1.5, lerp(card, p.text, .22))
+	if !known {
+		return
+	}
+	x := left + (right-left)*float64(level)/100
+	r.aaLine(left, y, x, y, thumb*1.5, p.active)
+	r.aaDisc(x, y, thumb, rgb(0x181a1d))
+	r.aaDisc(x, y, thumb*.86, rgb(0xffffff))
+	r.aaDisc(x, y, thumb*.61, p.active)
 }

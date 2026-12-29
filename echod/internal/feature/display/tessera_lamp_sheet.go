@@ -151,7 +151,7 @@ func (r *renderer) tessLampSheet(v *lampView) {
 	c := control
 	ink, key := p.text, "on"
 	if v.tile.On {
-		c, ink, key = p.active, p.bg, "off"
+		c, ink, key = p.active, tessChoiceInk(p.active, p), "off"
 	}
 	r.roundFill(power, float64(header)/2, c, c)
 	r.tessKeyIcon("power", power, header*3/5, ink)
@@ -212,8 +212,12 @@ func (r *renderer) tessLampSheet(v *lampView) {
 		badge := tessBand(body, 4, 76)
 		s := min(badge.Dx(), badge.Dy())
 		x := badge.Min.X + (badge.Dx()-s)/2
-		r.tessLampBadge(image.Rect(x, badge.Min.Y, x+s, badge.Min.Y+s), t, p, p.card)
-		r.tessLine(tessBand(body, 77, 100), t.Value, min(56, body.Dy()/5), true, p.text)
+		status := body
+		if t.Icon != "" {
+			r.tessLampBadge(image.Rect(x, badge.Min.Y, x+s, badge.Min.Y+s), t, p, p.card)
+			status = tessBand(body, 77, 100)
+		}
+		r.tessLine(status, t.Value, min(56, body.Dy()/5), true, p.text)
 	default:
 		xstep, ystep := (body.Dx()+gap)/cols, (body.Dy()+gap)/count
 		for i, row := range rows {
@@ -256,14 +260,16 @@ func (r *paint) standingDimmer(b image.Rectangle, row lampRow, p dashPal, number
 		fill.Min.Y = track.Max.Y - max(2, track.Dy()*int(row.value)/100)
 		r.roundFill(fill, min(rad, float64(fill.Dy())/2), p.active, lerp(p.active, p.card, .2))
 	}
-	handle := width / 16
+	if row.value < 0 {
+		return track
+	}
+	handle := max(3, width/16)
 	mark := image.Rect(x+width/4, area.Min.Y, x+width*3/4, area.Min.Y+handle)
 	mark = mark.Add(image.Pt(0, (area.Dy()-handle)*max(0, 100-max(int(row.value), 0))/100))
-	ink := p.text
-	if row.value >= 10 && colorContrast(p.active, p.bg) > colorContrast(p.active, p.text) {
-		ink = p.bg
-	}
-	r.roundFill(mark, float64(handle)/2, ink, ink)
+	// The mark can straddle the fill, even at the bottom of a short
+	// track. Keep a light core and a dark rim at both ends.
+	r.roundFill(mark, float64(handle)/2, rgb(0x181a1d), rgb(0x181a1d))
+	r.roundFill(mark.Inset(max(1, handle/5)), float64(handle)/2, rgb(0xffffff), rgb(0xffffff))
 	return track
 }
 

@@ -927,7 +927,9 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		return []dashTile{z}
 	}
 	frac := tessFrac(v, l.Min, l.Max)
-	if l.Kind == "value" || l.Kind == "humidity" || l.Kind == "percentage" {
+	if l.Kind == "brightness" && t.Lamp != nil {
+		r.tessBrightnessBar(a, t, pal, card, adj)
+	} else if l.Kind == "value" || l.Kind == "humidity" || l.Kind == "percentage" {
 		label := tessLevelLabel(t, l, v)
 		if l.Kind == "percentage" && t.Fan != nil && !t.On && !(adj.entity == t.Entity && adj.kind == l.Kind) {
 			icon, label = "fan-off", fanWord("off")

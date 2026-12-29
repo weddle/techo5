@@ -142,3 +142,94 @@ func TestTesseraGlowPortraitNames(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraGlowOneInk(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 300, 220)
+	r := newRenderer(image.NewRGBA(b))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "light.desk", Name: "Light", Value: "On", On: true,
+		Lamp: &tessera.Lamp{Brightness: 50, Dim: true, Auto: true}}
+	r.card(b, p.rad, p.card)
+	r.tessGlow(b, tile, p, p.card, dashAdjusting{})
+	fill := r.dst.RGBAAt(20, 95)
+	if fill == p.card || colorContrast(p.text, fill) < 4.5 {
+		t.Errorf("low contrast on the filled half %v", fill)
+	}
+	for _, area := range []image.Rectangle{image.Rect(0, 100, 150, 215), image.Rect(150, 100, 300, 215)} {
+		seen := false
+		for y := area.Min.Y; y < area.Max.Y && !seen; y++ {
+			for x := area.Min.X; x < area.Max.X; x++ {
+				if r.dst.RGBAAt(x, y) == p.text {
+					seen = true
+					break
+				}
+			}
+		}
+		if !seen {
+			t.Errorf("lost the shared percentage ink in %v", area)
+		}
+	}
+}
+
+func TestTesseraLampVisualMissing(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 360, 200)
+	r := newRenderer(image.NewRGBA(b))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "light.desk", Value: "On", On: true, Level: &tessera.Level{Kind: "brightness", Max: 100},
+		Lamp: &tessera.Lamp{Brightness: -1, Dim: true, Auto: true}}
+	r.card(b, p.rad, p.card)
+	r.tessGlow(b, tile, p, p.card, dashAdjusting{})
+	if r.dst.RGBAAt(320, 70) != p.card {
+		t.Error("a missing level lit the whole tile")
+	}
+	draw := func(level int) uint32 {
+		clear(r.dst.Pix)
+		tile.Lamp.Brightness = level
+		z := r.tessControl("brightness", b, tile, p, p.card, dashAdjusting{}, 1)
+		if len(z) != 1 || z[0].adjust == nil || z[0].adjust.Kind != "brightness" {
+			t.Fatal("lost a supported dimmer")
+		}
+		return crc32.ChecksumIEEE(r.dst.Pix)
+	}
+	if draw(-1) == draw(0) {
+		t.Error("missing brightness shown as zero")
+	}
+	clear(r.dst.Pix)
+	track := r.standingDimmer(b, lampRow{value: -1}, p, tile.Numbers)
+	x := track.Min.X + track.Dx()/2
+	if r.dst.RGBAAt(x, track.Max.Y-2) != r.dst.RGBAAt(x, track.Min.Y+track.Dy()/2) {
+		t.Error("missing brightness has a thumb")
+	}
+}
+
+func TestTesseraLampVisualHeading(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	b := image.Rect(0, 0, 618, 478)
+	r := newRenderer(image.NewRGBA(b))
+	p := r.tessPalette()
+	l := tessOneControl("light.demo", "on", `{"brightness":128}`, `{"size":"square","controls":"toggle"}`, "")
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	keys := r.tessTile(b, tile, p, dashAdjusting{}, time.Time{})
+	if len(keys) != 1 || keys[0].ctl != "power" || !keys[0].r.In(b) {
+		t.Fatal("lost the power key")
+	}
+	// Suppressing just the status icon isolates its painted bounds
+	// without depending on a specific theme or text face.
+	lit := r.dst
+	r.dst = image.NewRGBA(b)
+	tile.Icon = ""
+	r.tessTile(b, tile, p, dashAdjusting{}, time.Time{})
+	var bulb image.Rectangle
+	for y := b.Min.Y; y < 140; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if lit.RGBAAt(x, y) != r.dst.RGBAAt(x, y) {
+				bulb = bulb.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	if bulb.Dx() < 128 || bulb.Dx() > 200 || (bulb.Min.X+bulb.Max.X)/2 != b.Dx()/2 {
+		t.Fatalf("expected a large centered bulb above the power key, got %v", bulb)
+	}
+}

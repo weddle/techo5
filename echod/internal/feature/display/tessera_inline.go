@@ -189,7 +189,9 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 			title.Value = ""
 		}
 	}
-	if !side && !t.Confirm && !t.Gone && t.Comfort == nil && (rows[0] == "stepper" || rows[0] == "slider") && head.Dx() >= 132 && head.Dy() >= 122 {
+	if !side && !t.Confirm && !t.Gone && t.Lamp != nil && head.Dx() >= 112 && head.Dy() >= 96 {
+		r.tessLampHeading(head, title, pal, card, adj)
+	} else if !side && !t.Confirm && !t.Gone && t.Comfort == nil && (rows[0] == "stepper" || rows[0] == "slider") && head.Dx() >= 132 && head.Dy() >= 122 {
 		r.tessFullSummary(head, title, pal, card)
 	} else if reading != "" {
 		r.tessMeasuredHeader(head, title, reading, pal, card)
