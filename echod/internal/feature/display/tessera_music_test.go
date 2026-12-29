@@ -251,3 +251,20 @@ func TestTesseraPlayerVolumeDoesNotChangeTrack(t *testing.T) {
 	}
 	t.Fatal("no volume track")
 }
+
+func TestTesseraCompactFaderReading(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	at := image.Rect(0, 0, 74, 187)
+	r := newRenderer(image.NewRGBA(at))
+	p := r.tessPalette()
+	for _, h := range []int{0, at.Dy() / 2, at.Dy()} {
+		draw := func(value string) []byte {
+			clear(r.dst.Pix)
+			r.tessFaderLabel(at, h, "volume-high", value, p.card, p.accent)
+			return bytes.Clone(r.dst.Pix)
+		}
+		if bytes.Equal(draw("50%"), draw("")) {
+			t.Errorf("missing percentage at fill height %d", h)
+		}
+	}
+}

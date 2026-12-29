@@ -95,8 +95,10 @@ func (r *paint) tessFaderLabel(at image.Rectangle, h int, glyph, value string, e
 		return
 	}
 	side := min(56, at.Dx()*3/5, room*2/3)
-	if at.Dx() >= 58 && room >= 80 {
-		side = min(side, room/2)
+	// Size the pair for the tighter half so the reading stays visible
+	// across the whole range. Keep at least 16 px for the number.
+	if paired := min(side, room/2); at.Dx() >= 58 && paired/2 >= 16 {
+		side = paired
 		words := at
 		at.Max.Y = at.Min.Y + at.Dy()/2 + side/5
 		words.Min.Y, words.Max.Y = at.Max.Y, at.Max.Y+side*2/3
