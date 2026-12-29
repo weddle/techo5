@@ -27,13 +27,17 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 	if vertical {
 		f := clamp01(v / 100)
 		trackFill := lerp(card, p.accent, .2)
+		glyph, fill := "volume-high", p.accent
+		if t.Media != nil && t.Media.Muted {
+			glyph, fill = "volume-off", p.sub
+		}
 		rad := float64(at.Dx()) * .29
 		r.roundFill(at, rad, trackFill, trackFill)
 		h := int(f*float64(at.Dy()) + .5)
 		if h > 0 {
 			lit := at
 			lit.Min.Y = at.Max.Y - h
-			r.roundFill(lit, min(rad, float64(h)/2), p.accent, p.accent)
+			r.roundFill(lit, min(rad, float64(h)/2), fill, fill)
 			if h > at.Dx()/2 {
 				size := max(2, at.Dx()/23)
 				y := lit.Min.Y + size*3
@@ -47,12 +51,42 @@ func (r *paint) tessVolume(at image.Rectangle, t tessera.Placed, p dashPal, card
 			label.Min.Y, label.Max.Y = y-at.Dx()/3, y+at.Dx()/3
 			r.roundFill(label, rad, card, card)
 			r.tessLine(label, t.Numbers.Percent(int(v)), at.Dx()/3, true, p.text)
+		} else {
+			r.tessFaderLabel(at, h, glyph, t.Numbers.Percent(int(v)), trackFill, fill)
 		}
 	} else {
 		track = r.tessVolumeRail(at, t, p, card, v, true)
 		at = track
 	}
 	return dashTile{r: at, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: &level, tessVertical: vertical, tessTrack: track}
+}
+
+// Keep the speaker and reading on one solid colour, clear of the grip.
+// The entire fader remains a single slider, without a separate mute key.
+func (r *paint) tessFaderLabel(at image.Rectangle, h int, glyph, value string, empty, fill color.RGBA) {
+	guard := max(10, at.Dx()/5)
+	room := at.Dy()/2 - guard
+	ground := empty
+	if h >= at.Dy()/2 {
+		at.Min.Y = at.Max.Y - h + guard
+		ground = fill
+	} else {
+		at.Max.Y -= h
+	}
+	ink := rgb(0xffffff)
+	if colorContrast(ink, ground) < 4.5 {
+		ink = rgb(0)
+	}
+	side := min(56, at.Dx()*3/5, room*2/3)
+	if at.Dx() >= 58 && room >= 80 {
+		side = min(side, room/2)
+		words := at
+		at.Max.Y = at.Min.Y + at.Dy()/2 + side/5
+		words.Min.Y, words.Max.Y = at.Max.Y, at.Max.Y+side*2/3
+		at.Min.Y = at.Max.Y - side
+		r.tessLine(words, value, side/2, true, ink)
+	}
+	r.tessKeyIcon(glyph, at, side, ink)
 }
 
 // Show the stored level even when muted. The player can replace the
@@ -193,21 +227,29 @@ func (r *paint) tessTimeline(b image.Rectangle, m *tessera.Playback, elapsed int
 	return image.Rect(bar.Min.X, b.Min.Y, bar.Max.X, b.Max.Y)
 }
 
-func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+func tessSleeveBox(b image.Rectangle) image.Rectangle {
 	d := min(b.Dx(), b.Dy())
-	if d < 24 {
+	x, y := b.Min.X+(b.Dx()-d)/2, b.Min.Y+(b.Dy()-d)/2
+	return image.Rect(x, y, x+d, y+d)
+}
+
+func (r *paint) tessEmptySleeve(art image.Rectangle, p dashPal, card color.RGBA) {
+	d := art.Dx()
+	r.roundFill(art, float64(d)/11, lerp(card, p.accent, .25), lerp(card, p.accent, .08))
+	r.tessKeyIcon("music-note", art, d/2, p.accent)
+}
+
+func (r *paint) tessSleeve(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	if min(b.Dx(), b.Dy()) < 24 {
 		return
 	}
-	x, y := b.Min.X+(b.Dx()-d)/2, b.Min.Y+(b.Dy()-d)/2
-	art := image.Rect(x, y, x+d, y+d)
-	rad := float64(d) / 11
+	art := tessSleeveBox(b)
 	if img := tessCovers.frame(t.Entity, t.Cover, art.Size()); img != nil {
 		draw.Draw(r.dst, art, img, image.Point{}, draw.Src)
-		r.roundPicture(art, rad, card)
+		r.roundPicture(art, float64(art.Dx())/11, card)
 		return
 	}
-	r.roundFill(art, rad, lerp(card, p.accent, .25), lerp(card, p.accent, .08))
-	r.tessKeyIcon("music-note", art, d/2, p.accent)
+	r.tessEmptySleeve(art, p, card)
 }
 
 func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) []dashTile {
@@ -258,7 +300,7 @@ func (r *paint) tessPlayerBody(b image.Rectangle, t tessera.Placed, p dashPal, c
 	return zones
 }
 
-func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time) ([]dashTile, bool) {
+func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, now time.Time, covered bool) ([]dashTile, bool) {
 	m := t.Media
 	if m == nil || t.Confirm || t.Gone {
 		return nil, false
@@ -314,11 +356,31 @@ func (r *paint) tessMediaTile(box image.Rectangle, t tessera.Placed, p dashPal, 
 	}
 	r.tessEntityRow(label, head, p, card)
 	b.Min.Y = label.Max.Y + pad/2
+	// A cover tile has already asked for its full-bleed artwork. While
+	// waiting or if there is none, reuse the player's placeholder without
+	// requesting a second size. Leave small tiles room for both lines.
+	center := false
+	if t.Display == "cover" && !covered && m.Title != "" && b.Dy() >= 150 {
+		art := b
+		if b.Dx() >= 320 && b.Dx() >= b.Dy()*3/2 {
+			art.Max.X = art.Min.X + min(b.Dy(), b.Dx()*2/5)
+			b.Min.X = art.Max.X + max(pad, art.Dx()/12)
+		} else {
+			center = true
+			lines := min(108, b.Dy()/3)
+			spare := max(0, (b.Dy()-lines-pad-b.Dx())/2)
+			art.Min.Y += spare
+			b.Max.Y -= spare
+			b.Min.Y = b.Max.Y - lines
+			art.Max.Y = b.Min.Y - pad
+		}
+		r.tessEmptySleeve(tessSleeveBox(art), p, card)
+	}
 	height := min(114, b.Dy())
 	b.Min.Y += (b.Dy() - height) / 2
 	b.Max.Y = b.Min.Y + height
 	if m.Title != "" {
-		r.tessTrackWords(b, t, p, false)
+		r.tessTrackWords(b, t, p, center)
 	}
 	return zones, true
 }

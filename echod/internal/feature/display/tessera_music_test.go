@@ -5,6 +5,7 @@ package display
 import (
 	"image"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -12,6 +13,94 @@ import (
 )
 
 const tessTrackFixture = `{"media_title":"One · Two","supported_features":53,"volume_level":0.3}`
+
+func TestTesseraPlayerCoverFallback(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	p := r.tessPalette()
+	// The note uses the accent. Ignore the player badge and the right fader.
+	note := func(box image.Rectangle) bool {
+		for y := box.Min.Y + 90; y < box.Max.Y; y++ {
+			for x := box.Min.X; x < box.Min.X+box.Dx()*3/4; x++ {
+				if r.dst.RGBAAt(x, y) == p.accent {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, tc := range []struct {
+		options                string
+		width, height, sliders int
+	}{
+		{`{"display":"cover","size":"square","controls":"volume"}`, 618, 478, 1},
+		{`{"display":"cover","size":"full"}`, 1248, 723, 0},
+		{`{"display":"cover","size":"tall"}`, 189, 432, 0},
+	} {
+		l := tessOneControl("media_player.den", "playing", tessTrackFixture, tc.options, `{"artist":"Three"}`)
+		tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+		box := image.Rect(0, 0, tc.width, tc.height)
+		clear(r.dst.Pix)
+		zones := r.tessTile(box, tile, p, dashAdjusting{}, time.Time{})
+		if !note(box) || len(zones) != tc.sliders {
+			t.Fatalf("%s missing placeholder or unexpected controls", tc.options)
+		}
+		clear(r.dst.Pix)
+		covered, ok := r.tessMediaTile(box, tile, p, p.card, dashAdjusting{}, time.Time{}, true)
+		if !ok || note(box) || !reflect.DeepEqual(covered, zones) {
+			t.Fatalf("%s cover overlay obscures art or changes controls", tc.options)
+		}
+		clear(r.dst.Pix)
+		tile.Media.Title = ""
+		r.tessTile(box, tile, p, dashAdjusting{}, time.Time{})
+		if note(box) {
+			t.Fatalf("%s placeholder without a track", tc.options)
+		}
+	}
+}
+
+func TestTesseraPlayerFaderLabel(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	p := r.tessPalette()
+	for _, size := range []image.Point{{35, 160}, {98, 448}, {128, 108}} {
+		at := image.Rectangle{Max: size}.Add(image.Pt(8, 8))
+		for _, muted := range []bool{false, true} {
+			for _, level := range []float64{0, .49, .5, 1} {
+				tile := tessera.Placed{Entity: "media_player.den", Volume: level, Media: &tessera.Playback{Muted: muted}}
+				clear(r.dst.Pix)
+				z := r.tessVolume(at, tile, p, p.card, dashAdjusting{}, true)
+				if z.r != at || z.tessTrack != at || !z.tessVertical || z.ctl != "slider" || z.adjust.Kind != "volume" || z.adjust.Value != level*100 {
+					t.Fatal("label changed the fader", z)
+				}
+				// At rest the legend sits on the larger side of the fill
+				// boundary, clear of the handle, even at zero and full.
+				ground := lerp(p.card, p.accent, .2)
+				if level >= .5 {
+					ground = p.accent
+					if muted {
+						ground = p.sub
+					}
+				}
+				ink := 0
+				for y := at.Min.Y; y < at.Max.Y; y++ {
+					for x := at.Min.X; x < at.Max.X; x++ {
+						c := r.dst.RGBAAt(x, y)
+						if c == rgb(0) || c == rgb(0xffffff) {
+							if colorContrast(c, ground) < 4.5 {
+								t.Fatalf("weak contrast at %v volume %.2f", size, level)
+							}
+							ink++
+						}
+					}
+				}
+				if ink < 4 {
+					t.Fatalf("no speaker at %v volume %.2f", size, level)
+				}
+			}
+		}
+	}
+}
 
 func TestTesseraPlayerLayouts(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))

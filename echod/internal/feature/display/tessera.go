@@ -622,11 +622,12 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		// Until the first snapshot comes, the tile as any other: its icon and name.
 	}
 	// A player's cover behind its words, on a tile with the room (tessera_cover.go).
-	if over, c, ok := r.tessCoverTile(b, t, pal); ok {
+	over, c, covered := r.tessCoverTile(b, t, pal)
+	if covered {
 		pal, card = over, c
 	}
 	if t.Media != nil {
-		if zones, ok := r.tessMediaTile(b, t, pal, card, adj, now); ok {
+		if zones, ok := r.tessMediaTile(b, t, pal, card, adj, now, covered); ok {
 			return zones
 		}
 		if t.Media.Auto && len(t.Controls) == 0 {
