@@ -31,7 +31,7 @@ func (l *Layout) hasBarTargets() bool {
 
 // A bar-only tile is an information source. It never gains the ability
 // to switch something or issue an action through its header.
-func (it *BarItem) bind(l *Layout, page int, grant uint64) {
+func (it *BarItem) bind(l *Layout, page, cells int, grant uint64) {
 	b := it.Link
 	it.Link = nil
 	if grant == 0 || b == nil || b.Tile < 0 || b.Tile >= len(l.Tiles) {
@@ -45,7 +45,8 @@ func (it *BarItem) bind(l *Layout, page int, grant uint64) {
 	if o.Tap != "" && o.Tap != "auto" && o.Tap != "detail" || o.isPress(t) || o.Ask || o.Guard != "" || len(o.Act) != 0 || o.Display == "watch" {
 		return
 	}
-	switch domain(t.Entity) {
+	kind := domain(t.Entity)
+	switch kind {
 	case "light", "switch", "sensor", "binary_sensor", "input_boolean", "number", "input_number", "select", "input_select", "fan", "cover", "climate", "water_heater", "humidifier", "weather", "sun", "calendar", "person", "media_player", "vacuum", "lock":
 	default:
 		return
@@ -60,10 +61,16 @@ func (it *BarItem) bind(l *Layout, page int, grant uint64) {
 	// A normal tile retains its normal sheet. Do not turn a custom
 	// action, bedside key or header-only entity into a control.
 	if t.Slot != nil && *t.Slot >= 0 && t.Bar == 0 {
-		if domain(t.Entity) == "calendar" {
+		if kind == "calendar" {
 			p.Face = faceOf(t, o)
 		}
-		b.Detail = len(panelRows(p)) > 0 || p.Media != nil || domain(t.Entity) == "light" || domain(t.Entity) == "vacuum"
+		b.Detail = len(panelRows(p)) > 0 || p.Media != nil || kind == "light" || kind == "vacuum"
+		// The manager links to the first copy of an entity across pages.
+		// Player and vacuum sheets require that exact tile on the displayed
+		// page. Otherwise show the reading, never another copy's controls.
+		if (kind == "media_player" || kind == "vacuum") && (cells < 1 || *t.Slot/cells != page) {
+			b.Detail = false
+		}
 	} else if t.Bar != 1 || t.Slot != nil {
 		return
 	}

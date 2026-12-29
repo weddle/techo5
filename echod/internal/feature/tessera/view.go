@@ -304,19 +304,19 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		cols, rows = l.Begin.Grid[0], l.Begin.Grid[1]
 	}
 	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home, Clock24h: l.Begin.Clock24h}
+	cells := cols * rows
 	for _, p := range l.Pages {
 		icon, _ := iconName(p.Icon)
 		items := barItems(p.Items, now)
 		for i := range items {
 			items[i].Clock24h = v.Clock24h
-			items[i].bind(l, len(v.Pages), grant)
+			items[i].bind(l, len(v.Pages), cells, grant)
 		}
 		page := p.navigation()
 		page.Sections = slices.Clone(p.Sections)
 		page.Icon, page.Bar, page.BarSet = icon, items, len(p.Items) != 0 && string(p.Items) != "null"
 		v.Pages = append(v.Pages, page)
 	}
-	cells := cols * rows
 	lang := screenLang()
 	numbers := l.Begin.numberFormat()
 	for i, t := range l.Tiles {

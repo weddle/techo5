@@ -73,6 +73,53 @@ func TestTesseraHeaderLink(t *testing.T) {
 	}
 }
 
+func TestTesseraHeaderPageBoundSheets(t *testing.T) {
+	for _, entity := range []string{"media_player.radio", "vacuum.hall"} {
+		t.Run(entity, func(t *testing.T) {
+			got := calls(t)
+			r, _ := newTestReceiver(t)
+			r.managerEnabled(true)
+			defer managerPeer(t)()
+			hello(t, r)
+			// The manager chooses the first tile for the entity across all
+			// pages. A second copy here must not become a substitute target.
+			const item = `"items":[{"k":"text","t":"Paused","d":0}]`
+			for i, body := range []string{
+				`"op":"begin","inbox":"text.synthetic_tile_settings","pages":2,"tiles":2,"home":0,"grid":[3,3]`,
+				`"op":"page","p":0,"title":"Living room"`,
+				`"op":"page","p":1,"title":"Kitchen"`,
+				`"op":"tile","i":0,"slot":9,"entity":"` + entity + `","name":"Radio","state":"paused"`,
+				`"op":"tile","i":1,"slot":0,"entity":"` + entity + `","name":"Other","state":"idle"`,
+				`"op":"commit"`,
+				`"op":"bar","p":0,` + item,
+				`"op":"bar","p":1,` + item,
+			} {
+				a := r.Receive(packet(i+1, rev1, body))
+				if i < 5 && a.Status != StatusLoading || i >= 5 && a.Status != StatusSynced {
+					t.Fatalf("packet %d: %s", i+1, a.Status)
+				}
+			}
+			s := newScreen(r, grid{columns: 4, rows: 2})
+			old := current.Swap(s)
+			t.Cleanup(func() { current.Store(old) })
+			v := s.View(time.Now())
+			first, second := v.Pages[0].Bar[0].Link, v.Pages[1].Bar[0].Link
+			if second == nil || !second.Detail || second.Tile != 0 || !second.Open(1) || PanelOpen() {
+				t.Fatal("the originating page lost its ordinary sheet")
+			}
+			if first == nil || first.Detail || first.Tile != 0 || first.Open(1) || !first.Open(0) {
+				t.Fatal("expected a local reading on the other page")
+			}
+			for range 2 {
+				p := s.View(time.Now()).Panel
+				if p == nil || p.Reading == nil || p.Tile.Name != "Radio" || p.Tile.Value != "Paused" || len(p.Tile.Controls) != 0 || len(got()) != 0 {
+					t.Fatal("reading disappeared, retargeted or acquired controls")
+				}
+			}
+		})
+	}
+}
+
 func TestTesseraHeaderLinkRejectsInvalidTargets(t *testing.T) {
 	l := Layout{Rev: rev1, Pages: []Page{{Items: json.RawMessage(`[{"k":"clock","d":0},{"k":"text","t":"Label","d":-1},{"k":"text","t":"Label","d":23},{"k":"text","t":"Label","d":null},{"k":"text","t":"Label","d":"0"},{"k":"text","t":"Label","d":0}]`)}}, Tiles: []Tile{{Bar: 1, linked: true, State: "on"}}}
 	for _, entity := range []string{"input_text.demo", "scene.demo", "alarm_control_panel.demo", "remote.demo", "screen.button", "button.test", "light.demo"} {
