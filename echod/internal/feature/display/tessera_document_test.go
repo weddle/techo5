@@ -236,3 +236,59 @@ func TestTesseraTemplateAnchorAndPager(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraTemplateTable(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	img := image.NewRGBA(image.Rect(0, 0, 618, 478))
+	r := newRenderer(img).tessPaint(1280)
+	const x = `{"md":{"v":1,"r":[
+		["th",[[[0,"Site"]],[[0,"Now"]],[[0,"Peak"]]]],
+		["t",[[[0,"East array"]],[[2,"4 W"]],[[0,"685 W"]]]],
+		["t",[[[0,"West array"]],[[3,"19 W"]],[[0,"1234"],[0," W"]]]]
+	]}}`
+	l := tessOneControl("screen.text", "ok", "{}", "{}", x)
+	tile := tessera.Place(l, 4, 3).Pages[0].Tiles[0]
+	r.tessDocument(img.Bounds(), tile, r.tessPalette(), -1)
+	px := r.s(22)
+	face := r.textFacePx(false, px)
+	step, _ := r.lineStep(face)
+	// Check the actual right edge of both values, including a unit
+	// received as a separate run. Ignore the rule below the row.
+	end := img.Bounds().Max.X
+	edge := end - r.width(face, "1234") - r.width(face, " W") - px/3
+	for i := 0; i < 3; i++ {
+		first, now, peak := end, 0, 0
+		for y := i * step; y < (i+1)*step-1; y++ {
+			for x := 0; x < end; x++ {
+				if img.RGBAAt(x, y).A < 128 {
+					continue
+				}
+				first = min(first, x)
+				if x <= edge {
+					now = max(now, x)
+				}
+				peak = max(peak, x)
+			}
+		}
+		if first > 5 || now < edge-5 || peak < end-5 {
+			t.Errorf("row %d: label at %d, values end at %d/%d, want 0 and %d/%d", i, first, now, peak, edge, end)
+		}
+	}
+}
+
+func TestTesseraTemplateNarrowColumns(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 240, 240)))
+	columns := []int{100, 16, 100, 24}
+	tessFitColumns(columns, 104, 4, 12)
+	if !slices.Equal(columns, []int{23, 16, 29, 24}) {
+		t.Errorf("narrow values lost space: %v", columns)
+	}
+	mf := markedFaces{body: r.textFacePx(false, 12), bold: r.textFacePx(true, 12)}
+	cell := []tessera.TextRun{{Tone: 3, Text: "1,235"}, {Text: " kWh"}}
+	w := r.width(mf.body, cell[0].Text)
+	fit := r.tessFitCell(mf, cell, w)
+	if len(fit) == 0 || !strings.HasSuffix(fit[len(fit)-1].Text, "…") || fit[0].Tone != 3 || r.tessCellWidth(mf, "t", fit) > w || cell[0].Text != "1,235" {
+		t.Errorf("numeric prefix looked complete or lost its tone: %+v", fit)
+	}
+}

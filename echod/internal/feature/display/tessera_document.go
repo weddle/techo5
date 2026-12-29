@@ -5,6 +5,7 @@ package display
 import (
 	"image"
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -119,6 +120,77 @@ func (r *paint) tessRows(rows []tessera.TextRow, mf markedFaces, width, step int
 	return out
 }
 
+// Rows with the same column count share right edges, even after a page
+// break. Measure entire cells, including styled values and their units.
+func (r *paint) tessTables(rows []tessera.TextRow, mf markedFaces, gap int) (map[int][]int, int) {
+	var tables map[int][]int
+	widest := 0
+	for _, row := range rows {
+		n := len(row.Cells)
+		if n < 2 || row.Kind != "t" && row.Kind != "th" {
+			continue
+		}
+		if tables == nil {
+			tables = make(map[int][]int)
+		}
+		cols := tables[n]
+		if cols == nil {
+			cols = make([]int, n)
+			tables[n] = cols
+		}
+		w := (n - 1) * gap
+		for i, cell := range row.Cells {
+			cols[i] = max(cols[i], r.tessCellWidth(mf, row.Kind, cell))
+			w += cols[i]
+		}
+		widest = max(widest, w)
+	}
+	return tables, widest
+}
+
+// Give the label the space left by the values. In a narrow table keep
+// room for a recognizable label and trim the longest values first.
+func tessFitColumns(cols []int, width, gap, px int) {
+	space := max(0, width-gap*(len(cols)-1))
+	budget := space - min(2*px, cols[0], space/len(cols))
+	limit := sort.Search(budget+1, func(w int) bool {
+		used := 0
+		for _, n := range cols[1:] {
+			used += min(n, w)
+		}
+		return used > budget
+	}) - 1
+	for i := 1; i < len(cols); i++ {
+		cols[i] = min(cols[i], limit)
+		space -= cols[i]
+	}
+	cols[0] = space
+}
+
+// A truncated number needs an explicit ellipsis, even when the omitted
+// part was a separate run (for example, its unit).
+func (r *paint) tessFitCell(mf markedFaces, cell []tessera.TextRun, width int) []tessera.TextRun {
+	if r.tessCellWidth(mf, "t", cell) <= width {
+		return cell
+	}
+	left := width - max(r.width(mf.body, "…"), r.width(mf.bold, "…"))
+	if left < 0 {
+		return nil
+	}
+	var out []tessera.TextRun
+	for _, run := range cell {
+		f := tessRunFace(mf, "t", run.Tone)
+		if w := r.width(f, run.Text); w <= left {
+			left -= w
+			out = append(out, run)
+			continue
+		}
+		run.Text = strings.TrimRightFunc(run.Text[:r.labelCut(f, run.Text, left)], unicode.IsSpace) + "…"
+		return append(out, run)
+	}
+	return out
+}
+
 // Short values use the usual entity layout. Get the literal string from
 // the protected document so a subtitle cannot replace a password mask.
 func (r *paint) tessShortNote(b image.Rectangle, t tessera.Placed, p dashPal, rows []tessera.TextRow) bool {
@@ -183,13 +255,32 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 	} else {
 		px = min(px, max(12, b.Dy()/max(2, min(6, len(doc.Rows)+1))))
 	}
-	mf := markedFaces{body: r.textFacePx(false, px), bold: r.textFacePx(true, px)}
+	template := t.Entity == "screen.text"
+	faces := func(size int) markedFaces {
+		return markedFaces{body: r.textFacePx(false, size), bold: r.textFacePx(true, size)}
+	}
+	mf := faces(px)
 	if mf.body == nil || mf.bold == nil {
 		return 0, 1
 	}
+	var tables map[int][]int
+	gap := max(3, px/3)
+	if template {
+		var need int
+		tables, need = r.tessTables(doc.Rows, mf, gap)
+		// Scale a crowded briefing down within a readable range. The
+		// larger local detail keeps the user's full reading size.
+		if !detail && need > b.Dx() {
+			px = max(12, px*2/3, px*b.Dx()/need)
+			gap, mf = max(3, px/3), faces(px)
+			if mf.body == nil || mf.bold == nil {
+				return 0, 1
+			}
+			tables, _ = r.tessTables(doc.Rows, mf, gap)
+		}
+	}
 	step, asc := r.lineStep(mf.body)
 	step = max(step, asc+mf.body.Metrics().Descent.Ceil()+1)
-	template := t.Entity == "screen.text"
 	if template {
 		// Give headings a little more weight and height when the same
 		// line box can hold them. Keep page boundaries stable.
@@ -211,6 +302,18 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 	if !detail && !template && len(rows) == 1 && end-start < per {
 		y += (b.Dy() - (end-start)*step) / 2
 	}
+	more, reserve := "", 0
+	if !detail && pages > 1 {
+		more = "+" + strconv.Itoa(len(rows)-end)
+		reserve = r.width(mf.body, more) + max(2, r.s(6))
+	}
+	for n, columns := range tables {
+		width := b.Dx()
+		if len(rows[end-1].Cells) == n && width > 2*reserve {
+			width -= reserve
+		}
+		tessFitColumns(columns, width, gap, px)
+	}
 	for i, row := range rows[start:end] {
 		rect := image.Rect(b.Min.X, y, b.Max.X, y+step)
 		ink := p.text
@@ -219,10 +322,8 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 			switch row.Kind {
 			case "h":
 				base = y + step/2 + tessMidline(tessRunFace(mf, row.Kind, 0))
-			case "p", "li", "indent":
+			case "p", "li", "indent", "th":
 				ink = p.sub
-			case "th":
-				ink = p.accent
 			}
 		}
 		if row.Kind == "li" || row.Kind == "indent" {
@@ -231,28 +332,26 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 			}
 			rect.Min.X += step
 		}
-		if !detail && pages > 1 && i == end-start-1 {
-			n := "+" + strconv.Itoa(len(rows)-end)
-			w := r.width(mf.body, n) + max(2, r.s(6))
-			if rect.Dx() > w*2 {
-				r.tessLine(image.Rect(rect.Max.X-w, y, rect.Max.X, y+step), n, px, false, p.sub)
-				rect.Max.X -= w
-			}
+		if more != "" && i == end-start-1 && rect.Dx() > 2*reserve {
+			r.tessLine(image.Rect(rect.Max.X-reserve, y, rect.Max.X, y+step), more, px, false, p.sub)
+			rect.Max.X -= reserve
 		}
+		columns := tables[len(row.Cells)]
+		left := rect.Min.X
 		for col, cell := range row.Cells {
-			left := rect.Min.X + rect.Dx()*col/len(row.Cells)
-			right := rect.Min.X + rect.Dx()*(col+1)/len(row.Cells)
-			if col+1 < len(row.Cells) {
-				right -= r.s(6)
+			right := rect.Max.X
+			if columns != nil {
+				right = left + columns[col]
+				cell = r.tessFitCell(mf, cell, columns[col])
+				if col != 0 {
+					left = right - r.tessCellWidth(mf, row.Kind, cell)
+				}
 			}
 			for _, run := range cell {
 				if right <= left {
 					break
 				}
 				face := tessRunFace(mf, row.Kind, run.Tone)
-				if row.Kind == "th" {
-					face = mf.bold
-				}
 				c := tessTone(run.Tone, ink, p)
 				label := r.fit(face, run.Text, right-left)
 				if r.width(face, label) > right-left {
@@ -264,6 +363,10 @@ func (r *paint) tessDocument(b image.Rectangle, t tessera.Placed, p dashPal, pag
 					break
 				}
 			}
+			left = right + gap
+		}
+		if row.Kind == "t" || row.Kind == "th" {
+			r.fillRect(image.Rect(rect.Min.X, y+step-1, rect.Max.X, y+step), lerp(p.card, p.sub, .25))
 		}
 		y += step
 	}
