@@ -83,6 +83,22 @@ func TestTesseraWeatherSceneType(t *testing.T) {
 	}
 }
 
+func TestTesseraWeatherNoIsolatedHourGap(t *testing.T) {
+	tile := tessera.Placed{Hourly: true}
+	for _, name := range []string{"01:56", "02:56", "03:56", "04:56", "05:56", "06:56"} {
+		tile.Days = append(tile.Days, tessera.Day{Name: name, HasHigh: true})
+	}
+	for _, twentyFour := range []bool{true, false} {
+		tile.Clock24h = twentyFour
+		for _, width := range []int{492, 572, 736} {
+			got := hourMarks(image.Rect(0, 0, width, 254), tile)
+			if !slices.Equal(got, []int{0, 1, 2, 3, 4, 5}) {
+				t.Errorf("24h=%t width=%d marks=%v", twentyFour, width, got)
+			}
+		}
+	}
+}
+
 func TestTesseraWeatherHourlyAxis(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	b := image.Rect(4, 4, 382, 210)

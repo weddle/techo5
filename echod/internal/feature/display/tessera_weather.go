@@ -312,6 +312,12 @@ func hourMarks(b image.Rectangle, t tessera.Placed) []int {
 		cell = 122
 	}
 	count := min(n, max(2, b.Dx()/cell))
+	// If thinning leaves adjacent labels, their spacing still limits
+	// every cell. Showing all hours instead makes those cells at least
+	// as wide and avoids a hole in the middle of a short forecast.
+	if 2*(count-1) > n-1 {
+		count = n
+	}
 	marks := make([]int, count)
 	for i := range marks {
 		marks[i] = (i*(n-1) + (count-1)/2) / (count - 1)
