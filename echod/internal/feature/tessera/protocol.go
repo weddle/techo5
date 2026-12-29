@@ -389,6 +389,7 @@ func (r *Receiver) Restore(l *Layout) {
 			copy.Tiles[i].protect()
 			copy.Tiles[i].takeMembers(0)
 		}
+		copy.protectBars()
 		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
 		r.active = copy
 		r.feed = readingFeed{}
@@ -775,6 +776,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 			return r.refuse(errInvalid), false
 		}
 		r.active, r.pending = r.pending, nil
+		r.active.protectBars()
 		r.active.ManagerActions = r.managerLink() != 0
 		r.active.gotPages, r.active.gotTiles = nil, nil
 		slog.Info("tessera: layout in force", "rev", r.active.Rev, "pages", len(r.active.Pages), "tiles", len(r.active.Tiles))
@@ -797,6 +799,7 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		if reason != "" {
 			return r.refuse(reason), false
 		}
+		r.active.protectBar(&p)
 		r.active.Pages[p.P].Items = p.Items
 		r.shown = true
 		return r.set(StatusSynced), false
@@ -925,6 +928,9 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	old.bindLightSettings(domain(t.Entity) == "light" && t.A != nil && r.managerLink() != 0)
 	old.playerFrame = t.mediaFrame()
 	old.protect()
+	if old.privateText() {
+		r.active.protectBars()
+	}
 	link := uint64(0)
 	if t.Entity != "" && t.A != nil {
 		link = r.groupLink(domain(t.Entity))
@@ -973,6 +979,7 @@ func (r *Receiver) barValue(raw []byte) string {
 			return r.refuse(errInvalid)
 		}
 		r.active.Pages[page].Items = b
+		r.active.protectBar(&r.active.Pages[page])
 	}
 	r.shown = true
 	return r.set(StatusSynced)

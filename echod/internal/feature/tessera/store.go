@@ -20,17 +20,62 @@ import (
 // Older layouts can still be shown but require a full transaction to refresh.
 const storeVersion = 2
 
-// Text entities can carry the actual password. Never retain it, even in memory,
-// and treat an absent mode as private. Subtitles may mirror the input.
-func (t *Tile) protect() {
+const maskedText = "••••"
+
+// Text entities can carry the actual password. An absent mode is private.
+func (t *Tile) privateText() bool {
 	switch domain(t.Entity) {
 	case "text", "input_text":
-		if str(attrs(t.A), "mode") != "text" {
-			if t.State != "unavailable" && t.State != "unknown" {
-				t.State = "••••"
-			}
-			t.A, t.X, t.History = nil, nil, nil
+		return str(attrs(t.A), "mode") != "text"
+	}
+	return false
+}
+
+// Subtitles and attributes may mirror the input.
+func (t *Tile) protect() {
+	if t.privateText() {
+		if t.State != "unavailable" && t.State != "unknown" {
+			t.State = maskedText
 		}
+		t.A, t.X, t.History = nil, nil, nil
+	}
+}
+
+// The top bar is resolved separately from its tile. When Screen Manager
+// includes a source index, apply the tile's privacy rule before keeping
+// the reading. Opaque labels, icons and elapsed times have no such value.
+func (l *Layout) protectBar(p *Page) {
+	var items []json.RawMessage
+	if json.Unmarshal(p.Items, &items) != nil {
+		return
+	}
+	changed := false
+	for i, raw := range items {
+		var it struct {
+			K, T string
+			D    *int
+		}
+		if json.Unmarshal(raw, &it) != nil || it.K != "text" || it.T == "" || it.D == nil ||
+			*it.D < 0 || *it.D >= len(l.Tiles) || !l.Tiles[*it.D].privateText() {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(raw, &fields) != nil {
+			continue
+		}
+		delete(fields, "T")
+		fields["t"], _ = json.Marshal(maskedText)
+		items[i], _ = json.Marshal(fields)
+		changed = true
+	}
+	if changed {
+		p.Items, _ = json.Marshal(items)
+	}
+}
+
+func (l *Layout) protectBars() {
+	for i := range l.Pages {
+		l.protectBar(&l.Pages[i])
 	}
 }
 

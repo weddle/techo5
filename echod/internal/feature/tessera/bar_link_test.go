@@ -159,3 +159,53 @@ func TestHeaderRetryNeedsCommittedTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestHeaderTextUsesLinkedTilePrivacy(t *testing.T) {
+	r, _ := newTestReceiver(t)
+	managerPeer(t)
+	r.managerEnabled(true)
+	hello(t, r)
+	seq := 0
+	send := func(body string) {
+		t.Helper()
+		seq++
+		a := r.Receive(packet(seq, rev1, body))
+		if a.Status != StatusLoading && a.Status != StatusSynced {
+			t.Fatal(seq, a.Status)
+		}
+	}
+	send(`"op":"begin","inbox":"text.synthetic_tile_settings","pages":1,"tiles":3`)
+	send(`"op":"page","p":0,"items":[{"k":"text","t":"SENTINEL","d":0,"i":"F060E"},{"k":"text","t":"SENTINEL","d":1},{"k":"text","t":"Ordinary","d":2},{"k":"text","t":"Unrelated"}]`)
+	send(`"op":"tile","i":0,"slot":0,"entity":"text.demo","state":"SENTINEL","a":{}`)
+	send(`"op":"tile","i":1,"bar":1,"entity":"input_text.password","state":"SENTINEL","a":{"mode":"password"}`)
+	send(`"op":"tile","i":2,"bar":1,"entity":"input_text.normal","state":"Ordinary","a":{"mode":"text"}`)
+	send(`"op":"commit"`)
+	check := func(want ...string) {
+		t.Helper()
+		l := r.Layout()
+		raw, _ := json.Marshal(l)
+		if strings.Contains(string(raw), "SENTINEL") {
+			t.Fatal("private text retained")
+		}
+		items := newScreen(r, grid{columns: 4, rows: 3}).View(time.Now()).Pages[0].Bar
+		if len(items) != len(want) {
+			t.Fatal("items shifted", len(items))
+		}
+		for i, item := range items {
+			if item.Text != want[i] || item.Link != nil {
+				t.Fatalf("item %d changed its label or became interactive", i)
+			}
+		}
+	}
+	check("••••", "••••", "Ordinary", "Unrelated")
+	send(`"op":"bar_value","targets":[0,1],"item":{"k":"text","d":1,"t":"SENTINEL"}`)
+	check("••••", "••••", "Ordinary", "Unrelated")
+	send(`"op":"bar","p":0,"items":[{"k":"text","d":1,"t":"SENTINEL"},{"k":"text","d":1,"i":"F060E","t":""},{"k":"ago","d":1,"e":2500000},{"k":"text","d":2,"t":"Normal"}]`)
+	check("••••", "", "", "Normal")
+	send(`"op":"state","i":2,"entity":"input_text.normal","state":"SENTINEL","a":{}`)
+	check("••••", "", "", "••••")
+	send(`"op":"state","i":2,"entity":"input_text.normal","state":"Public","a":{"mode":"text"}`)
+	check("••••", "", "", "••••")
+	send(`"op":"bar_value","targets":[3],"item":{"k":"text","d":2,"t":"Public"}`)
+	check("••••", "", "", "Public")
+}
