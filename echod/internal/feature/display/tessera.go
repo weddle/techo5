@@ -61,25 +61,60 @@ var swatches = map[string]color.RGBA{
 	"gray":   {0x9a, 0x9a, 0x9a, 255},
 }
 
-// tessScene fetches the layout for the page, and keeps the page shown on one that has it.
-func (d *Display) tessScene(s *scene) {
-	v, on := tessera.Current()
-	d.mu.Lock()
+// Include all thumbnails from the first frame of a Dock pull.
+func (d *Display) tessDockActiveLocked() bool {
+	return d.tessDock.group != 0 || d.dashDrag.down && d.dashDrag.dock != nil
+}
+
+// A context temporarily overrides the manual page, without changing its trail.
+// Resolve both against the revision that actually supplied the tiles.
+func (d *Display) tessFramePageLocked(s *scene, v tessera.View) (page int, home bool) {
 	d.tessSyncLocked(v)
-	returned := d.tessIdleHomeLocked(v, s)
+	if s.contextSeq != 0 {
+		if e := d.contexts.find(s.contextSeq); e != nil {
+			return e.resolve(v), false
+		}
+	}
+	if d.tessIdleHomeDueLocked(v, s) {
+		return v.Home, true
+	}
+	return d.tessPage, false
+}
+
+// Treat the last selected page as a hint. A layout replacement, navigation,
+// idle return or new Dock gesture can change it while the receiver is busy.
+// In that case one complete read covers any subsequent choice.
+func (d *Display) tessScene(s *scene) {
+	d.mu.Lock()
+	page := d.tessPage
+	if e := d.contexts.find(s.contextSeq); e != nil {
+		page = e.index
+	}
+	if d.tessDockActiveLocked() {
+		page = -1
+	}
+	d.mu.Unlock()
+
+	v, on := tessera.CurrentPage(page)
+	d.mu.Lock()
+	target, home := d.tessFramePageLocked(s, v)
+	if page >= 0 && (page != target || d.tessDockActiveLocked()) {
+		d.mu.Unlock()
+		v, on = tessera.Current()
+		d.mu.Lock()
+		target, home = d.tessFramePageLocked(s, v)
+		page = -1
+	}
+	if target < 0 {
+		s.contextSeq, target = 0, d.tessPage
+	}
+	// Apply an idle return only once we have the destination in hand.
+	returned := home && d.tessReturnHomeLocked(v)
 	if returned {
 		v.Panel = nil
 	}
-	s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.dashColor = v, on, d.tessPage, d.dashAdjust, d.dashColor
-	if s.contextSeq != 0 {
-		if e := d.contexts.find(s.contextSeq); e != nil {
-			if i := e.resolve(v); i >= 0 {
-				s.tessPage = i
-			} else {
-				s.contextSeq = 0
-			}
-		}
-	}
+	s.tessera, s.tessOn, s.tessPage, s.tessDockReady = v, on, target, page < 0
+	s.dashAdjust, s.dashColor = d.dashAdjust, d.dashColor
 	// Do not keep an old sheet over a replaced page. The same entity
 	// can be present in several layouts with different input policies.
 	var retired *alarmSheet

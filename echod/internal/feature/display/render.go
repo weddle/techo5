@@ -124,6 +124,7 @@ type scene struct {
 	tessera        tessera.View
 	tessOn         bool
 	tessPage       int
+	tessDockReady  bool   // this frame includes the other pages' thumbnails
 	tessDock       int    // visible group of the page chooser, zero when closed
 	tessDockOffset int    // downward offset during a pull, in screen pixels
 	contextSeq     uint64 // matching request for the first successfully presented frame

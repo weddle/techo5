@@ -356,3 +356,29 @@ func TestTessDockGesturePriority(t *testing.T) {
 		t.Fatal("reserved gesture leaked through to chooser")
 	}
 }
+
+func TestTessDockIncludesOtherPagesDuringPull(t *testing.T) {
+	l := namedTessLayout()
+	d := dockRig(t, l)
+	if s := evalDashScene(d); len(s.tessera.Pages[1].Tiles) != 0 {
+		t.Error("ordinary dashboard prepared a hidden page")
+	}
+	x, y := d.r.w/2, d.r.h-1
+	d.dashGesture(touch.Gesture{Kind: touch.Hold, X: x, Y: y, Moved: true})
+	d.dashGesture(touch.Gesture{Kind: touch.Drag, X: x, Y: y - 36, Moved: true})
+	pull := evalDashScene(d)
+	if pull.tessDock == 0 || pull.tessDockOffset <= 0 || len(pull.tessera.Pages[1].Tiles) != 1 {
+		t.Fatal("in-flight Dock lost a thumbnail")
+	}
+	d.dashGesture(touch.Gesture{Kind: touch.Release, X: x, Y: y - 200})
+	up := evalDashScene(d)
+	if up.tessDock != 1 || up.tessDockOffset != 0 || len(up.tessera.Pages[1].Tiles) != 1 || up.tessera.Pages[1].Tiles[0].I != 2 {
+		t.Fatal("open Dock lost a thumbnail")
+	}
+	d.r.draw(up)
+	d.tessTapZone(dockHit(t, d, "dock-pick", 1))
+	s := evalDashScene(d)
+	if s.tessPage != 1 || s.tessDock != 0 || len(s.tessera.Pages[1].Tiles) != 1 || len(s.tessera.Pages[0].Tiles) != 0 {
+		t.Fatal("selection did not return to a single page")
+	}
+}

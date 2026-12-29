@@ -290,7 +290,8 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	d.dashShowing = want
 	if !want || mode != config.DashboardTessera || timedOut || over || s.showDrawer || contextUp || s.cue != "" || s.dashSheetUp() && d.tessDock.group != 0 {
 		d.tessDockResetLocked()
-	} else {
+	} else if s.tessDockReady {
+		// A pull that began after the page read wakes a fresh frame.
 		s.tessDock = d.tessDock.group
 		if m := d.dashDrag.dock; m != nil && d.dashDrag.down && !s.dashSheetUp() {
 			s.tessDock, s.tessDockOffset = m.position(s.tessera, s.tessPage, d.r.w, d.r.h, s.tessDock)

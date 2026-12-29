@@ -129,3 +129,18 @@ func TestTesseraHomeAfterIdleAndStandby(t *testing.T) {
 		t.Fatal("touched a native dashboard")
 	}
 }
+
+func TestTesseraPageViewAfterIdleReturn(t *testing.T) {
+	l := namedTessLayout()
+	l.Begin.Home = 1
+	d := dockRig(t, l)
+	if d.tessShowPage("@previous") != nil {
+		t.Fatal("could not leave Home")
+	}
+	pageOptions(t, config.TesseraNavigation{AutoHome: true, After: 30})
+	s := scene{now: d.dashTouched.Add(30 * time.Second)}
+	d.tessScene(&s)
+	if s.tessPage != 1 || len(s.tessera.Pages[1].Tiles) != 1 || s.tessera.Pages[1].Tiles[0].Entity != "switch.kettle" {
+		t.Fatal("auto-home drew the departing page")
+	}
+}

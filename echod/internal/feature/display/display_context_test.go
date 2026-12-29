@@ -286,3 +286,44 @@ func TestDisplayContextLimitsAndActions(t *testing.T) {
 		t.Fatal("clear")
 	}
 }
+
+func TestDisplayContextUsesVisibleTesseraPage(t *testing.T) {
+	d, f := contextRig(t)
+	if err := f.Show("Home", "tessera"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	d.displayRequest(displayRequest{Page: "Comfort", ID: "demo", Duration: 10}, now)
+	s := contextFrame(d, scene{now: now, phase: "idle"})
+	check := func(s scene, page int) {
+		t.Helper()
+		if !s.tessOn || s.tessPage != page || d.tessPage != 0 || len(s.tessera.Pages[page].Tiles) != 1 || s.tessera.Pages[page].Tiles[0].I != 2 {
+			t.Fatalf("context lost tile on page %d or changed the manual selection", page)
+		}
+	}
+	check(s, 1)
+	if len(s.tessera.Pages[0].Tiles) != 0 {
+		t.Error("prepared the hidden manual page")
+	}
+	// The commit arrives after the context was resolved, before the view.
+	next := scene{now: now.Add(time.Second), phase: "idle"}
+	if !d.contextScene(&next, false) {
+		t.Fatal("context unexpectedly ended")
+	}
+	l := namedTessLayout()
+	l.Rev = "aaaabbbbccccdddd"
+	l.Pages[1], l.Pages[2] = l.Pages[2], l.Pages[1]
+	l.Pages[1].P, l.Pages[2].P = 1, 2
+	l.Tiles[2].Slot = new(16)
+	tessera.Preview(l, 4, 2)
+	d.tessScene(&next)
+	check(next, 2)
+	if next.tessera.Rev != l.Rev {
+		t.Fatal("stale context revision")
+	}
+	check(contextFrame(d, scene{now: now.Add(2 * time.Second), phase: "idle"}), 2)
+	restored := contextFrame(d, scene{now: now.Add(11 * time.Second), phase: "idle"})
+	if restored.tessPage != 0 || len(restored.tessera.Pages[0].Tiles) != 2 || len(restored.tessera.Pages[2].Tiles) != 0 {
+		t.Fatal("manual page did not resume after expiry")
+	}
+}

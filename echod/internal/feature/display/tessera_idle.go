@@ -12,12 +12,9 @@ import (
 
 // Auto-home only changes the Tessera page. The native dashboard's own
 // Return after setting still decides when to leave the dashboard entirely.
-func (d *Display) tessIdleHomeLocked(v tessera.View, s *scene) bool {
-	if !v.Navigation.AutoHome || s.contextSeq != 0 || d.dashTouched.IsZero() || d.dashDrag.down || d.dashEdge != edgeNone ||
-		s.now.Sub(d.dashTouched) < time.Duration(v.Navigation.HomeDelay())*time.Second {
-		return false
-	}
-	return d.tessReturnHomeLocked(v)
+func (d *Display) tessIdleHomeDueLocked(v tessera.View, s *scene) bool {
+	return v.Navigation.AutoHome && s.contextSeq == 0 && !d.dashTouched.IsZero() && !d.dashDrag.down &&
+		d.dashEdge == edgeNone && d.dashAlarm == nil && s.now.Sub(d.dashTouched) >= time.Duration(v.Navigation.HomeDelay())*time.Second
 }
 
 // Only the Tessera page owns these sheets here. A triggered alarm keeps
