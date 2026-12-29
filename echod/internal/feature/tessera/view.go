@@ -34,6 +34,7 @@ type View struct {
 	Home          int
 	Pages         []PageView
 	Panel         *Panel
+	FeedStale     bool // an unconfirmed or expired display feed, independent of action permissions
 }
 
 // PageView is one page: its title, whether it is a detail page left out of the swipes and the dots, its

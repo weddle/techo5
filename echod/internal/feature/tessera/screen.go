@@ -95,8 +95,9 @@ func (p pending) over(t Tile) Tile {
 
 // Screen is a receiver's layout as something to draw and touch.
 type Screen struct {
-	recv *Receiver
-	grid grid
+	preview bool
+	recv    *Receiver
+	grid    grid
 
 	mu        sync.Mutex
 	held      map[int]pending
@@ -160,7 +161,9 @@ func Preview(l *Layout, columns, rows int) {
 	}
 	r := NewReceiver(Capabilities{MaxTiles: len(l.Tiles), MaxPages: len(l.Pages)}, nil)
 	r.Restore(l)
-	current.Store(newScreen(r, grid{columns: columns, rows: rows}))
+	s := newScreen(r, grid{columns: columns, rows: rows})
+	s.preview = true
+	current.Store(s)
 }
 
 // Tap is a tap on tile i of the layout in force, the one that showed entity where the finger was. A
@@ -189,7 +192,19 @@ func (s *Screen) View(now time.Time) View {
 	}
 	s.mu.Unlock()
 	var v View
-	s.recv.with(func(l *Layout) { v = liveView(l, s.grid, now, held, s.recv.managerGrant(now)) })
+	s.recv.with(func(l *Layout) {
+		v = liveView(l, s.grid, now, held, s.recv.managerGrant(now))
+		v.FeedStale = !s.preview && s.recv.feedStale(now)
+		if v.FeedStale {
+			// Only change this view. Positions and the explicit header
+			// setting must survive for the next bar_value update.
+			for i := range v.Pages {
+				v.Pages[i].Bar = slices.DeleteFunc(v.Pages[i].Bar, func(item BarItem) bool {
+					return item.Kind == "text" || item.Kind == "ago"
+				})
+			}
+		}
+	})
 	s.panelView(&v, now)
 	return v
 }

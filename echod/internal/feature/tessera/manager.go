@@ -19,6 +19,9 @@ var peerChanges atomic.Uint64
 func init() {
 	hapeers.Default.Changed.Listen(func(struct{}) {
 		peerChanges.Add(1)
+		if len(hapeers.Default.List(0)) == 0 {
+			feedDisconnects.Add(1)
+		}
 		// Ask for a fresh frame even if the old peer never sends another
 		// packet. Display listeners can read the receiver and must not
 		// block the API connection's own goroutine.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/component"
 	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/api"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
 	"github.com/HuskerMinion/techo5/echod/internal/update"
 )
@@ -115,6 +116,7 @@ func build() *Tessera {
 	}
 
 	t.recv = NewReceiver(capabilities(gridFor(false, false)), func(l *Layout) error { return Save(path, l) })
+	t.recv.connected = func() bool { return api.Get().Connected() }
 	t.recv.changed = func(status string) {
 		if t.inbox.Get() != status {
 			t.inbox.Set(status)

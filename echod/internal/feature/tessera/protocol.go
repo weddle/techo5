@@ -289,6 +289,8 @@ type Receiver struct {
 	session    string
 	seq        uint32
 	lastPacket [sha256.Size]byte
+	feed       readingFeed
+	connected  func() bool
 	lastStatus string
 	active     *Layout
 	pending    *Layout
@@ -381,6 +383,7 @@ func (r *Receiver) Restore(l *Layout) {
 		}
 		copy.refresh = copy.refresh || copy.ManagerActions != r.manager.enabled
 		r.active = copy
+		r.feed = readingFeed{}
 	}
 }
 
@@ -548,6 +551,9 @@ func (r *Receiver) receive(raw string) (Answer, bool) {
 	if status == StatusSynced || status == StatusLoading {
 		r.seq = env.Seq
 		r.lastPacket, r.lastStatus = digest, status
+		if status == StatusSynced && r.pending == nil {
+			r.noteReading(env.Op, time.Now())
+		}
 		if status == StatusSynced && r.pending == nil && r.managerLink() != 0 {
 			if env.Op == "begin" || env.Op == "commit" {
 				// A ping alone cannot arm a restored layout.
@@ -786,6 +792,10 @@ func (r *Receiver) begin(env envelope, raw []byte) (string, bool) {
 		return r.refuse(errInvalid), false
 	}
 	linked := r.managerLink() != 0
+	if r.active != nil && !r.feed.until.IsZero() && !r.sourcePresent() {
+		// A different manager may own the same revision string.
+		r.active.relink = true
+	}
 	if a := r.active; a != nil && !a.refresh && !a.relink && a.Rev == env.Rev &&
 		a.Begin.Pages == b.Pages && a.Begin.Tiles == b.Tiles &&
 		a.ManagerActions == linked && (!linked || a.Begin.Inbox == b.Inbox) {
