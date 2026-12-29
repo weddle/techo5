@@ -96,6 +96,34 @@ func libraryCell(b image.Rectangle, n, cols, gap, w, h, i int) image.Rectangle {
 	return image.Rect(x, y, x+w, y+h)
 }
 
+// Categories and pictured groups can put the class symbol above
+// the title. The picture bit describes the manager's catalogue only.
+// A dense page keeps compact rows and the very same page step.
+func browseCovers(b image.Rectangle, items []tessera.BrowseItem, gap int) (cols, w, h int) {
+	pictured, folders := false, len(items) >= 4
+	for _, e := range items {
+		pictured = pictured || e.Pictured
+		folders = folders && e.Expand && !e.Play
+	}
+	if !pictured && !folders {
+		return 0, 0, 0
+	}
+	extent := min(280, max(144, min(b.Dx(), b.Dy())/3))
+	cols = max(1, (b.Dx()+gap)/(extent+gap))
+	rows := (len(items) + cols - 1) / cols
+	cols = (len(items) + rows - 1) / rows
+	w = min(320, (b.Dx()+gap)/cols-gap)
+	h = min(340, w*6/5, (b.Dy()+gap)/rows-gap)
+	if folders {
+		w = min(410, (b.Dx()+gap)/cols-gap)
+		h = min(260, w, h)
+	}
+	if w < 136 || h < 132 || h*5 < w*3 {
+		return 0, 0, 0
+	}
+	return cols, w, h
+}
+
 func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tessera.SpeakerMenu) {
 	p := r.tessPalette()
 	fillCanvas(r.dst, p.bg)
@@ -200,11 +228,15 @@ func (r *renderer) tessBrowse(f *tessera.BrowsePage, m mediaSheet, outputs *tess
 		gap := pad + pad/3
 		w := min(480, (b.Dx()+gap)/cols-gap)
 		height := min(160, w*9/16, (b.Dy()+gap)/rows-gap)
+		covers, cw, ch := browseCovers(b, f.Items[f.First:f.First+count], gap)
+		if covers != 0 {
+			cols, w, height = covers, cw, ch
+		}
 		for pos := range count {
 			i := f.First + pos
 			e := f.Items[i]
 			box := libraryCell(b, count, cols, gap, w, height, pos)
-			primary, open := r.tessBrowseRow(box, e, p)
+			primary, open := r.tessBrowseRow(box, e, p, covers != 0)
 			if !primary.Empty() {
 				add(primary, mediaPartBrowse, i)
 			}

@@ -143,10 +143,10 @@ func TestTesseraBrowseCompactPlayMark(t *testing.T) {
 	row := image.Rect(5, 53, 235, 94)
 	album := tessera.BrowseItem{Expand: true, Icon: "album", Title: "Evening"}
 	p := r.tessPalette()
-	r.tessBrowseRow(row, album, p)
+	r.tessBrowseRow(row, album, p, false)
 	album.Play = true
 	step := image.Pt(0, 46)
-	r.tessBrowseRow(row.Add(step), album, p)
+	r.tessBrowseRow(row.Add(step), album, p, false)
 	for y := row.Min.Y; y < row.Max.Y; y++ {
 		for x := row.Min.X; x < row.Min.X+row.Dy(); x++ {
 			if dst.RGBAAt(x, y) != dst.RGBAAt(x, y+step.Y) {

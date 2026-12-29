@@ -79,6 +79,9 @@ func TestTesseraBrowseFolders(t *testing.T) {
 	if !ok || p == nil || p.Loading || len(p.Items) != 2 || !p.Items[0].Playing || !p.Items[0].Expand || !p.Items[0].Play || p.Items[1].Icon != "folder" {
 		t.Fatalf("folder %+v", p)
 	}
+	if !p.Items[0].Pictured || p.Items[1].Pictured {
+		t.Fatal("lost per-item picture hint")
+	}
 	p.Items[0].token = 99
 	b.Move(p.ID, BrowseInside, 0)
 	if len(events) != 2 || events[1].Data["folder"] != "11" {
@@ -104,6 +107,28 @@ func TestTesseraBrowseFolders(t *testing.T) {
 	body, _ := json.Marshal(s.recv.Layout())
 	if strings.Contains(string(body), "Test album") {
 		t.Fatal("private library title leaked into the layout")
+	}
+}
+
+func TestTesseraBrowsePictureOnly(t *testing.T) {
+	keyedLampPeer(t, 1)
+	var events []component.Event
+	defer component.Fire.Listen(func(e component.Event) { events = append(events, e) })()
+	direct := calls(t)
+	s := inputFixture(t, true, libraryInput)
+	b := PlayerBrowser(0, libraryPlayer, rev1)
+	b.Move(0, BrowseRoot, 0)
+	if a := s.recv.Receive(packet(5, rev1, strings.Replace(libraryRoot, "15,", "4,", 1))); a.Status != StatusSynced {
+		t.Fatal(a.Status)
+	}
+	p, ok := b.View()
+	if !ok || p == nil || len(p.Items) != 2 || !p.Items[0].Pictured {
+		t.Fatal("missing picture hint")
+	}
+	b.Move(p.ID, BrowseChoose, 0)
+	b.Move(p.ID, BrowseInside, 0)
+	if len(events) != 1 || events[0].Name != "esphome.screen_browse" || len(direct()) != 0 {
+		t.Fatal("picture flag granted an action")
 	}
 }
 

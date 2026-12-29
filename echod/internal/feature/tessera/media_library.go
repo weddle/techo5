@@ -36,6 +36,7 @@ type BrowsePage struct {
 type BrowseItem struct {
 	Title, Icon           string
 	Play, Expand, Playing bool
+	Pictured              bool // presentation hint only, no image or fetch permission
 	token                 int
 }
 
@@ -294,6 +295,7 @@ func (r *Receiver) browseReply(raw []byte) bool {
 		}
 		e.Icon, _ = iconName(row[3])
 		e.Play, e.Expand, e.Playing = flags&1 != 0, flags&2 != 0, flags&8 != 0
+		e.Pictured = flags&4 != 0
 	}
 	p.Items, p.Count, p.Pages = items, msg.C, msg.N
 	// A finger held on the loading page is not a tap on a newly

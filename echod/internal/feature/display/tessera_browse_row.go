@@ -47,7 +47,7 @@ func browseMark(e tessera.BrowseItem, p dashPal) (string, color.RGBA) {
 
 // An expandable item that also plays gets two distinct keys. On a
 // folder with no play action the whole row opens its contents.
-func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashPal) (primary, open image.Rectangle) {
+func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashPal, sleeve bool) (primary, open image.Rectangle) {
 	icon, hue := browseMark(e, p)
 	fill, ink := p.card, p.text
 	if e.Playing {
@@ -59,12 +59,12 @@ func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashP
 	rad := float64(min(24, box.Dy()/4))
 	r.card(box, rad, fill)
 	if e.Playing {
-		r.roundStroke(box, rad, float64(max(2, box.Dy()/34)), p.accent)
+		r.roundStroke(box, rad, float64(min(5, max(2, box.Dy()/36))), p.accent)
 	}
 	if e.Expand || e.Play {
 		primary = box
 	}
-	pad := max(4, min(14, box.Dy()/9))
+	pad := max(4, min(14, box.Dy()/9, box.Dx()/20))
 	b := box.Inset(pad)
 	if e.Expand {
 		w := min(64, b.Dy(), max(32, box.Dx()/6))
@@ -80,6 +80,35 @@ func (r *paint) tessBrowseRow(box image.Rectangle, e tessera.BrowseItem, p dashP
 		}
 		r.tessKeyIcon("chevron-right", trail, w*4/5, ink)
 		b.Max.X = trail.Min.X - pad/2
+	}
+	if sleeve {
+		// Place both the symbol and its caption on the primary side.
+		// The separate disclosure key never intrudes into either one.
+		label := tessBand(b, 62, 100)
+		top := tessBand(b, 0, 62)
+		d := min(top.Dy(), top.Dx(), 140)
+		folder := e.Expand && !e.Play
+		if folder {
+			// The chevron is a hint on one full-width target.
+			label.Max.X = box.Max.X - pad
+			top.Max.X = label.Max.X
+			d = min(d, 112, top.Dx()*2/3)
+		}
+		center := top.Min.Add(top.Max).Div(2)
+		mark := image.Rect(center.X-d/2, center.Y-d/2, center.X+(d+1)/2, center.Y+(d+1)/2)
+		rad := float64(d) / 8
+		if folder || icon == "account-music" {
+			rad = float64(d) / 2
+		}
+		ground := lerp(fill, hue, .32)
+		r.roundFill(mark, rad, ground, lerp(fill, hue, .13))
+		r.tessKeyIcon(icon, mark, d*3/5, tessLegible(hue, ground, p))
+		if e.Play {
+			badge := max(23, d/3)
+			r.libraryPlayBadge(image.Rectangle{Min: mark.Max.Sub(image.Pt(badge, badge)), Max: mark.Max}, hue, p)
+		}
+		r.libraryName(label, e.Title, min(36, max(18, box.Dx()/8)), folder || e.Playing, ink, true)
+		return
 	}
 	// Reserve the lower corner for the Play badge. It belongs to
 	// the whole primary action and must not obscure the class icon.
@@ -111,7 +140,7 @@ func (r *paint) libraryPlayBadge(box image.Rectangle, hue color.RGBA, p dashPal)
 // Try breaking at a word before shrinking a name to one tiny line.
 // Both lines use the same face. Keep explicit ellipses on long titles.
 func (r *paint) libraryName(b image.Rectangle, name string, maxPx int, bold bool, ink color.RGBA, center bool) {
-	for _, px := range [...]int{36, 32, 28, 24, 22, 20, 18, 16} {
+	for _, px := range [...]int{36, 32, 28, 24, 22, 20, 18, 16, 14} {
 		if px > maxPx || px > b.Dy() {
 			continue
 		}
@@ -125,7 +154,7 @@ func (r *paint) libraryName(b image.Rectangle, name string, maxPx int, bold bool
 			continue
 		}
 		lines, cut := r.wrapClipCut(f, name, b.Dx(), min(2, b.Dy()/h))
-		if cut && px > 16 {
+		if cut && px > 14 {
 			continue
 		}
 		y := b.Min.Y + (b.Dy()-h*len(lines))/2
