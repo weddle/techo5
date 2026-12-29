@@ -26,7 +26,7 @@ import (
 func (r *paint) tessPlugin(b image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, now time.Time) {
 	switch {
 	case t.Plugin == "world_clock" && t.PluginTile == "clocks":
-		r.worldClock(b.Inset(r.s(10)), t.PluginOptions, pal, card, now)
+		r.worldClock(b.Inset(r.s(10)), t.PluginOptions, pal, card, now, t.Clock24h)
 		return
 	case t.Plugin == "custom_card" && t.PluginTile == "card":
 		parts, note := ccParts(t.PluginData)
@@ -187,7 +187,7 @@ func (r *paint) wcFaces() []font.Face {
 }
 
 // worldClock draws the World clock's clocks tile into b.
-func (r *paint) worldClock(b image.Rectangle, o map[string]any, pal dashPal, card color.RGBA, now time.Time) {
+func (r *paint) worldClock(b image.Rectangle, o map[string]any, pal dashPal, card color.RGBA, now time.Time, h24 bool) {
 	places := wcPlaces(o)
 	if len(places) == 0 || b.Dx() <= 0 || b.Dy() <= 0 {
 		return
@@ -221,7 +221,7 @@ func (r *paint) worldClock(b image.Rectangle, o map[string]any, pal dashPal, car
 			return '0'
 		}
 		return c
-	}, clockText(time.Date(2000, 1, 1, 12, 0, 0, 0, time.UTC)))
+	}, tessTime(time.Date(2000, 1, 1, 12, 0, 0, 0, time.UTC), h24))
 	faces := r.wcFaces()
 	fitting := func(room int) font.Face {
 		for _, f := range faces {
@@ -290,7 +290,7 @@ func (r *paint) worldClock(b image.Rectangle, o map[string]any, pal dashPal, car
 			center(fc.sub, r.fit(fc.sub, name, column), x, top, pal.sub)
 		}
 		if !showDials {
-			center(digits, clockText(at), x, clockY, pal.text)
+			center(digits, tessTime(at, h24), x, clockY, pal.text)
 			continue
 		}
 		// Automatic: the calm face on a small dial, where twelve marks would crowd it.

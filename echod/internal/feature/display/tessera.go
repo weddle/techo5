@@ -237,7 +237,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	// scale can otherwise consume the whole height with the bar and dots.
 	// Keep the parent's scale immutable for the touch goroutine.
 	if r.sNum > 2*r.h && r.sDen == drawnFor {
-		p := r.tessPaint(2*r.h)
+		p := r.tessPaint(2 * r.h)
 		p.tesseraPage(v, on, page, adj, now)
 		if p.footAt != 0 {
 			r.footControls(p.footAt)
@@ -303,7 +303,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	least := min(x+r.width(fc.header, title)+r.s(16)+r.s(22), r.w/2)
 	var order []tessera.BarItem
 	if clock {
-		order = append(order, tessera.BarItem{Kind: "clock"})
+		order = append(order, tessera.BarItem{Kind: "clock", Clock24h: v.Clock24h})
 	}
 	for i := len(p.Bar) - 1; i >= 0; i-- {
 		order = append(order, p.Bar[i])
@@ -426,7 +426,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 func barText(it tessera.BarItem, now time.Time) string {
 	switch it.Kind {
 	case "clock":
-		return clockText(now)
+		return tessTime(now, it.Clock24h)
 	case "date":
 		return locale.ShortDate(now, screenLang())
 	case "ago":

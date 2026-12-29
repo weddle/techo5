@@ -172,12 +172,16 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 			}
 		}
 	}
+	if r.tessLibrary(clock, t, p, card, now) {
+		return zones
+	}
 	switch f.Style {
-	case "analog", "dial":
+	case "dial":
 		dial := min(clock.Dx(), clock.Dy())
-		r.wcDial(float64(clock.Min.X+clock.Dx()/2), float64(clock.Min.Y+clock.Dy()/2), dial, f.Style == "dial", false, now, p, card)
+		r.wcDial(float64(clock.Min.X+clock.Dx()/2), float64(clock.Min.Y+clock.Dy()/2), dial, true, f.Seconds, now, p, card)
 	default:
-		digits, suffix := clock, clockSuffix(now)
+		digits := clock
+		text, suffix, _ := strings.Cut(tessTime(now, t.Clock24h), " ")
 		if clock.Dy() >= 100 || f.Kind == "screen.nightstand" {
 			digits = tessBand(clock, 3, 73)
 			date := locale.ShortDate(now, screenLang())
@@ -189,7 +193,6 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 			digits = tessBand(clock, 0, 73)
 			r.tessLine(tessBand(clock, 73, 100), suffix, r.s(22), false, p.sub)
 		}
-		text := clockHM(now)
 		if f.Style == "flip" {
 			left, right, _ := strings.Cut(text, ":")
 			size := min(256, (digits.Dx()/2-8)*4/5)
@@ -328,7 +331,7 @@ func (r *paint) tessAgenda(b image.Rectangle, t tessera.Placed, p dashPal, now t
 	for i := range n {
 		e := upcoming[i]
 		at := from(e.Start)
-		label := clockText(at)
+		label := tessTime(at, t.Clock24h)
 		if e.AllDay {
 			label = locale.ShortDate(at, screenLang())
 		} else if at.YearDay() != now.YearDay() || at.Year() != now.Year() {
@@ -355,8 +358,8 @@ func (r *paint) tessSun(b image.Rectangle, t tessera.Placed, p dashPal, now time
 	left, right := tessBand(b, 65, 99), tessBand(b, 65, 99)
 	left.Max.X -= left.Dx() / 2
 	right.Min.X += right.Dx() / 2
-	r.tessLine(left, "↑ "+clockText(rise), r.s(22), false, p.text)
-	r.tessLine(right, "↓ "+clockText(set), r.s(22), false, p.text)
+	r.tessLine(left, "↑ "+tessTime(rise, t.Clock24h), r.s(22), false, p.text)
+	r.tessLine(right, "↓ "+tessTime(set, t.Clock24h), r.s(22), false, p.text)
 	a := tessBand(b, 29, 59)
 	minutes := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
 	lo, hi, at := minutes(rise), minutes(set), minutes(now)

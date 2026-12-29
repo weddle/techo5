@@ -13,6 +13,8 @@ import (
 // or separate timer is needed. Time-dependent values use the frame's clock.
 type Face struct {
 	Kind, Style         string
+	Seconds             bool
+	Air                 *Air
 	Meter               *Meter
 	Agenda              *Agenda
 	Power               *Power
@@ -22,6 +24,12 @@ type Face struct {
 	Remaining, Duration int
 	Rise, Set           string
 	Keys                [3]*Placed
+}
+
+type Air struct {
+	Cloud *float64 `json:"c"`
+	Rain  *float64 `json:"r"`
+	Wind  *float64 `json:"w"`
 }
 
 type Meter struct {
@@ -143,7 +151,9 @@ func faceOf(t Tile, o options) *Face {
 	}
 	switch t.Entity {
 	case "screen.clock", "screen.nightstand":
-		return &Face{Kind: t.Entity, Style: o.Display}
+		var x struct{ Rise, Set string }
+		_ = json.Unmarshal(t.X, &x)
+		return &Face{Kind: t.Entity, Style: o.Display, Seconds: o.Seconds, Rise: x.Rise, Set: x.Set}
 	case "screen.energy":
 		var p Power
 		f := &Face{Kind: t.Entity}
@@ -166,6 +176,25 @@ func faceOf(t Tile, o options) *Face {
 		return &Face{Kind: t.Entity}
 	}
 	switch domain(t.Entity) {
+	case "weather":
+		if o.Display == "sky" {
+			var x struct {
+				Rise, Set string
+				Air       *Air
+			}
+			_ = json.Unmarshal(t.X, &x)
+			return &Face{Kind: "sky", Rise: x.Rise, Set: x.Set, Air: x.Air}
+		}
+	case "light":
+		if o.Display == "glow" {
+			return &Face{Kind: "glow"}
+		}
+	case "cover":
+		if o.CoverLook == "window" {
+			var x struct{ Rise, Set string }
+			_ = json.Unmarshal(t.X, &x)
+			return &Face{Kind: "window", Rise: x.Rise, Set: x.Set}
+		}
 	case "sensor":
 		if o.Display == "meter" {
 			var opts struct{ Meter string }

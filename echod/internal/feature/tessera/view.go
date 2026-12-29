@@ -25,6 +25,7 @@ import (
 
 // View is the layout as the screen shows it.
 type View struct {
+	Clock24h      bool
 	Rev           string
 	Title         string
 	Columns, Rows int
@@ -47,6 +48,7 @@ type PageView struct {
 
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
 type Placed struct {
+	Clock24h             bool
 	I                    int // its place in the layout, for a tap to name it
 	Col, Row, Cols, Rows int
 
@@ -127,11 +129,12 @@ type Level struct {
 
 // BarItem is one item of a page's top bar.
 type BarItem struct {
-	Kind  string    // clock, date, text or ago; the rest are not drawn
-	Text  string    // a text item's words, the unit already on them
-	Icon  string    // an mdi name, or empty
-	Color string    // six hex digits, empty for the theme's
-	At    time.Time // the moment an ago item counts from
+	Clock24h bool
+	Kind     string    // clock, date, text or ago; the rest are not drawn
+	Text     string    // a text item's words, the unit already on them
+	Icon     string    // an mdi name, or empty
+	Color    string    // six hex digits, empty for the theme's
+	At       time.Time // the moment an ago item counts from
 }
 
 // grid is a screen's size in pixels and the cells of a page.
@@ -162,10 +165,12 @@ type options struct {
 	Controls   string          `json:"controls"`
 	// How a camera's tile shows its picture: display live (else its icon), fit contain (the whole
 	// picture, else it fills the tile), overlay none (no name on it), refresh (seconds between pictures).
-	Display string `json:"display"`
-	Fit     string `json:"fit"`
-	Overlay string `json:"overlay"`
-	Refresh int    `json:"refresh"`
+	Display   string `json:"display"`
+	Seconds   bool   `json:"seconds"`
+	CoverLook string `json:"cover_look"`
+	Fit       string `json:"fit"`
+	Overlay   string `json:"overlay"`
+	Refresh   int    `json:"refresh"`
 	// Sub is the tile's second line as the editor set it: auto (the line worked out here), none (an
 	// empty line), text:<words>, or attr:<name>, a value of the entity the add-on sends finished, in the
 	// state's extras as s (#1048).
@@ -235,10 +240,14 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 	if len(l.Begin.Grid) == 2 && l.Begin.Grid[0] > 0 && l.Begin.Grid[1] > 0 && l.Begin.Grid[0] <= 9 && l.Begin.Grid[1] <= 9 {
 		cols, rows = l.Begin.Grid[0], l.Begin.Grid[1]
 	}
-	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home}
+	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home, Clock24h: l.Begin.Clock24h}
 	for _, p := range l.Pages {
 		icon, _ := iconName(p.Icon)
-		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: barItems(p.Items)})
+		items := barItems(p.Items)
+		for i := range items {
+			items[i].Clock24h = v.Clock24h
+		}
+		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: items})
 	}
 	cells := cols * rows
 	lang := screenLang()
@@ -263,6 +272,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		}
 		t.protect()
 		pl := describe(t, o, lang)
+		pl.Clock24h = v.Clock24h
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
 			if t.Entity == "screen.nightstand" {

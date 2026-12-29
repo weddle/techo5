@@ -114,7 +114,11 @@ func (r *renderer) plainRedClock(now time.Time, cy int, drift image.Point) {
 // clockDigits is the time as four digit places, hours then minutes; a 12-hour clock leaves the first
 // place empty (-1) before ten, as an LED or a flip clock does.
 func clockDigits(now time.Time) [4]int {
-	hm := strings.SplitN(clockHM(now), ":", 2)
+	return digitsForTime(clockHM(now))
+}
+
+func digitsForTime(text string) [4]int {
+	hm := strings.SplitN(text, ":", 2)
 	h := hm[0]
 	if len(h) == 1 {
 		h = " " + h
@@ -177,6 +181,11 @@ func (r *renderer) ledClock(now time.Time, box image.Rectangle, ampmFace font.Fa
 // segmentDigit draws one digit's seven segments at (x, top), w by h, each t thick: those the digit
 // lights in red, the others as ghosts. A digit of -1 is all ghosts.
 func (r *renderer) segmentDigit(x, top, w, h, t, digit int) {
+	r.segmentIn(x, top, w, h, t, digit, r.ink.lit, r.ink.ghost)
+}
+
+// segmentIn shares the seven-segment geometry with a clock inside a card.
+func (r *paint) segmentIn(x, top, w, h, t, digit int, on, off color.Color) {
 	lit := ""
 	if digit >= 0 && digit <= 9 {
 		lit = segments[digit]
@@ -200,16 +209,16 @@ func (r *renderer) segmentDigit(x, top, w, h, t, digit int) {
 		{'e', left, mid + g, left, lower - g},
 		{'c', right, mid + g, right, lower - g},
 	} {
-		c := r.ink.ghost
+		c := off
 		if strings.IndexByte(lit, s.name) >= 0 {
-			c = r.ink.lit
+			c = on
 		}
 		r.hexSegment(s.x0, s.y0, s.x1, s.y1, t, c)
 	}
 }
 
 // hexSegment fills a segment with pointed ends along a horizontal or vertical centerline.
-func (r *renderer) hexSegment(x0, y0, x1, y1, t int, c color.Color) {
+func (r *paint) hexSegment(x0, y0, x1, y1, t int, c color.Color) {
 	k := t / 2
 	var box image.Rectangle
 	if y0 == y1 {
@@ -498,7 +507,7 @@ func (r *renderer) digitHeight() int {
 	return r.clock.Metrics().Ascent.Ceil() * 7 / 10
 }
 
-func (r *renderer) fillRect(b image.Rectangle, c color.Color) {
+func (r *paint) fillRect(b image.Rectangle, c color.Color) {
 	if r.over.record {
 		return // readable.go's first pass only notes where the words go; nothing reads its canvas
 	}
@@ -550,7 +559,7 @@ func (r *renderer) roundRect(b image.Rectangle, k int, c color.Color) {
 
 // fillShape fills the path drawn by path, in coordinates within box (w by h), in c, antialiased. The
 // rasterizer is only as big as the box.
-func (r *renderer) fillShape(box image.Rectangle, c color.Color, path func(z *vector.Rasterizer, w, h float32)) {
+func (r *paint) fillShape(box image.Rectangle, c color.Color, path func(z *vector.Rasterizer, w, h float32)) {
 	if box.Empty() || r.over.record {
 		return
 	}

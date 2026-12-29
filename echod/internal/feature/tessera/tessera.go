@@ -134,9 +134,8 @@ func build() *Tessera {
 }
 
 // capabilities is what this screen tells the add-on it takes on a grid of g: every size of tile the grid
-// has room for, eight pages, one entity on more than one tile, plugins, a vacuum's rooms for its sheet
-// (vacuum_card: the add-on then sends the rooms linked to its segments), and none of the other newer
-// options, until something here draws them. Tiles are found by their place in the layout, never by entity, so a
+// has room for, eight pages, one entity on more than one tile, and the optional modules drawn here.
+// Tiles are found by their place in the layout, never by entity, so a
 // repeated one is drawn and tapped like any other; without saying so, the add-on sends nothing at all
 // for a layout that repeats one (#387).
 func capabilities(g grid) Capabilities {
@@ -150,7 +149,7 @@ func capabilities(g grid) Capabilities {
 		BarValues:         true,
 		AppearanceUpdates: true,
 		TileKeys:          true,
-		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history", "text_card", "todo_card"},
+		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history", "text_card", "todo_card", "clock_library"},
 		PluginAPI:         pluginAPI,
 		Plugins:           slices.Clone(builtInPlugins),
 	}
