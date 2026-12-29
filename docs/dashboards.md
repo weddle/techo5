@@ -585,6 +585,24 @@ that needs private settings, configure those in a Home Assistant script and revi
 calling the script allows.
 The [optional manager actions](#optional-manager-actions) use a separate event path.
 
+### Start with a layout the manager can save
+
+Back up an existing layout before editing it. **Screen Manager 0.4.135 can remove sections
+when it opens or saves a layout for a screen without a recognized board.** The tiles can
+remain even when their group, sidebar or console has gone. This applies to a normally
+discovered TECHO5 screen. Keep its own identity and firmware.
+
+For a first test, keep the automatic grid and try an ordinary sensor and a clock on one
+page and a full-page **Name and status** music player on another. Save, wait for *Synced*
+and try the arrows and dots. Start with direct actions and **Tessera manager actions** off.
+
+The editor can hide options the device can display. These include Dock settings, preset
+rows, Glow, Sky, clock seconds, the window treatment for covers, large vacuum controls,
+template and task tiles, daily energy tiles and the Album cover choice. A text tile can
+also be described as read-only even when it has an eligible plain-text field. Check the
+options offered for the actual screen and the result after Save. A firmware version alone
+does not tell you which choices the editor offers.
+
 ### Pages, tiles and details
 
 The page keeps the grid you chose in Tessera. A tile may occupy one cell, a wide, tall or square
@@ -596,10 +614,12 @@ block, a custom span such as 3×2 or a whole page. The receiver accepts up to ei
   alone or include the tiles. Ungrouped tiles keep their original cells. A sidebar can show a
   trend or a task summary. A console can offer keys and dials. Drag a dial to adjust it.
 - Swipe sideways inside the dashboard or use the arrows at the bottom. Tap the dots or swipe
-  up from the footer to open the page chooser. Swipe down to close it. The page's **Show in Dock**
-  option controls its inclusion in this chooser. A page can stay in the swipe order when hidden
-  from the Dock. A detail page has a Back control. In the open Dock, swipe sideways for more
-  pages or swipe up again to go Home.
+  up from the footer to open the page chooser. Pause briefly after an arrow. A tap on
+  the dots within 700 milliseconds can keep turning pages. Swipe down to close the chooser.
+  A supplied **Show in Dock** setting controls whether the page appears there. A page can
+  stay in the swipe order when hidden from the Dock. If there are no choices, the dots can
+  select pages directly. A detail page has a Back control. In the open Dock, swipe sideways
+  for more pages or swipe up again from the footer to go Home.
 - Start navigation inside the page, away from a control or a side edge. Swipe over the name
   beside a slider or stepper to turn the page. On a plain dimmer the entire face can adjust
   brightness. Sliders, lists and open sheets have their own gestures. The clock's upward
@@ -608,7 +628,7 @@ block, a custom span such as 3×2 or a whole page. The receiver accepts up to ei
 - Home Assistant can [select a page by title, number or ID or display it for a limited time](actions.md#show-a-page-for-an-activity).
   Select an ID if a page title might change or be repeated.
 
-The screen's configuration entities control **Page buttons**, **Show home button** and
+The *tessera* device's configuration entities control **Page buttons**, **Show home button** and
 **Swipe between pages**. These start on. The Home button also needs a layout that includes it.
 Keep a way to move between pages if you hide the footer. **Loop pages**, **Back to page 1**
 and **Back to page 1 on standby** start off. Both return settings use your layout's Home page.
@@ -623,30 +643,41 @@ sends. For example, a single-row light tile with brightness and presets may rece
 presets. Use a taller tile for both rows. Custom actions work only for recognized operations
 and fields. Number increments and selector steps use the tile's entity without extra fields.
 
-- **Lights.** Hold a light to open its card. A dimmable light has a brightness control. The color
-  picker, white temperature range and presets depend on the light. An on/off-only light has no
-  color or brightness controls. In Glow, the fill and the reading show the same level.
-- **Climate.** Choose a thermostat mode or adjust a supported target. A temperature range has
-  separate low and high targets. Fans, humidifiers and water heaters get their own controls
+- **Lights.** The automatic tap calls `light.toggle`. If an automation changed the light
+  after the last reading, Home Assistant toggles the current state. For a button that must
+  always switch it off, choose a fixed Turn off action. Hold a light to open its card.
+  A dimmable light has a brightness control. The color picker, white temperature range and
+  presets depend on the light. An on/off-only light has no color or brightness controls.
+  In Glow, the fill and the reading show the same level.
+- **Climate.** Choose a thermostat mode or adjust a supported target. On a range tile, tap the
+  center value to switch between the heating and cooling targets. Use minus or plus to
+  change just that target. Open the detail card if the row is too narrow for both keys.
+  Fans, humidifiers and water heaters get their own controls
   when the integration reports them.
-- **Covers and locks.** Position, slat tilt and motion are separate. Opening an access cover
-  or unlocking a lock requires confirmation. Wait at least 600 milliseconds, then repeat the
+- **Covers and locks.** Position, slat tilt and motion are separate. The screen asks for
+  confirmation on direct unlock and when opening an access cover identified by Home Assistant
+  as `garage`, `garage_door`, `gate` or `door`. Verify the reported device class first. A title
+  or icon cannot identify a safe action. A generic cover with a valid list of features can
+  move on one touch. Scripts and manager actions can have effects beyond these checks.
+  When asked to confirm, wait at least 600 milliseconds, then repeat the
   same action before four seconds have elapsed from the first tap. A faster repeat is
   ignored. This delay applies only to controls that ask for a second tap.
   A lock-only tile cannot unlock. An ordinary cover tile does not start moving just because you
   opened its card. Holding a lock for details only shows its state. The detail card cannot
   send an unlock, open a latch or collect a PIN.
-- **Alarm panels.** Try the keypad with a test panel and a disposable code. Changing the
-  requested action or the keypad configuration clears unfinished input. Check the selected
-  mode and the panel's reported state before entering anything else.
-- **Music.** Select a supported cover or full-player layout in Tessera. Cover art for the current
+- **Alarm panels.** Try a test panel with a disposable code. A pending or triggered panel
+  can open the keypad even from another page. Check the intended mode first. With automatic
+  submission, choosing a mode can send a complete code already typed into the keypad.
+  Changing the selected action or keypad settings clears unfinished input. A change in the
+  keyed Home Assistant connection also clears the draft when the keypad next checks it.
+- **Music.** Choose **Name and status** for a full page. Cover art for the current
   player comes through Home Assistant's proxy and requires the device's Home Assistant connection.
-  Until a picture arrives the player uses a music symbol. At full-page size, **Album cover**
-  and **Name and status** use the same player. With an ordinary tap and no control choice
-  from the manager, the player shows playback and volume controls where supported. The
-  device honors explicit choices, including `controls: none`. Screen Manager 0.4.135 omits
-  that field for both the full-page default and the editor's **None** choice. For a read-only
-  tile, set the tap to **View only** (`tap: none`).
+  Until a picture arrives the player uses a music symbol. A full-page **Album cover**
+  layout supplied by a compatible sender uses the same player. With an ordinary tap and no
+  control choice from the manager, the player shows playback and volume controls where
+  supported. The device honors explicit choices, including `controls: none`. Screen Manager 0.4.135
+  omits that field for both the full-page default and the editor's **None** choice. For a
+  read-only tile, set the tap to **View only** (`tap: none`).
   A separate mute key appears when the current player supports mute and
   reports its state. Muting keeps the volume reading. An input list, shuffle and repeat appear
   on supported players. Changing the source can move playback on some integrations. The
@@ -678,8 +709,8 @@ and fields. Number increments and selector steps use the tile's entity without e
 
 ### Optional manager actions
 
-**Tessera manager actions** starts off. Enable it only if you trust the manager and the
-actions behind your tiles. It allows manager-defined behavior, including actions whose
+**Tessera manager actions** on the main device starts off. Enable it only if you trust the manager
+and the actions behind your tiles. It allows manager-defined behavior, including actions whose
 effects cannot be inferred from a button's label. Review the tile's tap and hold actions
 before enabling it. Home Assistant can forward ESPHome events to the manager even when
 direct service calls are disabled. To disable these callbacks, turn off **Tessera manager
@@ -694,7 +725,8 @@ following.
 
 - Linked buttons and favorites can invoke the action configured in the manager.
 - Tap a linked header reading to see its details without running the tile's normal tap action.
-- Supported light and blind groups can offer individual member controls. A light's settings
+- Supported light and blind groups can offer individual member controls. Direct member
+  actions also need Home Assistant's permission for device actions. A light's settings
   can include effects, selectors and number controls reported for the parent tile. Select a
   named choice and confirm it. Group members do not inherit the parent's extra controls.
 - A supported sensor detail can request recorder history. Energy tiles can request usage,

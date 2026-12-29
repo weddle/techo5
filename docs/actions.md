@@ -2870,9 +2870,13 @@ the view opens as a **secondary view**:
 
 *string*
 
-The dashboard view to open, as in Home Assistant's address bar (`dashboard-example/second-view`,
-`lovelace/0`, `energy`, or `web:Status` for a dashcast web page). Pass `""` to use the device's
-saved **Dashboard to show** path.
+In Tessera mode, pass a [page reference](#select-a-tessera-page) such as `title:Weather`.
+This also applies when `mode` is empty and the saved **Dashboard** is Tessera. An empty
+`path` leaves the page selection alone.
+
+For a drawn or streamed dashboard, pass the view from Home Assistant's address bar
+(`dashboard-example/second-view`, `lovelace/0`, `energy`, or `web:Status` for a dashcast web
+page). Pass `""` to use the device's saved **Dashboard to show** path.
 
 ### mode (`dashboard_show_view`, can be empty)
 
