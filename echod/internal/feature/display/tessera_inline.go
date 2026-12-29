@@ -140,6 +140,12 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 	if lines == 1 && !side {
 		h = min(h, max(tessMinKey, b.Dy()*2/5))
 	}
+	// In a very narrow column a target chip with two keys and a strip
+	// of mode names can both collapse to the same disclosure. Keep just
+	// one route to the full thermostat card in that case.
+	if t.Comfort != nil && t.Comfort.Stepper != nil && len(groups) == 2 && width < 2*tessMinKey+58 && groups[1].count > groups[1].lines {
+		return r.tessCompactKeys(box, t, pal, card, adj, rows[:1], now)
+	}
 	if h < tessMinKey || width < tessMinKey {
 		// At exceptional sizes keep an honest route to the card, not a
 		// row of miniature controls or the wrong service under a label.

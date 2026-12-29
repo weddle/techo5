@@ -687,7 +687,8 @@ func tessControlRows(t tessera.Placed) []string {
 		case row == "tilt" && t.Tilt == nil && len(t.Keys[row]) == 0:
 		case (row == "toggle" || row == "run" || row == "buttons" || row == "tilt-buttons") && len(t.Keys[row]) == 0:
 		case row == "slider" && t.Level == nil:
-		case (row == "setpoint" || row == "brightness" || row == "position" || row == "speed") && t.Level == nil:
+		case row == "setpoint" && t.Level == nil && (t.Comfort == nil || t.Comfort.Stepper == nil):
+		case (row == "brightness" || row == "position" || row == "speed") && t.Level == nil:
 		default:
 			out = append(out, row)
 		}
@@ -745,6 +746,9 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	case "playback":
 		return keys(newInlineRow(t, row).keys)
 	case "setpoint", "stepper":
+		if row == "setpoint" && t.Comfort != nil && t.Comfort.Stepper != nil {
+			return r.tessClimateStep(a, t, pal, card, button)
+		}
 		// Kept together: the steps either side of the number, not at the far ends of a page.
 		if extra := a.Dx() - a.Dy()*7; extra > 0 {
 			a.Min.X, a.Max.X = a.Min.X+extra/2, a.Max.X-extra/2
@@ -951,6 +955,8 @@ func (d *Display) tessTapZone(t *dashTile) {
 	case t.tess > 0 && strings.HasPrefix(t.ctl, "edit:"):
 		tessera.Task(t.tess-1, t.entity, t.tessRev, t.ctl, t.tessGrant)
 		d.wake()
+	case t.tessRange != nil:
+		t.tessRange.Press(t.tess-1, t.entity, t.tessRev, t.ctl)
 	case t.tess > 0 && t.ctl == tessMore:
 		d.tessDetail(t)
 	case t.tess > 0 && t.entity == "screen.energy" && strings.HasPrefix(t.ctl, "energy:"):

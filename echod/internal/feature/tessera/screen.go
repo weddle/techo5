@@ -117,6 +117,7 @@ type Screen struct {
 	held                        map[int]pending
 	tasks                       map[int]*taskFeedback
 	panel                       *panelRef
+	highTargets                 map[int]rangeSelection
 	eventView                   uint32
 }
 

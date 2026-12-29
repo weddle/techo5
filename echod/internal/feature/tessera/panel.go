@@ -160,6 +160,9 @@ func OpenPanel(i int, entity, rev string) bool {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
+	if p.Comfort != nil && p.Comfort.High != nil && s.highSelected(i, entity, rev) {
+		s.panel.mode = "high"
+	}
 	if p.group != nil {
 		s.panel.cover = coverCursor{scope: coverScopes.Add(1), token: p.group.token}
 	}
@@ -209,6 +212,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 func (s *Screen) panelView(v *View, now time.Time, feed readingFeed) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.showRanges(v, feed)
 	if len(s.tasks) > 0 {
 		s.taskView(v, now)
 	}
@@ -320,6 +324,7 @@ func PanelNav(i int, entity, rev, what string) {
 		case "panel-low", "panel-high":
 			if domain(entity) == "climate" {
 				p.mode = what[len("panel-"):]
+				s.selectHigh(i, entity, rev, p.mode == "high")
 			}
 		case "panel-weather-days", "panel-weather-hours":
 			if domain(entity) == "weather" {

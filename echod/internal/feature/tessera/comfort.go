@@ -15,6 +15,7 @@ type ComfortCard struct {
 	Current, Humidity   *float64
 	Low, High           *Level
 	Rows                []ComfortRow
+	Stepper             *ClimateStep
 	highSelected        bool
 }
 
@@ -125,6 +126,9 @@ func (p *Placed) climateData(a map[string]any) {
 			if okLow && okHigh && hasMin && hasMax && low <= high && high <= hi && validTarget(a, l) {
 				c.Low = l
 				c.High = &Level{Kind: "high", Value: high, Min: lo, Max: hi, Step: step}
+				if bits&climateRange != 0 && p.Detail && !p.NoInline && slices.Contains(p.Controls, "setpoint") {
+					c.Stepper = &ClimateStep{Low: *c.Low, High: *c.High, state: p.State, unit: c.Unit}
+				}
 			}
 		}
 	} else if explicit && bits&climateTarget == 0 || !validTarget(a, p.Level) {
@@ -178,28 +182,14 @@ func (s *Screen) comfortControl(i int, raw, t Tile, rev string, p Placed, key st
 			}
 		}
 	case strings.HasPrefix(key, "range:") && c.Low != nil && c.High != nil:
-		side, l := "low", c.Low
+		side := "low"
 		if c.highSelected {
-			side, l = "high", c.High
+			side = "high"
 		}
-		if key != "range:"+side+":up" && key != "range:"+side+":down" {
-			return
+		if key == "range:"+side+":up" || key == "range:"+side+":down" {
+			q := ClimateStep{Low: *c.Low, High: *c.High, Cooling: c.highSelected, state: p.State}
+			s.requestRange(i, raw, rev, q, strings.HasSuffix(key, ":up"), now)
 		}
-		values := [2]float64{c.Low.Value, c.High.Value}
-		next := comfortStep(l, strings.HasSuffix(key, ":up"))
-		if next == l.Value {
-			return
-		}
-		if c.highSelected {
-			values[1] = next
-		} else {
-			values[0] = next
-		}
-		if values[0] > values[1] {
-			return
-		}
-		c := serviceCall(p.Entity, "climate.set_temperature", map[string]any{"target_temp_low": values[0], "target_temp_high": values[1]})
-		s.request(i, raw, rev, c, pending{state: p.State, temperatures: &values}, now)
 	default:
 		kind, value, ok := strings.Cut(key, ":")
 		if !ok {
