@@ -60,6 +60,10 @@ type Feature struct {
 	// dashboard_show_view), false to take it down (dashboard_hide). The screen does the rest.
 	Asked hook.Hook[bool]
 
+	// SelectTesseraPage is installed once by the rectangular display. Resolve
+	// the page before changing the active renderer or notifying listeners.
+	SelectTesseraPage func(string) error
+
 	mode  *esphome.Select
 	idle  *esphome.Switch
 	kiosk *esphome.Switch
@@ -647,6 +651,18 @@ func (f *Feature) ClearOverride() bool {
 func (f *Feature) Show(path, mode string) error {
 	rawMode := strings.ToLower(strings.TrimSpace(mode))
 	reqPath := navPath(path)
+	if ref := strings.TrimSpace(path); ref != "" && (rawMode == string(config.DashboardTessera) ||
+		rawMode == "" && f.Mode() == config.DashboardTessera) {
+		// Page references are local to the active layout. They are neither
+		// Lovelace URLs nor suitable to keep in tempPath or print to the log.
+		if !hasTessera || f.SelectTesseraPage == nil {
+			return errors.New("this device cannot select a Tessera page")
+		}
+		if err := f.SelectTesseraPage(ref); err != nil {
+			return err
+		}
+		reqPath = ""
+	}
 
 	if rawMode == "" {
 		if f.Mode() == config.DashboardOff {
@@ -700,7 +716,7 @@ func (f *Feature) Hide() {
 }
 
 func (f *Feature) Actions() []*esphome.Action {
-	return []*esphome.Action{
+	acts := []*esphome.Action{
 		{
 			// Where the dashcast server is, for the streamed mode. Here rather than a text box
 			// because the key is a secret, and an action's arguments are not kept as state.
@@ -758,4 +774,19 @@ func (f *Feature) Actions() []*esphome.Action {
 			},
 		},
 	}
+	if hasTessera && config.Get().Tessera.On {
+		// Match the Tessera firmware action, including its single text argument.
+		acts = append(acts, &esphome.Action{
+			Name: "show_page",
+			Args: []esphome.Arg{{Name: "page", Type: esphome.ArgString}},
+			Run: func(c esphome.Call) (any, error) {
+				page := strings.TrimSpace(c.String("page"))
+				if page == "" {
+					return nil, errors.New("a Tessera page is required")
+				}
+				return nil, f.Show(page, string(config.DashboardTessera))
+			},
+		})
+	}
+	return acts
 }

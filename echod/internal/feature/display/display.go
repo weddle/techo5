@@ -83,6 +83,7 @@ func init() {
 	// it, and a boot where the node was late should still end with a screen.
 	component.Register(component.Device, Get(), component.Order(60),
 		component.Supervise(service.Restart(time.Second, 30*time.Second)))
+	dashboard.Get().SelectTesseraPage = Get().tessShowPage
 }
 
 // hasEqualizer is whether this screen offers the equalizer turn screen: the Show's does; the Spot's
@@ -283,6 +284,8 @@ type Display struct {
 	dashScroll    int          // how far down the drawn dashboard is scrolled
 	tessPage      int          // the Tessera page's page shown (tessera.go)
 	tessRev       string       // the revision of the Tessera layout it was shown on
+	tessID        string       // a reordered page keeps its ID
+	tessTrail     []string     // up to eight IDs for nested detail pages
 	dashScrollFor string       // the dashboard it is scrolled on
 	dashDrag      drawnDrag    // a finger moving on the drawn dashboard
 	dashAdjust    dashAdjusting

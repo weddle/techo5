@@ -66,14 +66,7 @@ func (d *Display) tessScene(s *scene) {
 	v, on := tessera.Current()
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	// The first layout opens on its home page, and so does one that no longer has the page that was up.
-	if v.Rev != d.tessRev && (d.tessRev == "" || d.tessPage >= len(v.Pages)) {
-		d.tessPage = v.Home
-	}
-	d.tessRev = v.Rev
-	if d.tessPage >= len(v.Pages) || d.tessPage < 0 {
-		d.tessPage = max(min(v.Home, len(v.Pages)-1), 0)
-	}
+	d.tessSyncLocked(v)
 	s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.dashColor = v, on, d.tessPage, d.dashAdjust, d.dashColor
 }
 
@@ -266,10 +259,14 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	bar := image.Rect(0, 0, r.w, r.s(tessBarH))
 	base := bar.Min.Y + bar.Dy()/2 + r.s(12)
 	x := side
-	if p.Excluded {
+	if p.Excluded || p.HomeControl && page != v.Home {
 		back := image.Rect(0, 0, side+r.s(48), bar.Max.Y)
-		r.mdiIconIn("chevron-left", image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y), 40, pal.text)
-		zones = append(zones, dashTile{r: back, page: v.Home + 1})
+		icon, ctl := "home", "page-home"
+		if p.Excluded {
+			icon, ctl = "chevron-left", "page-back"
+		}
+		r.mdiIconIn(icon, image.Rect(side-r.s(6), bar.Min.Y, side+r.s(38), bar.Max.Y), 40, pal.text)
+		zones = append(zones, dashTile{r: back, page: v.Home + 1, ctl: ctl})
 		x += r.s(44)
 	}
 	title := p.Title
@@ -386,6 +383,11 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 		zones = append(zones, tessZone(box, t, v.Rev))
 	}
 	// No scroll: the page is what fits.
+	for i := range zones {
+		if zones[i].page > 0 {
+			zones[i].tessRev = v.Rev
+		}
+	}
 	r.setDash(zones, r.h)
 }
 
@@ -951,7 +953,7 @@ func (d *Display) tessTap(x, y int) {
 			tessAssist()
 		}
 	case t.page > 0:
-		d.tessGo(t.page - 1)
+		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
 	case t.tess > 0 && t.ctl != "":
@@ -1012,14 +1014,6 @@ func (d *Display) tessControl(i int, entity, ctl string) {
 		return
 	}
 	tessera.Control(i, entity, ctl)
-}
-
-// tessGo shows page p.
-func (d *Display) tessGo(p int) {
-	d.mu.Lock()
-	d.tessPage = p
-	d.mu.Unlock()
-	d.wake()
 }
 
 // tessHold is a finger coming down on the Tessera page; what it does is decided as it moves.
@@ -1110,7 +1104,7 @@ func turnPage(v tessera.View, page, step int) (int, bool) {
 		if p.Excluded {
 			continue
 		}
-		if i == page || page < len(v.Pages) && v.Pages[page].Excluded && i == v.Home {
+		if i == page || page >= 0 && page < len(v.Pages) && v.Pages[page].Excluded && i == v.Home {
 			at = len(shown)
 		}
 		shown = append(shown, i)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
 )
 
@@ -39,8 +40,11 @@ func dashModeRig(t *testing.T) (*Display, *dashboard.Feature) {
 
 	r := newRenderer(image.NewRGBA(image.Rect(0, 0, showWide, showHigh)))
 	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	prev := f.SelectTesseraPage
+	f.SelectTesseraPage = d.tessShowPage
 	stop := f.Asked.Listen(d.dashboardAsked)
 	t.Cleanup(func() {
+		f.SelectTesseraPage = prev
 		stop()
 		f.ClearOverride()
 		f.Close()
@@ -146,6 +150,16 @@ func TestSecondaryViewReplacesWithoutStacking(t *testing.T) {
 	if slices.Contains(dashboard.Modes(), config.DashboardTessera) {
 		secondMode = "tessera"
 		wantMode = config.DashboardTessera
+		// A Tessera path is a real page reference, including a slash
+		// inside the title. A failed selection must leave the stream up.
+		tessera.Preview(nil, 0, 0)
+		if f.Show("ex/second", secondMode) == nil || f.ActiveMode() != config.DashboardStreamed || f.ActivePath() != "ex/first" {
+			t.Fatal("missing page displaced the previous secondary view")
+		}
+		l := namedTessLayout()
+		l.Pages[1].Title = "ex/second"
+		tessera.Preview(l, 4, 2)
+		t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
 	}
 	if err := f.Show("ex/second", secondMode); err != nil {
 		t.Fatal(err)
@@ -154,6 +168,9 @@ func TestSecondaryViewReplacesWithoutStacking(t *testing.T) {
 		t.Fatalf("replaced secondary: showDash=%v mode=%q, want %q", s.showDash, s.dashMode, wantMode)
 	}
 	if wantMode == config.DashboardTessera {
+		if d.tessPage != 1 {
+			t.Fatal("the requested page was not selected")
+		}
 		if _, ok := sheets().(tessSheets); !ok {
 			t.Errorf("sheets() returned %T in temporary Tessera mode, want tessSheets", sheets())
 		}

@@ -35,10 +35,12 @@ type View struct {
 // PageView is one page: its title, whether it is a detail page left out of the swipes and the dots, its
 // tiles where they sit, and its top bar.
 type PageView struct {
-	Title    string
-	Excluded bool
-	Tiles    []Placed
-	Bar      []BarItem
+	ID          string
+	HomeControl bool
+	Title       string
+	Excluded    bool
+	Tiles       []Placed
+	Bar         []BarItem
 }
 
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
@@ -222,7 +224,7 @@ func view(l *Layout, g grid, now time.Time, held map[int]pending) View {
 	}
 	v := View{Rev: l.Rev, Title: l.Begin.Title, Columns: cols, Rows: rows, Home: l.Begin.Home}
 	for _, p := range l.Pages {
-		v.Pages = append(v.Pages, PageView{Title: p.Title, Excluded: p.Excluded, Bar: barItems(p.Items)})
+		v.Pages = append(v.Pages, PageView{ID: p.ID, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: barItems(p.Items)})
 	}
 	cells := cols * rows
 	lang := screenLang()
