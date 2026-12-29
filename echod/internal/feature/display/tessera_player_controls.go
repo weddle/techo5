@@ -76,6 +76,9 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 		b.Max.X -= gap
 	}
 	h := min(b.Dy(), max(430, b.Dx()*2))
+	if sideBySide {
+		h = min(h, 590)
+	}
 	b.Min.Y += (b.Dy() - h) / 2
 	b.Max.Y = b.Min.Y + h
 	bottom := func(height int) image.Rectangle {
@@ -152,12 +155,7 @@ func (r *paint) playerDeck(b image.Rectangle, t tessera.Placed, p dashPal, groun
 		b.Min.Y += (b.Dy() - 202) / 2
 		b.Max.Y = b.Min.Y + 202
 	}
-	if t.Media.Title != "" && b.Dy() >= 86 {
-		status := b
-		status.Max.Y = status.Min.Y + min(54, b.Dy()/3)
-		r.tessLine(status, t.Media.State, min(25, status.Dy()*2/3), false, p.sub)
-		b.Min.Y = status.Max.Y
-	}
+	out = r.playerStatus(&b, t.Media, p, out)
 	r.tessTrackWords(b, t, p, true)
 	return out
 }
@@ -174,9 +172,21 @@ func (d *Display) playerTap(m *mediaSheet, z mediaZone, at image.Point) {
 	if m == nil || m.options || z.player == nil || m.opened != z.player || z.player.tile <= 0 || !at.In(z.r) || z.scope == 0 {
 		return
 	}
+	if m.sourceScope != 0 {
+		d.playerSourceAction(m, z)
+		return
+	}
 	key := ""
 	value := 0
 	switch z.kind {
+	case mediaPartInputs:
+		d.editMedia(func(n *mediaSheet) {
+			if n.opened == m.opened && !n.options && n.sourceScope == 0 {
+				n.sourceScope, n.sourcePage = z.scope, 0
+			}
+		})
+		d.wake()
+		return
 	case mediaPartSeek:
 		key, value = "seek", z.position(at.X)
 	case mediaPartShuffle:

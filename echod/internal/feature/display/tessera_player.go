@@ -31,7 +31,7 @@ func (m *mediaSheet) canUse(kind int) bool {
 	if kind == mediaPartDone {
 		return true
 	}
-	if m.opened == nil {
+	if m.opened == nil || m.sourceScope != 0 && kind != mediaPartSource && kind != mediaPartSourcePage {
 		return false
 	}
 	t, ok := tessera.CurrentPlayer(m.opened.tile-1, m.entity, m.opened.rev)
@@ -99,19 +99,19 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	back.Max.X = back.Min.X + h
 	key(back, mediaPartDone, "arrow-left")
 	label.Min.X += h + pad
-	if m.lists.MusicAssistant && m.lists.Target != "" {
+	if m.sourceScope == 0 && m.lists.MusicAssistant && m.lists.Target != "" {
 		lib := head
 		lib.Min.X = lib.Max.X - h
 		key(lib, mediaPartLibrary, "playlist-music")
 		label.Max.X -= h
 	}
-	if !m.options && v.browsable {
+	if m.sourceScope == 0 && !m.options && v.browsable {
 		lib := label
 		lib.Min.X = lib.Max.X - h
 		key(lib, mediaPartFolders, "folder-music")
 		label.Max.X -= h
 	}
-	if !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "") {
+	if m.sourceScope == 0 && !m.options && (len(m.lists.Speakers) > 0 || len(m.lists.Favorites) > 0 || m.problem != "") {
 		settings := label
 		settings.Min.X = settings.Max.X - h
 		key(settings, mediaPartOptions, "speaker-multiple")
@@ -124,13 +124,17 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 		label.Min.X, label.Max.X = margin, r.w-margin
 	}
 	title := t.Name
-	if title == "" {
+	if m.sourceScope != 0 {
+		title = tr("web_deck_source")
+	} else if title == "" {
 		title = n.Name
 	}
 	r.tessLine(label, title, min(40, h/2), true, p.text)
 	b.Min.Y = head.Max.Y + pad
 	pages, speakers := 0, 0
-	if m.options {
+	if m.sourceScope != 0 {
+		zones = append(zones, r.playerSourceMenu(b, m, t.Media.Controls, p)...)
+	} else if m.options {
 		var extra []mediaZone
 		extra, pages, speakers = r.tessMusicChoices(b, m, p)
 		zones = append(zones, extra...)
@@ -152,6 +156,9 @@ func (r *renderer) tessPlayer(v *mediaView, layout tessera.View, page int, now t
 	}
 	for i := range zones {
 		zones[i].player = m.opened
+		if m.sourceScope != 0 {
+			zones[i].id = "sources:" + strconv.Itoa(m.sourcePage)
+		}
 	}
 	if z, ok := r.pressPart(zones, r.dst.Rect); ok && mediaPartActs(z, m) {
 		r.pressOnPart(z.r, p)

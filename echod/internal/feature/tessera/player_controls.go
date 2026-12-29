@@ -63,7 +63,7 @@ func playerSources(x map[string]any) (string, []string) {
 	found := false
 	for _, item := range list {
 		name, ok := item.(string)
-		if !ok || name == "" || len(name) > 44 || strings.TrimSpace(name) != name || !literalText(name) || strings.Contains(name, "://") {
+		if !ok || name == "" || len(name) > 44 || strings.Join(strings.Fields(name), " ") != name || !literalText(name) || strings.Contains(name, "://") {
 			return "", nil
 		}
 		for _, r := range name {

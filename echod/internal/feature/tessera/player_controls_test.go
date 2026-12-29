@@ -106,7 +106,7 @@ func TestTesseraPlayerSourceIdentity(t *testing.T) {
 			t.Fatalf("missing %q", valid)
 		}
 	}
-	for _, bad := range []string{"", "speaker", "ＳＰＥＡＫＥＲ", "input\nother", " Foo", "{{x}}", "TV\u202e", "http://outside", strings.Repeat("a", 45), strings.Repeat("a", 46), strings.Repeat("a", 47), strings.Repeat("📻", 12), strings.Repeat("A", 49)} {
+	for _, bad := range []string{"", "speaker", "ＳＰＥＡＫＥＲ", "input\nother", "Foo  bar", " Foo", "{{x}}", "TV\u202e", "http://outside", strings.Repeat("a", 45), strings.Repeat("a", 46), strings.Repeat("a", 47), strings.Repeat("📻", 12), strings.Repeat("A", 49)} {
 		if _, list := playerSources(names(bad)); list != nil {
 			t.Fatalf("ambiguous %q", bad)
 		}

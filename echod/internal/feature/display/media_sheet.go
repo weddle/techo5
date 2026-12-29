@@ -49,18 +49,23 @@ const (
 	mediaPartRepeat
 	mediaPartQuieter
 	mediaPartLouder
+	mediaPartInputs
+	mediaPartSource
+	mediaPartSourcePage
 )
 
 // mediaSheet is the sheet while it is up: the player, and what Home Assistant has said it offers.
 type mediaSheet struct {
-	browser *tessera.Browser
-	opened  *sheetOrigin
-	options bool
-	entity  string
-	name    string
-	lists   dashboard.MediaLists
-	loading bool
-	problem string
+	sourceScope uint64
+	sourcePage  int
+	browser     *tessera.Browser
+	opened      *sheetOrigin
+	options     bool
+	entity      string
+	name        string
+	lists       dashboard.MediaLists
+	loading     bool
+	problem     string
 	// grouped is the speakers playing along as last asked from here, ahead of Home Assistant saying so.
 	grouped map[string]bool
 	// volume is a level just set from here, ahead of Home Assistant saying so; -1 for none.
@@ -234,6 +239,17 @@ func (d *Display) mediaTap(x, y int) bool {
 	if m.opened != nil && m.opened.tile > 0 && (z.player != m.opened || !m.canUse(z.kind)) {
 		return true
 	}
+	if m.sourceScope != 0 && z.scope == 0 {
+		if z.kind == mediaPartDone {
+			d.editMedia(func(n *mediaSheet) {
+				if n.opened == m.opened && n.sourceScope == m.sourceScope {
+					n.sourceScope, n.sourcePage = 0, 0
+				}
+			})
+			d.wake()
+		}
+		return true
+	}
 	if z.scope != 0 {
 		d.playerTap(m, z, image.Pt(x, y))
 		return true
@@ -294,7 +310,7 @@ func (d *Display) mediaTap(x, y int) bool {
 func mediaPartActs(z mediaZone, m mediaSheet) bool {
 	switch z.kind {
 	case mediaPartDone, mediaPartPrev, mediaPartPlay, mediaPartNext, mediaPartOptions, mediaPartFolders, mediaPartBack, mediaPartBrowse, mediaPartExpand, mediaPartTurn, mediaPartRetry,
-		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder:
+		mediaPartShuffle, mediaPartRepeat, mediaPartQuieter, mediaPartLouder, mediaPartInputs, mediaPartSource, mediaPartSourcePage:
 		return true
 	case mediaPartLibrary:
 		return m.lists.Target != ""
