@@ -20,7 +20,7 @@ func TestTesseraEditorHints(t *testing.T) {
 				t.Errorf("display=%t: wrong %s hint in %v", display, name, a.Features)
 			}
 		}
-		for _, name := range []string{"button", "tile_press", "media_library", "calendar_detail", "bar_cards", "group_covers"} {
+		for _, name := range []string{"button", "tile_press", "media_library", "calendar_detail", "bar_cards", "group_covers", "speaker_groups"} {
 			if slices.Contains(a.Features, name) != manager {
 				t.Errorf("manager=%t: wrong %s permission in %v", manager, name, a.Features)
 			}

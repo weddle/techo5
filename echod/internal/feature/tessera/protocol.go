@@ -1125,6 +1125,9 @@ func (r *Receiver) answer(status string) Answer {
 	barCards := r.managerLink() != 0
 	if barCards {
 		features = append(features, "button", "tile_press", "media_library", "calendar_detail", "bar_cards")
+		if slices.Contains(features, "media_rows") {
+			features = append(features, "speaker_groups")
+		}
 	}
 	if r.groupLink("cover") != 0 {
 		features = append(features, "group_covers")
