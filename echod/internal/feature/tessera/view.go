@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,6 +46,7 @@ type PageView struct {
 	Dock        *bool // absent on older layouts, false hides a page only from the chooser
 	Tiles       []Placed
 	Bar         []BarItem
+	Sections    []Section
 	BarSet      bool // includes an explicitly empty list
 }
 
@@ -274,6 +276,7 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			items[i].Clock24h = v.Clock24h
 		}
 		page := p.navigation()
+		page.Sections = slices.Clone(p.Sections)
 		page.Icon, page.Bar, page.BarSet = icon, items, len(p.Items) != 0 && string(p.Items) != "null"
 		v.Pages = append(v.Pages, page)
 	}

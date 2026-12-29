@@ -183,6 +183,7 @@ type Page struct {
 	Items       json.RawMessage `json:"items"`
 	Dock        *bool           `json:"dock,omitempty"`
 	Icon        json.RawMessage `json:"icon,omitempty"`
+	Sections    sections        `json:"sections,omitempty"`
 }
 
 // barValue is one value for several items of the top bars: each target is a page times the step (W, six
@@ -616,20 +617,27 @@ func (r *Receiver) validPages(pages []Page) bool {
 	return true
 }
 
-func (r *Receiver) readPage(raw []byte, size int, bar bool) (Page, bool) {
+func (r *Receiver) readPage(raw []byte, l *Layout, bar bool) (Page, string) {
 	var wire struct {
 		Page
 		Index *int `json:"p"`
 	}
-	if json.Unmarshal(raw, &wire) != nil || wire.Index == nil || *wire.Index < 0 || *wire.Index >= size ||
+	err := json.Unmarshal(raw, &wire)
+	if err == badSections {
+		return Page{}, errSections
+	}
+	if err != nil || wire.Index == nil || *wire.Index < 0 || *wire.Index >= len(l.Pages) ||
 		bar && wire.Items == nil || !r.validBar(wire.Items) {
-		return Page{}, false
+		return Page{}, errInvalid
+	}
+	if len(wire.Sections) > 0 && (bar || !wire.Sections.fits(r.layoutGrid(l))) {
+		return Page{}, errSections
 	}
 	wire.P = *wire.Index
 	if wire.Items == nil {
 		wire.Items = json.RawMessage("[]")
 	}
-	return wire.Page, true
+	return wire.Page, ""
 }
 
 // apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
@@ -653,9 +661,9 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		if r.pending == nil || r.pending.Rev != env.Rev {
 			return r.refuse(errInvalid), false
 		}
-		p, ok := r.readPage(raw, len(r.pending.Pages), false)
-		if !ok {
-			return r.refuse(errInvalid), false
+		p, reason := r.readPage(raw, r.pending, false)
+		if reason != "" {
+			return r.refuse(reason), false
 		}
 		r.pending.Pages[p.P], r.pending.gotPages[p.P] = p, true
 		return r.set(StatusLoading), false
@@ -705,10 +713,12 @@ func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 		return r.state(raw, false), false
 	case "value":
 		return r.state(raw, true), false
+	case "sums":
+		return r.sectionSums(raw), false
 	case "bar":
-		p, ok := r.readPage(raw, len(r.active.Pages), true)
-		if !ok {
-			return r.refuse(errInvalid), false
+		p, reason := r.readPage(raw, r.active, true)
+		if reason != "" {
+			return r.refuse(reason), false
 		}
 		r.active.Pages[p.P].Items = p.Items
 		r.shown = true

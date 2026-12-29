@@ -42,6 +42,15 @@ func (l *Layout) forDisk() *Layout {
 	// for bar_value updates, but never cache these values on flash.
 	saved.Pages = slices.Clone(l.Pages)
 	for i := range saved.Pages {
+		// Section titles are configuration. Their summaries are live HA values.
+		if list := saved.Pages[i].Sections; len(list) != 0 {
+			list = slices.Clone(list)
+			for j := range list {
+				list[j].Summary = ""
+			}
+			saved.Pages[i].Sections = list
+			saved.refresh = true
+		}
 		var items []json.RawMessage
 		if json.Unmarshal(saved.Pages[i].Items, &items) != nil || len(items) == 0 {
 			continue

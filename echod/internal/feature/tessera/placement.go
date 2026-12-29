@@ -18,15 +18,28 @@ func validTileData(t Tile) bool {
 	}
 }
 
-// Validate a whole transaction at commit, when every key's parent is
-// available. Older senders leave out the grid, meaning the screen's own.
+// Older senders leave out the grid, meaning the screen's own.
+func (r *Receiver) layoutGrid(l *Layout) (int, int) {
+	g := l.Begin.Grid
+	if len(g) == 0 {
+		return r.caps.columns, r.caps.rows
+	}
+	if len(g) != 2 || g[0] < 1 || g[0] > 9 || g[1] < 1 || g[1] > 9 {
+		return -1, -1
+	}
+	return g[0], g[1]
+}
+
+// Validate a whole transaction at commit, when every key's parent is available.
 func (r *Receiver) validCells(l *Layout) bool {
-	cols, rows := r.caps.columns, r.caps.rows
-	if g := l.Begin.Grid; len(g) > 0 {
-		if len(g) != 2 || g[0] < 1 || g[0] > 9 || g[1] < 1 || g[1] > 9 {
+	cols, rows := r.layoutGrid(l)
+	if cols < 0 {
+		return false
+	}
+	for _, p := range l.Pages {
+		if !p.Sections.fits(cols, rows) {
 			return false
 		}
-		cols, rows = g[0], g[1]
 	}
 	cells := cols * rows
 	used := make(map[int]bool, len(l.Tiles))
@@ -65,6 +78,10 @@ func (r *Receiver) validCells(l *Layout) bool {
 		}
 		w, h := span(tileOptions(t).Size, cols, rows)
 		if slot%cols+w > cols || slot%cells/cols+h > rows {
+			return false
+		}
+		s := l.Pages[slot/cells].Sections
+		if len(s) > 0 && (w == cols && h == rows || !s.allows(slot%cols, slot%cells/cols, w, h)) {
 			return false
 		}
 		for y := range h {
