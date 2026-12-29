@@ -585,7 +585,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	sliding := t.Level != nil && adj.entity == t.Entity && adj.kind == t.Level.Kind
 	controls := tessControlRows(t)
 	scene := t.Face != nil && !t.Confirm && !t.Gone && (t.Face.Kind == "glow" || t.Face.Kind == "window")
-	if scene {
+	if scene && (t.Face.Kind != "window" || len(controls) == 0) {
 		r.tessBackdrop(b, t, pal, card, now, adj)
 		if t.Face.Kind == "glow" {
 			pal.sub = pal.text
@@ -593,7 +593,8 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	} else if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
 		_, value = tessCountdown(t.Face, now)
 	}
-	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls); ok {
+	t.Value = value
+	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls, now); ok {
 		return compact
 	}
 	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min {
@@ -603,7 +604,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		}
 		frac := tessFrac(v, l.Min, l.Max)
 		a := dashboard.Adjust{Kind: l.Kind}
-		if sliding && len(controls) == 0 {
+		if sliding {
 			fill := image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(float64(b.Dx())*frac), b.Max.Y)
 			if fill.Dx() > 0 && !scene {
 				c := lerp(card, pal.active, 0.35)
@@ -611,7 +612,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 			}
 			value = tessLevelLabel(t, a, v)
 		}
-		if !sliding && len(controls) == 0 && frac > 0 && (t.On || l.Kind == "temperature") {
+		if !sliding && frac > 0 && (t.On || l.Kind == "temperature") {
 			inset := r.s(16)
 			c := pal.active
 			if !t.On {
@@ -627,8 +628,8 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	// Sizes grow with the tile: by its height against a usual cell's, as far as its width allows.
 	k := min(float64(b.Dy())/float64(r.s(180)), float64(b.Dx())/float64(r.s(200)), 1.8)
 	k = max(k, 0.7)
-	if len(t.Days) > 0 && t.Rows >= 2 || len(controls) > 0 {
-		k = min(k, 1.25) // the room is the forecast's, or the controls'
+	if len(t.Days) > 0 && t.Rows >= 2 {
+		k = min(k, 1.25) // the room is the forecast's
 	}
 	sc := func(n int) int { return int(float64(n)*k + 0.5) }
 	pad := r.s(sc(16))
@@ -636,7 +637,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	ring := image.Rect(b.Min.X+pad, b.Min.Y+pad, b.Min.X+pad+badge, b.Min.Y+pad+badge)
 	// A tile too low for its badge over its words (a grid of many rows) has the words beside the badge,
 	// both in the middle of its height, as Tessera's own small cards do.
-	compact := len(controls) == 0 && !(len(t.Days) > 0 && t.Rows >= 2) && b.Dy() < 2*pad+badge+r.s(sc(66))
+	compact := !(len(t.Days) > 0 && t.Rows >= 2) && b.Dy() < 2*pad+badge+r.s(sc(66))
 	if compact {
 		ring = ring.Add(image.Pt(0, (b.Dy()-badge)/2-pad))
 	}
@@ -674,35 +675,12 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	}
 
 	room := b.Dx() - 2*pad
-	// The controls the add-on says the card has, as Tessera's own screens draw them: under the words, a
-	// row each, on a card with the room, else the first beside the words on a card one row high and
-	// two or more wide.
-	var zones []dashTile
-	textBottom := b.Max.Y
-	if len(controls) > 0 {
-		rowH, gap := r.s(sc(48)), r.s(sc(10))
-		free := b.Dy() - 2*pad - badge - r.s(sc(64))
-		// Larger keys where there is room for them, on a page-sized card: two thirds of what is free.
-		rowH = min(max((free*2/3-gap*(len(controls)-1))/len(controls), rowH), r.s(sc(64)))
-		if n := min(len(controls), (free+gap)/(rowH+gap)); n > 0 {
-			top := b.Max.Y - pad - n*rowH - (n-1)*gap
-			for j, row := range controls[:n] {
-				y := top + j*(rowH+gap)
-				zones = append(zones, r.tessControl(row, image.Rect(b.Min.X+pad, y, b.Max.X-pad, y+rowH), t, pal, card, adj, k)...)
-			}
-			textBottom = top - gap + pad
-		} else if t.Cols >= 2 {
-			split := b.Min.X + b.Dx()*2/5
-			zones = r.tessControl(controls[0], image.Rect(split, b.Max.Y-pad-rowH, b.Max.X-pad, b.Max.Y-pad), t, pal, card, adj, k)
-			room = split - b.Min.X - pad - r.s(8)
-		}
-	}
 	// Room under the words for a level's bar, on every tile, so that a row's words line up.
-	foot := textBottom - pad - r.s(4)
+	foot := b.Max.Y - pad - r.s(4)
 	name, sub := r.textFace(false, sc(25)), r.textFace(false, sc(20))
 	big := r.textFace(true, sc(40))
 	if name == nil || sub == nil || big == nil {
-		return zones
+		return nil
 	}
 	textC := pal.text
 	if t.Gone {
@@ -719,7 +697,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	// A sensor's history as a line, as the drawn dashboard's graph card draws one: beside the words on a
 	// tile one row high and two or more wide, else between the badge and the reading, else beside the
 	// badge. A tile too small for a line shows just the value.
-	if len(t.Graph) > 0 && !t.Gone && !sliding && len(controls) == 0 {
+	if len(t.Graph) > 0 && !t.Gone && !sliding {
 		var area image.Rectangle
 		split := t.Rows == 1 && t.Cols >= 2
 		switch {
@@ -758,7 +736,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 			r.text(big, r.fit(big, reading, b.Max.X-pad-x), x, ring.Min.Y+badge*5/8, textC)
 			r.text(sub, r.fit(sub, under, b.Max.X-pad-x), x, ring.Max.Y+r.s(sc(8)), pal.sub)
 			r.tessDays(image.Rect(b.Min.X+pad, ring.Max.Y+r.s(sc(28)), b.Max.X-pad, b.Max.Y-pad), t.Days, t.Cols == 1, pal, k)
-			return zones
+			return nil
 		}
 	}
 	if compact {
@@ -779,18 +757,18 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		if second == "" {
 			// A second line set to Nothing (#1048): the name alone, centered on the badge.
 			r.text(top, r.fit(top, first, right-x), x, ring.Min.Y+(badge-ha)/2+ha, firstC)
-			return zones
+			return nil
 		}
 		y := ring.Min.Y + (badge-(ha+gap+hb))/2 + ha
 		r.text(top, r.fit(top, first, right-x), x, y, firstC)
 		r.text(low, r.fit(low, second, right-x), x, y+gap+hb, pal.sub)
-		return zones
+		return nil
 	}
 	if t.Reading && !sliding {
 		// The reading large, the name under it.
 		r.text(sub, r.fit(sub, under, room), b.Min.X+pad, foot, pal.sub)
 		r.text(big, r.fit(big, reading, room), b.Min.X+pad, foot-r.s(sc(30)), textC)
-		return zones
+		return nil
 	}
 	if pill && r.width(sub, value) > room {
 		value = tr("tap_again") // the button beside the badge says what for
@@ -816,7 +794,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		r.text(name, line, b.Min.X+pad, y, textC)
 		y += lh
 	}
-	return zones
+	return nil
 }
 
 // tessControlRows are the rows of controls of t that can be drawn with what the tile says: a level for
@@ -854,11 +832,11 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		if lit {
 			c, ic = pal.accent, pal.bg
 		}
-		r.roundFill(at, float64(at.Dy())/2, c, c)
-		r.mdiIconIn(icon, at, sc(26), ic)
+		r.roundFill(at, float64(min(at.Dx(), at.Dy()))/2, c, c)
+		r.tessKeyIcon(icon, at, min(r.s(sc(28)), min(at.Dx(), at.Dy())*3/4), ic)
 	}
 	keys := func(icons, ctls []string, lit []bool) []dashTile {
-		gap := r.s(sc(10))
+		gap := tessKeyGap(a, len(icons))
 		w := min((a.Dx()-gap*(len(icons)-1))/len(icons), a.Dy()*2)
 		x := a.Min.X + (a.Dx()-len(icons)*w-(len(icons)-1)*gap)/2
 		var zones []dashTile
@@ -894,7 +872,7 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		if extra := a.Dx() - a.Dy()*7; extra > 0 {
 			a.Min.X, a.Max.X = a.Min.X+extra/2, a.Max.X-extra/2
 		}
-		w := min(a.Dy()*3/2, a.Dx()/3)
+		w := min(a.Dy()*3/2, max(min(tessMinKey, a.Dx()/3), a.Dx()/4))
 		down, up := image.Rect(a.Min.X, a.Min.Y, a.Min.X+w, a.Max.Y), image.Rect(a.Max.X-w, a.Min.Y, a.Max.X, a.Max.Y)
 		prev, next := "down", "up"
 		var label string
@@ -913,29 +891,31 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		} else {
 			return nil
 		}
-		size := int(float64(sc(30))*float64(a.Dy())/float64(max(r.s(sc(48)), 1)) + 0.5)
-		room := up.Min.X - down.Max.X - r.s(sc(8))
-		face := r.textFace(true, size)
+		padding := min(10, max(1, a.Dx()/32))
+		space := image.Rect(down.Max.X+padding, a.Min.Y, up.Min.X-padding, a.Max.Y)
 		if l := t.Level; l != nil && l.Kind == "temperature" {
 			v := l.Value
 			if adj.entity == t.Entity && adj.kind == l.Kind {
 				v = adj.value
 			}
-			face, label = r.setpointText(v, size, room)
+			size := min(sc(31), max(1, sc(31)*space.Dx()/max(1, a.Dy()*2)))
+			if r.s(size) < 12 {
+				size = max(1, 12*max(1, r.sDen)/max(1, r.sNum))
+			}
+			_, label = r.setpointText(v, size, space.Dx())
 		}
-		if face != nil && room > 0 {
-			label = r.fit(face, label, room)
-			r.text(face, label, a.Min.X+(a.Dx()-r.width(face, label))/2, a.Min.Y+a.Dy()/2+a.Dy()*11/48, pal.text)
-		}
+		r.tessLine(space, label, min(44, a.Dy()*3/5), true, pal.text)
 		return []dashTile{zone(down, prev), zone(up, next)}
 	case "mode":
-		face := r.textFace(false, sc(18))
-		if face == nil {
+		if len(t.Modes) == 0 {
 			return nil
 		}
-		gap := r.s(sc(8))
-		n := min(len(t.Modes), max((a.Dx()+gap)/(r.s(sc(76))+gap), 1))
+		gap := tessKeyGap(a, len(t.Modes))
+		n := len(t.Modes)
 		w := (a.Dx() - gap*(n-1)) / n
+		if w < 1 {
+			return nil
+		}
 		var zones []dashTile
 		for j, m := range t.Modes[:n] {
 			at := image.Rect(a.Min.X+j*(w+gap), a.Min.Y, a.Min.X+j*(w+gap)+w, a.Max.Y)
@@ -948,8 +928,8 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 			if tesseraDomain(t.Entity) == "climate" {
 				label = climateWord(m)
 			}
-			s := r.fit(face, label, w-r.s(sc(12)))
-			r.text(face, s, at.Min.X+(w-r.width(face, s))/2, at.Min.Y+at.Dy()/2+r.s(sc(7)), tc)
+			pad := min(gap, w/8)
+			r.tessLine(image.Rect(at.Min.X+pad, at.Min.Y, at.Max.X-pad, at.Max.Y), label, min(28, at.Dy()*5/12), false, tc)
 			zones = append(zones, zone(at, "mode:"+m))
 		}
 		return zones
@@ -991,15 +971,17 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	}
 	frac := tessFrac(v, l.Min, l.Max)
 	r.roundFill(a, float64(a.Dy())/2, key, key)
-	if fill := image.Rect(a.Min.X, a.Min.Y, a.Min.X+int(float64(a.Dx())*frac), a.Max.Y); fill.Dx() > 0 {
-		c := lerp(card, pal.active, 0.55)
-		r.roundFill(fill, float64(a.Dy())/2, c, c)
+	r.roundFillClip(a, float64(a.Dy())/2, a.Min.X+int(float64(a.Dx())*frac), lerp(card, pal.active, 0.55))
+	pad := max(2, min(a.Dy()/6, a.Dx()/12))
+	text := a
+	text.Min.X += pad
+	text.Max.X -= pad
+	if a.Dx() >= 76 {
+		side := min(a.Dy(), a.Dx()/3)
+		r.tessKeyIcon(icon, image.Rect(text.Min.X, a.Min.Y, text.Min.X+side, a.Max.Y), side/2, pal.text)
+		text.Min.X += side
 	}
-	r.mdiIconIn(icon, image.Rect(a.Min.X+r.s(sc(6)), a.Min.Y, a.Min.X+r.s(sc(6))+a.Dy(), a.Max.Y), sc(24), pal.text)
-	if face := r.textFace(true, sc(18)); face != nil {
-		s := r.fit(face, tessLevelLabel(t, l, v), max(0, a.Dx()-a.Dy()-r.s(sc(28))))
-		r.text(face, s, a.Max.X-r.s(sc(16))-r.width(face, s), a.Min.Y+a.Dy()/2+r.s(sc(7)), pal.text)
-	}
+	r.tessLine(text, tessLevelLabel(t, l, v), min(32, a.Dy()/2), true, pal.text)
 	z := zone(a, "slider")
 	z.adjust = &l
 	return []dashTile{z}
@@ -1082,6 +1064,12 @@ func (d *Display) tessTapZone(t *dashTile) {
 		d.tessNavigate(t.page-1, t.tessRev, t.ctl == "page-back")
 	case t.tess > 0 && !t.tessCurrent():
 		return // the active layout or this tile changed after the frame
+	case t.tess > 0 && t.ctl == tessMore:
+		if tesseraDomain(t.entity) == "light" && tessera.OpenPanel(t.tess-1, t.entity, t.tessRev) {
+			d.wake()
+		} else {
+			d.tessDetail(t)
+		}
 	case t.tess > 0 && t.ctl == "vacuum-rooms" && tesseraDomain(t.entity) == "vacuum":
 		d.tessRobotSheet(t)
 	case t.tess > 0 && t.ctl == "vacuum-routines" && tesseraDomain(t.entity) == "vacuum":

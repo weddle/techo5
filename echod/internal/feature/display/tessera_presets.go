@@ -5,82 +5,17 @@ package display
 import (
 	"image"
 	"image/color"
-	"slices"
 	"strconv"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
-
-// Presets are valid on a single cell. Reserve the key row before fitting
-// the name, including for a robot with room and routine shortcuts.
-func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, rows []string) ([]dashTile, bool) {
-	if t.Robot != nil && t.Rows > 1 {
-		if zones, ok := r.tessRobot(box, t, pal, card); ok {
-			return zones, true
-		}
-	}
-	d := tesseraDomain(t.Entity)
-	presets := slices.Contains(rows, "presets")
-	buttons := (d == "timer" || d == "vacuum") && slices.Contains(rows, "buttons")
-	if !presets && !buttons {
-		return nil, false
-	}
-	b := box.Inset(min(r.s(12), max(1, min(box.Dy(), box.Dx())/12)))
-	if b.Dy() < 8 || b.Dx() < 8 {
-		return nil, true
-	}
-	gap := max(1, min(r.s(8), b.Dy()/12))
-	header := b
-	keys := b
-	row := "buttons"
-	if presets {
-		row = "presets"
-	}
-	side := t.Rows == 1 && t.Cols >= 2 && b.Dx() > b.Dy()*2
-	if side {
-		header.Max.X = b.Min.X + b.Dx()*2/5 - gap
-		keys.Min.X = header.Max.X + gap
-		h := min(r.s(60), b.Dy()*2/3)
-		keys.Min.Y += (keys.Dy() - h) / 2
-		keys.Max.Y = keys.Min.Y + h
-	} else {
-		h := min(r.s(64), b.Dy()*2/5)
-		keys.Min.Y = b.Max.Y - h
-		header.Max.Y = keys.Min.Y - gap
-	}
-	var zones []dashTile
-	if !side && presets && slices.Contains(rows, "brightness") && header.Dy() >= r.s(82) {
-		level := header
-		level.Min.Y = level.Max.Y - min(r.s(48), header.Dy()/2)
-		header.Max.Y = level.Min.Y - gap
-		zones = append(zones, r.tessControl("brightness", level, t, pal, card, adj, 1)...)
-	}
-	icon := min(header.Dx()/4, header.Dy(), r.s(46))
-	if icon >= r.s(20) {
-		ink := pal.sub
-		if t.On {
-			ink = pal.active
-		}
-		r.mdiIconIn(t.Icon, image.Rect(header.Min.X, header.Min.Y, header.Min.X+icon, header.Max.Y), 32, ink)
-		header.Min.X += icon + gap
-	}
-	if t.Value != "" && header.Dy() >= r.s(42) {
-		mid := header.Min.Y + header.Dy()/2
-		r.tessLine(image.Rect(header.Min.X, mid, header.Max.X, header.Max.Y), t.Value, r.s(21), false, pal.sub)
-		header.Max.Y = mid
-	}
-	r.tessLine(header, t.Name, r.s(26), true, pal.text)
-	scale := min(1.0, float64(keys.Dx())/float64(max(1, r.s(175))))
-	zones = append(zones, r.tessControl(row, keys, t, pal, card, adj, max(0.45, scale))...)
-	return zones, true
-}
 
 func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) []dashTile {
 	count := len(t.Presets)
 	if count == 0 {
 		return nil
 	}
-	gap := max(1, min(r.s(10), a.Dx()/(count*8)))
+	gap := tessKeyGap(a, count)
 	width := min(a.Dy(), (a.Dx()-gap*(count-1))/count)
 	if width < 2 {
 		return nil
@@ -112,11 +47,11 @@ func (r *paint) tessPresetKeys(a image.Rectangle, t tessera.Placed, pal dashPal,
 		}
 		switch {
 		case !p.Enabled:
-			r.mdiIconIn("lock-outline", at, 19, pal.sub)
+			r.tessKeyIcon("lock-outline", at, width/2, ink)
 		case p.Brightness == 0:
-			r.mdiIconIn("tune", at, 22, ink)
+			r.tessKeyIcon("tune", at, width/2, ink)
 		case p.ShowLevel:
-			r.tessLine(at, strconv.Itoa(p.Brightness), min(width/2, r.s(20)), true, ink)
+			r.tessLine(at, strconv.Itoa(p.Brightness), min(width/2, 30), true, ink)
 		}
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: p.ID})
 		x += width + gap

@@ -158,16 +158,19 @@ func (r *paint) tessBackdrop(b image.Rectangle, t tessera.Placed, p dashPal, car
 		}
 		return
 	}
-	c := f.Window
-	if c == nil {
-		return
-	}
 	// Put the window over the title, clear of the badge and the buttons.
 	a := tessBand(b, 8, 43)
 	pad := min(a.Dy()/4, b.Dx()/15)
 	a.Max.X -= pad
 	a.Min.X = a.Max.X - min(b.Dx()*42/100, a.Dy()*2)
-	if a.Dx() < 20 || a.Dy() < 20 {
+	r.tessWindow(a, t, p, card, now, adj)
+}
+
+// Draw only in the reserved window, including while the slats are dragged.
+func (r *paint) tessWindow(a image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time, adj dashAdjusting) {
+	f := t.Face
+	c := f.Window
+	if c == nil || a.Dx() < 20 || a.Dy() < 20 {
 		return
 	}
 	x := float64(a.Min.X+a.Max.X) / 2
@@ -187,7 +190,7 @@ func (r *paint) tessBackdrop(b image.Rectangle, t tessera.Placed, p dashPal, car
 	}
 	position := c.Position
 	tilt := c.Tilt
-	if moving {
+	if adj.entity == t.Entity {
 		switch adj.kind {
 		case "position":
 			position = adj.value

@@ -1,0 +1,305 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"image/color"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+// A layout can be a narrow eight-cell column or a single short strip on a
+// large panel. Plan from the painted rectangle, not the cell count. The
+// smallest dense grids keep a 24px key or a disclosure to the full controls.
+const tessMinKey = 24
+const tessMore = "control-details"
+
+type inlineRow struct {
+	kind  string
+	keys  []tessera.ControlKey
+	count int
+	lines int
+}
+
+func newInlineRow(t tessera.Placed, kind string) inlineRow {
+	g := inlineRow{kind: kind, keys: t.Keys[kind], lines: 1}
+	switch kind {
+	case "mode":
+		g.count = len(t.Modes)
+	case "presets":
+		g.count = len(t.Presets)
+	case "playback":
+		play := "play"
+		if t.On {
+			play = "pause"
+		}
+		g.keys = []tessera.ControlKey{{ID: "prev", Icon: "skip-previous"}, {ID: "play", Icon: play, Lit: t.On}, {ID: "next", Icon: "skip-next"}}
+		g.count = len(g.keys)
+	default:
+		g.count = len(g.keys)
+	}
+	return g
+}
+
+// Tall cards can wrap a strip of keys. On a wide shallow tile, two distinct
+// controls may read side by side instead of being squeezed into half the height.
+func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, rows []string, now time.Time) ([]dashTile, bool) {
+	if t.Robot != nil && t.Rows > 1 {
+		if zones, ok := r.tessRobot(box, t, pal, card); ok {
+			return zones, true
+		}
+	}
+	if len(rows) == 0 {
+		return nil, false
+	}
+	short := min(box.Dx(), box.Dy())
+	pad := min(24, max(3, short/18))
+	gap := min(12, max(2, short/24))
+	b := box.Inset(pad)
+	if b.Empty() {
+		return nil, true
+	}
+	head, body := b, b
+	side := b.Dx() >= 2*b.Dy() && b.Dx() >= 166
+	if side {
+		head.Max.X = head.Min.X + min(b.Dx()*2/5, b.Dx()-gap-92)
+		body.Min.X = head.Max.X + gap
+	} else {
+		body.Min.Y += max(16, min(68, b.Dy()/5)) + gap
+	}
+	across := side && len(rows) == 2 && body.Dx() >= max(252, body.Dy()*2)
+	width := body.Dx()
+	if across {
+		width = (width - gap) / 2
+	}
+	maxLines := (body.Dy() + gap) / (tessMinKey + gap)
+	if across {
+		maxLines *= 2
+	}
+	groups := make([]inlineRow, 0, len(rows))
+	lines := 0
+	for i, kind := range rows {
+		g := newInlineRow(t, kind)
+		if g.count > 1 {
+			key := tessMinKey
+			if kind == "mode" {
+				key = 54
+			}
+			cols := max(1, (width+gap)/(key+gap))
+			if !side && b.Dy() >= 3*b.Dx() && body.Dy() >= 60*(g.count+len(rows)-1) {
+				cols = 1
+			}
+			room := max(1, maxLines-lines-(len(rows)-1-i))
+			if across {
+				room = 1
+			}
+			g.lines = min(room, (g.count+cols-1)/cols)
+		}
+		lines += g.lines
+		groups = append(groups, g)
+	}
+	if across {
+		lines = 1
+	}
+	avail := (body.Dy()+gap)/lines - gap
+	target := min(max(46, r.s(64), short/5), max(66, r.s(88)))
+	h := min(avail, target)
+	if lines == 1 && !side {
+		h = min(h, max(tessMinKey, b.Dy()*2/5))
+	}
+	if h < tessMinKey || width < tessMinKey {
+		// At exceptional sizes keep an honest route to the card, not a
+		// row of miniature controls or the wrong service under a label.
+		if b.Dx() >= 62 && b.Dy() >= tessMinKey {
+			head = b
+			head.Max.X = b.Max.X - tessMinKey - gap
+			r.tessKeyHeader(head, t, pal, card, adj, now)
+			return []dashTile{r.tessDisclosure(image.Rect(b.Max.X-tessMinKey, b.Min.Y, b.Max.X, b.Max.Y), t, pal, card)}, true
+		}
+		r.tessKeyHeader(b, t, pal, card, adj, now)
+		return nil, true
+	}
+	used := lines*(h+gap) - gap
+	if side {
+		body.Min.Y += (body.Dy() - used) / 2
+	} else {
+		head.Max.Y = b.Max.Y - used - gap
+		// Keep the heading and controls together in long vertical strips.
+		if space := head.Dy() - max(160, min(390, b.Dx()*3/2)); space > 0 {
+			head.Min.Y += space / 2
+			head.Max.Y -= space / 2
+		}
+		body.Min.Y = head.Max.Y + gap
+	}
+	// Numeric helpers and option steppers already show the exact value on
+	// the control. Leave room for the title instead of printing it twice.
+	title := t
+	if len(rows) == 1 && (rows[0] == "stepper" || rows[0] == "slider") && !t.Confirm {
+		var label string
+		if l := t.Level; l != nil {
+			label = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, l.Value)
+		} else if len(t.Choices) > 0 {
+			_, _, label = tessChoiceStep(t)
+		}
+		if label == t.Value {
+			title.Value = ""
+		}
+	}
+	r.tessKeyHeader(head, title, pal, card, adj, now)
+	var zones []dashTile
+	for _, g := range groups {
+		lo := 0
+		for j := 0; j < g.lines; j++ {
+			at := image.Rect(body.Min.X, body.Min.Y, body.Min.X+width, body.Min.Y+h)
+			remaining := g.lines - j
+			n := (g.count - lo + remaining - 1) / remaining
+			if remaining > 1 {
+				n = min(n, g.fit(at))
+			}
+			zones = append(zones, r.tessKeyRow(at, t, pal, card, adj, g, lo, lo+n)...)
+			lo += n
+			if across {
+				body.Min.X += width + gap
+			} else {
+				body.Min.Y += h + gap
+			}
+		}
+	}
+	return zones, true
+}
+
+func (r *paint) tessKeyHeader(b image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, now time.Time) {
+	if b.Empty() {
+		return
+	}
+	name, value := t.Name, t.Value
+	if t.Confirm {
+		value = confirmLabel(t.Entity)
+		if t.ConfirmPress {
+			value = tr("ui_confirm")
+		}
+		if b.Dy() < 34 {
+			name, value = value, ""
+		}
+	}
+	ink := pal.sub
+	if t.On {
+		ink = pal.active
+	}
+	window := !t.Confirm && !t.Gone && t.Face != nil && t.Face.Kind == "window" && t.Face.Window != nil
+	icon := window || t.Icon != "" && (t.Face == nil || t.Face.Kind != "glow")
+	badge := func(area image.Rectangle, px int) {
+		if !window || px < 20 {
+			r.tessKeyIcon(t.Icon, area, px, ink)
+			return
+		}
+		h := min(148, px, area.Dx()-4)
+		w := min(area.Dx()-4, h*5/4)
+		corner := area.Min.Add(area.Max).Sub(image.Pt(w, h)).Div(2)
+		r.tessWindow(image.Rectangle{Min: corner, Max: corner.Add(image.Pt(w, h))}, t, pal, card, now, adj)
+	}
+	if icon && b.Dy() >= 98 && b.Dy()*3 >= b.Dx() {
+		area := tessBand(b, 0, 43)
+		badge(area, area.Dy()*4/5)
+		b.Min.Y = area.Max.Y
+	} else if icon && b.Dx() >= 126 && b.Dy() >= 28 {
+		w := min(85, b.Dx()/4, b.Dy())
+		area := image.Rect(b.Min.X, b.Min.Y, b.Min.X+w, b.Max.Y)
+		badge(area, w*3/4)
+		b.Min.X += w + max(1, w/10)
+	}
+	namePx := min(46, max(16, b.Dx()/7))
+	if value != "" && b.Dy() >= 34 {
+		n := max(16, min(68, b.Dy()/2))
+		mid := b.Min.Y + b.Dy()/2
+		r.tessLine(image.Rect(b.Min.X, mid, b.Max.X, mid+n), value, min(38, max(14, namePx*4/5)), false, pal.text)
+		b.Min.Y = mid - n
+		b.Max.Y = mid
+	}
+	r.tessLine(b, name, namePx, true, pal.text)
+}
+
+// Size glyphs in pixels like tessLine. The body may have grown many times
+// larger than its grid cell and must not be tied to the base cell's scale.
+func (r *paint) tessKeyIcon(name string, b image.Rectangle, px int, ink color.RGBA) {
+	maxSize := min(b.Dx(), b.Dy(), max(14, px))
+	for _, n := range [...]int{104, 88, 72, 64, 56, 48, 40, 36, 32, 28, 24, 22, 20, 18, 16, 14, 12, 10} {
+		if n <= maxSize {
+			size := n
+			if r.sNum > 0 && r.sDen > 0 {
+				size = max(1, n*r.sDen/r.sNum)
+			}
+			r.mdiIconIn(name, b, size, ink)
+			return
+		}
+	}
+}
+
+func (r *paint) tessDisclosure(at image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) dashTile {
+	bg := lerp(card, pal.sub, 0.22)
+	r.roundFill(at, float64(min(at.Dy(), at.Dx()))/2, bg, bg)
+	mark := at
+	if t.Selected != "" && at.Dx() >= 72 && len(t.Modes) > 1 {
+		label := t.Selected
+		if tesseraDomain(t.Entity) == "climate" {
+			label = climateWord(label)
+		}
+		mark.Min.X = at.Max.X - min(38, at.Dx()/3)
+		r.tessLine(image.Rect(at.Min.X+4, at.Min.Y, mark.Min.X, at.Max.Y), label, min(24, at.Dy()/2), false, pal.text)
+	}
+	r.tessKeyIcon("dots-horizontal", mark, min(mark.Dx(), mark.Dy())*3/4, pal.text)
+	return dashTile{r: at, tess: t.I + 1, entity: t.Entity, ctl: tessMore}
+}
+
+func tessKeyGap(at image.Rectangle, n int) int {
+	gap := min(12, max(2, at.Dy()/8))
+	if n > 1 {
+		gap = min(gap, max(2, (at.Dx()-tessMinKey*n)/(n-1)))
+	}
+	return gap
+}
+
+func (g inlineRow) fit(at image.Rectangle) int {
+	target := tessMinKey
+	if g.kind == "mode" {
+		target = 54
+	}
+	gap := tessKeyGap(at, g.count)
+	return max(1, (at.Dx()+gap)/(target+gap))
+}
+
+func (r *paint) tessKeyRow(at image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, g inlineRow, lo, hi int) []dashTile {
+	gap := tessKeyGap(at, g.count)
+	fit := g.fit(at)
+	var more []dashTile
+	if hi-lo > fit || (g.kind == "setpoint" || g.kind == "stepper") && at.Dx() < 74 {
+		// A limited mode row must not silently select the first mode.
+		// The final key always opens the complete local card.
+		size := min(at.Dy(), (at.Dx()-gap*(fit-1))/fit)
+		if fit == 1 || hi == lo {
+			size = at.Dx()
+		}
+		button := image.Rect(at.Max.X-size, at.Min.Y, at.Max.X, at.Max.Y)
+		more = []dashTile{r.tessDisclosure(button, t, pal, card)}
+		at.Max.X = button.Min.X - gap
+		if at.Empty() {
+			return more
+		}
+		hi = lo + fit - 1
+	}
+	switch g.kind {
+	case "mode":
+		t.Modes = t.Modes[lo:hi]
+	case "presets":
+		t.Presets = t.Presets[lo:hi]
+	default:
+		if len(g.keys) > 0 {
+			t.Keys = map[string][]tessera.ControlKey{g.kind: g.keys[lo:hi]}
+		}
+	}
+	scale := float64(at.Dy()) / float64(max(1, r.s(52)))
+	return append(r.tessControl(g.kind, at, t, pal, card, adj, scale), more...)
+}

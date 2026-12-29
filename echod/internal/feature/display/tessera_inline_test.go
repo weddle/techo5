@@ -1,0 +1,131 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+type inlineExample struct {
+	tile tessera.Placed
+	want []string
+}
+
+func inlineTiles() []inlineExample {
+	var examples []inlineExample
+	add := func(entity, state, a, o, x string, want ...string) {
+		p := tessera.Place(tessOneControl(entity, state, a, o, x), 4, 3).Pages[0].Tiles[0]
+		examples = append(examples, inlineExample{p, want})
+	}
+	add("climate.den", "heat", `{"temperature":21.5,"min_temp":7,"max_temp":30,"target_temp_step":0.5,"hvac_modes":["off","heat","cool","fan_only"]}`, `{"controls":"setpoint_mode"}`, "", "down", "up", "mode:off", "mode:heat", "mode:cool", "mode:fan_only")
+	add("media_player.den", "playing", `{"media_title":"Afternoon music","volume_level":0.45}`, `{"controls":"volume_playback"}`, "", "slider:volume", "prev", "play", "next")
+	add("cover.blinds", "open", `{"current_position":33,"current_tilt_position":44,"supported_features":143}`, `{"controls":"position_tilt"}`, "", "slider:position", "slider:tilt")
+	add("cover.shade", "open", `{"current_position":33,"current_tilt_position":44,"supported_features":143}`, `{"controls":"buttons_tilt"}`, "", "open", "stop", "close", "slider:tilt")
+	add("light.den", "on", `{"brightness":170}`, `{"controls":"brightness_presets","preset_levels":true,"presets":[{"b":50},{"b":70,"k":2700},{"b":75,"h":180,"s":70},{"b":100,"k":4400}]}`, "", "slider:brightness", "preset:0", "preset:1", "preset:2", "preset:3")
+	add("humidifier.bedroom", "on", `{"humidity":55,"mode":"eco","available_modes":["eco","night","quiet","normal","dry","boost","auto"],"supported_features":1}`, `{"controls":"setpoint_mode"}`, "", "down", "up", "mode:eco", "mode:night", "mode:quiet", "mode:normal", "mode:dry", "mode:boost", "mode:auto")
+	add("water_heater.home", "eco", `{"temperature":58,"operation_list":["eco","normal","intense"],"min_temp":30,"max_temp":75,"supported_features":3}`, `{"controls":"setpoint_mode"}`, "", "down", "up", "mode:eco", "mode:normal", "mode:intense")
+	add("input_select.source", "HDMI2", `{"options":["HDMI1","HDMI2","TV","AUX"]}`, `{"controls":"stepper"}`, `{"ol":["Console","DVD","News","Phone"]}`, "choice:HDMI1", "choice:TV")
+	add("input_number.volume", "7.5", `{"min":0,"max":10,"step":0.25,"unit_of_measurement":"dB"}`, `{"controls":"stepper"}`, "", "down", "up")
+	add("number.volume", "40", `{"min":0,"max":100,"step":0.5,"unit_of_measurement":"dB"}`, `{"controls":"slider"}`, "", "slider:value")
+	add("timer.tea", "active", `{}`, `{"controls":"buttons"}`, "", "pause", "cancel")
+	add("fan.office", "on", `{"percentage":33,"supported_features":1}`, `{"controls":"speed"}`, "", "slider:percentage")
+	add("automation.bedtime", "on", `{}`, `{"controls":"run"}`, "", "run")
+	add("switch.fountain", "off", `{}`, `{"controls":"toggle"}`, "", "power")
+	add("vacuum.demo", "docked", `{"supported_features":24592}`, `{"controls":"buttons"}`, `{"vc":{"rooms":[["office","Office","",0]]}}`, "start", "dock", "vacuum-rooms")
+	return examples
+}
+
+func TestTesseraInlineEverySpan(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	examples := inlineTiles()
+	count := 0
+	for _, c := range [][6]int{
+		{960, 480, 8, 5, 104, 81},
+		{1024, 800, 8, 8, 110, 83},
+		{768, 1280, 5, 8, 128, 139},
+		{1280, 800, 4, 3, 289, 204},
+		{1920, 1080, 5, 3, 342, 290},
+	} {
+		r := newRenderer(image.NewRGBA(image.Rect(0, 0, c[0], c[1])))
+		cell := r.tessPaint(min(c[0], c[4]*drawnFor/150, c[5]*drawnFor/118))
+		for cols := 1; cols <= c[2]; cols++ {
+			for rows := 1; rows <= c[3]; rows++ {
+				b := image.Rect(7, 9, 7+c[4]*cols, 9+c[5]*rows)
+				for _, ex := range examples {
+					p := ex.tile
+					p.Cols, p.Rows = cols, rows
+					zones, ok := cell.tessCompactKeys(b, p, dashPal{}, swatches["red"], dashAdjusting{}, tessControlRows(p), time.Time{})
+					if !ok || len(zones) == 0 {
+						t.Errorf("%v %s: no keys for %v", b.Size(), p.Entity, p.Controls)
+					}
+					seen := map[string]bool{}
+					for i, z := range zones {
+						if z.entity != p.Entity || z.tess != p.I+1 || z.ctl == "" || !z.r.In(b) || min(z.r.Dx(), z.r.Dy()) < 24 {
+							t.Errorf("%v %s: invalid %q key %v", b.Size(), p.Entity, z.ctl, z.r)
+						}
+						for _, other := range zones[:i] {
+							if other.r.Overlaps(z.r) {
+								t.Errorf("%v %s: %s overlaps %s", b.Size(), p.Entity, z.ctl, other.ctl)
+							}
+						}
+						key := z.ctl
+						if z.adjust != nil {
+							key += ":" + z.adjust.Kind
+						}
+						if seen[key] {
+							t.Errorf("%v %s: duplicate %s", b.Size(), p.Entity, key)
+						}
+						seen[key] = true
+					}
+					for _, id := range ex.want {
+						if !seen[id] && !(seen[tessMore] && (strings.HasPrefix(id, "mode:") || strings.HasPrefix(id, "preset:"))) {
+							t.Errorf("%v %s: missing %s, got %v", b.Size(), p.Entity, id, seen)
+						}
+					}
+					count++
+				}
+			}
+		}
+	}
+	t.Logf("checked %d tile-size and control combinations", count)
+}
+
+func TestTesseraInlineOverflowOpensDetails(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	l := tessOneControl("humidifier.bedroom", "on", `{"humidity":55,"mode":"eco","available_modes":["eco","night","quiet","normal","dry","boost","auto"],"supported_features":1}`, `{"controls":"setpoint_mode"}`, "")
+	tessera.Preview(l, 8, 4)
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	calls := tessCalls(t)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 960, 480)))
+	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	tap := func(id string) {
+		t.Helper()
+		v, _ := tessera.Current()
+		r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
+		zones, _ := r.dash()
+		for _, z := range zones {
+			if z.ctl == id {
+				pt := z.r.Min.Add(z.r.Max).Div(2)
+				d.tessTap(pt.X, pt.Y)
+				return
+			}
+		}
+		t.Fatalf("missing %s", id)
+	}
+	tap(tessMore)
+	if !tessera.PanelOpen() || len(calls()) != 0 {
+		t.Fatal("overflow was not a local action")
+	}
+	tap("panel-next")
+	tap("mode:auto")
+	if c := calls(); len(c) != 1 || c[0].Data["mode"] != "auto" || c[0].Service != "humidifier.set_mode" {
+		t.Errorf("wrong option %+v", c)
+	}
+}
