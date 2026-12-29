@@ -636,7 +636,11 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	}
 
 	if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
-		_, t.Value = tessCountdown(t.Face, now)
+		_, reading := tessCountdown(t.Face, now)
+		if t.State == "paused" || t.State == "idle" {
+			reading = t.Value + " · " + reading
+		}
+		t.Value = reading
 	}
 	if keys, ok := r.tessCompactKeys(b, t, pal, card, adj, tessControlRows(t), now); ok {
 		return keys

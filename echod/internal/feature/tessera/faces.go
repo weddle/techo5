@@ -128,21 +128,24 @@ func meterOf(t Tile) *Meter {
 	return m
 }
 
-// A timer on pause has a duration string, e.g. 0:04:02, rather than a deadline.
-func durationSeconds(v string) int {
+// Timer values are H:MM:SS. A reported zero remaining is meaningful.
+func durationSeconds(v string) (int, bool) {
+	if len(v) < 7 || len(v) > 10 {
+		return 0, false
+	}
 	p := strings.Split(v, ":")
 	if len(p) != 3 {
-		return 0
+		return 0, false
 	}
 	total := 0
 	for i, s := range p {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 0 || n > 9999 || i > 0 && n >= 60 {
-			return 0
+		n, err := strconv.ParseUint(s, 10, 16)
+		if err != nil || i > 0 && (len(s) != 2 || n >= 60) {
+			return 0, false
 		}
-		total = total*60 + n
+		total = total*60 + int(n)
 	}
-	return total
+	return total, true
 }
 
 func faceOf(t Tile, o options) *Face {
@@ -202,18 +205,29 @@ func faceOf(t Tile, o options) *Face {
 			}
 		}
 	case "timer":
-		if t.State == "active" || t.State == "paused" {
-			var x struct {
-				End      int64
-				Dur, Rem string
+		// A chosen subtitle replaces the automatic time on both styles.
+		if o.Sub != "" && o.Sub != "auto" {
+			break
+		}
+		var x struct {
+			End      int64
+			Dur, Rem string
+		}
+		if json.Unmarshal(t.X, &x) != nil {
+			break
+		}
+		duration, _ := durationSeconds(x.Dur)
+		switch t.State {
+		case "idle":
+			if duration > 0 {
+				return &Face{Kind: "timer", Duration: duration, Remaining: duration}
 			}
-			if json.Unmarshal(t.X, &x) == nil {
-				if t.State == "paused" {
-					x.End = 0
-				}
-				if x.End > 0 && x.End < 253402300800 || x.Rem != "" {
-					return &Face{Kind: "timer", End: x.End, Duration: durationSeconds(x.Dur), Remaining: durationSeconds(x.Rem)}
-				}
+		case "active", "paused":
+			if t.State == "paused" || x.End < 1 || x.End >= 253402300800 {
+				x.End = 0
+			}
+			if left, ok := durationSeconds(x.Rem); ok || x.End > 0 {
+				return &Face{Kind: "timer", End: x.End, Duration: duration, Remaining: left}
 			}
 		}
 	case "calendar":

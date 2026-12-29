@@ -103,14 +103,22 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 			return nil, false
 		}
 		left, s := tessCountdown(f, now)
-		r.tessLine(tessBand(b, 0, 30), t.Name, r.s(25), false, p.sub)
-		r.tessLine(tessBand(b, 29, 82), s, r.s(72), true, p.text)
+		// The badge, name and localized state share the usual entity
+		// header. Give the digits and rail their own space below it.
+		head, digits := b, b
+		head.Max.Y = b.Min.Y + min(b.Dy()/2, max(36, b.Dy()/3))
+		if head.Dy() < 31 && t.State != "active" && t.Value != "" {
+			t.Name, t.Value = t.Value, ""
+		}
+		r.tessEntityRow(head, t, p, card)
+		digits.Min.Y = head.Max.Y
 		ink := p.accent
 		if t.State == "paused" {
 			ink = p.sub
 		}
-		if f.Duration > 0 {
+		if f.Duration > 0 && t.State != "idle" {
 			bar := tessBand(b, 87, 94)
+			digits.Max.Y = bar.Min.Y - 2
 			w := int(float64(b.Dx()) * tessFrac(float64(left), 0, float64(f.Duration)))
 			r.roundFill(bar, float64(bar.Dy())/2, lerp(card, ink, .25), lerp(card, ink, .25))
 			if w > 0 {
@@ -118,9 +126,7 @@ func (r *paint) tessFace(box image.Rectangle, t tessera.Placed, p dashPal, card 
 				r.roundFill(bar, float64(min(w, bar.Dy()))/2, ink, ink)
 			}
 		}
-		if t.State == "paused" {
-			r.mdiIconIn("pause", image.Rect(b.Min.X, b.Min.Y, b.Min.X+b.Dy()/5, b.Min.Y+b.Dy()/5), 16, p.sub)
-		}
+		r.tessLine(digits, s, r.s(72), true, p.text)
 	case "screen.energy":
 		return r.tessEnergy(b, t, p, card, now), true
 	case "screen.energy_today", "screen.solar_today":

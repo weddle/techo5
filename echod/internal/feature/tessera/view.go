@@ -362,6 +362,11 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		}
 		if !pl.Gone {
 			pl.Face = faceOf(t, o)
+			// While a pause is pending, rem can still be the full preset
+			// from the running state. Wait for the new state's own times.
+			if holding && p.was != t.State && pl.Face != nil && pl.Face.Kind == "timer" {
+				pl.Face = nil
+			}
 			if domain(t.Entity) == "sun" && (o.Sub == "" || o.Sub == "auto") && (t.State == "above_horizon" || t.State == "below_horizon") {
 				if rise, set := pl.Face.SunTimes(pl.Clock24h); rise != "" && set != "" {
 					// Keep the reported state alongside local event times. The
@@ -742,7 +747,7 @@ func describe(t Tile, o options, lang string) Placed {
 	if !ok {
 		name = defaultIcon(d, state, a)
 		switch {
-		case d == "alarm_control_panel" && string(icon) == `"none"`:
+		case (d == "alarm_control_panel" || d == "timer") && string(icon) == `"none"`:
 			name = ""
 		case t.Entity == "screen.settings":
 			name = "cog"

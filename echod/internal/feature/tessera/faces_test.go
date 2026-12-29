@@ -24,7 +24,7 @@ func TestTesseraStructuredCards(t *testing.T) {
 		}
 	}
 	timer := faceOf(Tile{Entity: "timer.tea", State: "paused", X: raw(`{"dur":"0:10:00","rem":"0:04:02","end":2000000000}`)}, options{})
-	if timer == nil || timer.End != 0 || timer.Remaining != 242 || timer.Duration != 600 || durationSeconds("1:60:00") != 0 {
+	if timer == nil || timer.End != 0 || timer.Remaining != 242 || timer.Duration != 600 {
 		t.Fatal("paused timer changed with time")
 	}
 	power := faceOf(Tile{Entity: "screen.energy", X: raw(`{"h":2,"p":[0,480,0,0,0,480]}`)}, options{})
@@ -42,6 +42,62 @@ func TestTesseraStructuredCards(t *testing.T) {
 	hours := hours(raw(`{"hours":[{"t":"08:00","c":"cloudy","h":42},{"t":"09:00","c":"clear-night","h":0}]}`))
 	if len(hours) != 2 || hours[0].Name != "08:00" || hours[0].HasLow || !hours[1].HasHigh || hours[1].High != 0 {
 		t.Fatalf("hourly %+v", hours)
+	}
+}
+
+func TestTesseraTimerFields(t *testing.T) {
+	for _, tc := range []struct {
+		state, extras string
+		end           int64
+		remaining     int
+	}{
+		{"idle", `{"dur":"0:07:00","end":2000000000,"rem":"0:02:09"}`, 0, 420},
+		{"idle", `{"dur":"12:07:00"}`, 0, 43620},
+		{"active", `{"dur":"0:07:00","end":2000000000}`, 2000000000, 0},
+		{"paused", `{"rem":"0:02:09","end":2000000000}`, 0, 129},
+		{"paused", `{"rem":"0:00:00"}`, 0, 0},
+		{"active", `{"rem":"0:00:32","end":253402300800}`, 0, 32},
+		{"idle", `{"rem":"0:03:00"}`, 0, -1},
+		{"idle", `{"dur":"+1:02:03"}`, 0, -1},
+		{"idle", `{"dur":"0:7:0"}`, 0, -1},
+		{"idle", `{"dur":"0:60:00"}`, 0, -1},
+		{"idle", `{"dur":"0:00:00"}`, 0, -1},
+		{"paused", `{"rem":"oops","dur":"0:07:00"}`, 0, -1},
+		{"unavailable", `{"dur":"0:07:00"}`, 0, -1},
+	} {
+		f := faceOf(Tile{Entity: "timer.tea", State: tc.state, X: json.RawMessage(tc.extras)}, options{})
+		if tc.remaining < 0 {
+			if f != nil {
+				t.Errorf("%s %s invented a reading", tc.state, tc.extras)
+			}
+		} else if f == nil || f.Kind != "timer" || f.End != tc.end || f.Remaining != tc.remaining {
+			t.Errorf("%s %s gave %+v", tc.state, tc.extras, f)
+		}
+	}
+	tile := placedTile(0, 0, "", "timer.tea", "idle", `{}`)
+	tile.X = json.RawMessage(`{"dur":"0:07:00"}`)
+	tile.O = json.RawMessage(`{"icon":"none","sub":"text:Tea time"}`)
+	p := Place(&Layout{Begin: Begin{Pages: 1}, Pages: []Page{{}}, Tiles: []Tile{tile}}, 4, 3).Pages[0].Tiles[0]
+	if p.Icon != "" || p.Value != "Tea time" || p.Face != nil {
+		t.Errorf("explicit timer labels overwritten: %q %q %+v", p.Icon, p.Value, p.Face)
+	}
+}
+
+func TestTesseraTimerWaitsForReportedTime(t *testing.T) {
+	s := inputFixture(t, false, `"entity":"timer.tea","state":"active","a":{},"x":{"dur":"0:07:00","rem":"0:07:00","end":2000000000}`)
+	got := recordActions(s)
+	now := time.Now()
+	s.Tap(0, "timer.tea", now)
+	if p := s.View(now).Pages[0].Tiles[0]; p.State != "paused" || p.Feedback != ActionPending || p.Face != nil {
+		t.Error("pause preview reused the running timer's duration")
+	}
+	s.recv.Receive(packet(5, rev1, `"op":"state","i":0,"entity":"timer.tea","state":"paused","a":{},"x":{"rem":"0:02:09"}`))
+	if p := s.View(now).Pages[0].Tiles[0]; p.Feedback != ActionNone || p.Face == nil || p.Face.Remaining != 129 {
+		t.Error("did not show the reported remaining time")
+	}
+	s.recv.Receive(packet(6, rev1, `"op":"state","i":0,"entity":"timer.tea","state":"idle","a":{}`))
+	if p := s.View(now).Pages[0].Tiles[0]; p.Face != nil || len(got()) != 1 || got()[0].Service != "timer.pause" {
+		t.Error("stale time or unexpected call")
 	}
 }
 
