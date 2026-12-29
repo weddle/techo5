@@ -186,7 +186,7 @@ func (r *paint) robotMapPlaceholder(b image.Rectangle, ink color.RGBA) {
 	gap := min(12, h/16)
 	caption := min(66, max(34, h/4))
 	side := min(104, w*2/5, h-caption-gap)
-	if side >= 24 {
+	if side >= 18 {
 		mark := b
 		mark.Min.Y += (h - side - gap - caption) / 2
 		mark.Max.Y = mark.Min.Y + side
@@ -275,7 +275,10 @@ func (r *paint) robotRoom(b image.Rectangle, room tessera.VacuumRoom, order int,
 	if icon == "" {
 		icon = "floor-plan"
 	}
-	if b.Dy() < 54 {
+	// Keep a readable glyph above the name whenever the disc has
+	// room for it. The short map-and-rooms rows remain text only.
+	side := min(104, b.Dx()*3/4, b.Dy()-22)
+	if side < 30 {
 		name := room.Name
 		if order > 0 {
 			name = strconv.Itoa(order) + " · " + name
@@ -283,7 +286,6 @@ func (r *paint) robotRoom(b image.Rectangle, room tessera.VacuumRoom, order int,
 		r.robotOption(b, name, "", order > 0, pal, card)
 		return
 	}
-	side := min(104, b.Dx()*3/4, b.Dy()-22)
 	labelH := min(36, max(18, side/2))
 	side = min(side, b.Dy()-labelH)
 	x := (b.Min.X + b.Max.X - side) / 2
