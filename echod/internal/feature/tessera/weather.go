@@ -3,6 +3,7 @@ package tessera
 import (
 	"encoding/json"
 	"strconv"
+	"strings"
 )
 
 // A standard tile and a sky tile can still receive both forecasts.
@@ -10,21 +11,22 @@ import (
 type WeatherCard struct {
 	Daily, Hours []Day
 	Readings     []WeatherReading
+	RainUnit     string
 }
 
 type WeatherReading struct {
 	Icon, Value string
 }
 
-func weatherCard(x json.RawMessage, a map[string]any, numbers NumberFormat) *WeatherCard {
-	w := &WeatherCard{}
+func weatherCard(x json.RawMessage, a map[string]any, numbers NumberFormat, lang string) *WeatherCard {
+	w := &WeatherCard{RainUnit: strings.TrimSpace(str(a, "precipitation_unit"))}
 	if len(x) != 0 {
 		var data struct{ Days, Hours []dayWire }
 		if json.Unmarshal(x, &data) == nil {
-			w.Daily, w.Hours = forecast(data.Days, false), forecast(data.Hours, true)
+			w.Daily, w.Hours = forecast(data.Days, false, lang), forecast(data.Hours, true, lang)
 		} else {
 			// A malformed range must not hide the other one.
-			w.Daily, w.Hours = days(x), hours(x)
+			w.Daily, w.Hours = days(x, lang), hours(x)
 		}
 	}
 	// Units follow the originating weather service, including °F and

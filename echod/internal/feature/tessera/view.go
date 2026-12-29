@@ -151,7 +151,8 @@ type Placed struct {
 	PluginData         map[string]any
 }
 
-// Day is a day of a forecast: its short name, its weather and its icon, and its high and low.
+// Day is one entry in the daily or hourly forecast. HourOffset counts
+// civil hours from the sender's midnight, including crossings into later days.
 type Day struct {
 	Name, Condition string
 	Icon            string // an mdi name
@@ -159,6 +160,10 @@ type Day struct {
 	HasHigh, HasLow bool
 	Chance          float64
 	HasChance       bool
+	Rain            float64
+	HasRain         bool
+	HourOffset      int
+	HasOffset       bool
 }
 
 // Level is a tile's level: what it is now and how far it goes.
@@ -732,7 +737,7 @@ func describe(t Tile, o options, lang string) Placed {
 	// standard, sky and watch tiles keep their chosen appearance. Layouts
 	// predating the display option still get their days on larger tiles.
 	if d == "weather" && !p.Gone {
-		p.Weather = weatherCard(t.X, a, numbers)
+		p.Weather = weatherCard(t.X, a, numbers, lang)
 		if o.Display == "" || o.Display == "forecast" || o.Display == "hourly" {
 			p.Days = p.Weather.Daily
 			if h := p.Weather.Hours; o.Display == "hourly" && (len(h) >= 2 || len(h) == 1 && len(p.Days) == 0) {
@@ -1269,8 +1274,8 @@ func coverMark(a, x map[string]any) string {
 	return ""
 }
 
-// dayWire is a day of a weather tile's forecast as the extras carry it: its short name, its condition,
-// its high and its low.
+// New optional fields can be absent on older senders. Ignore a malformed
+// weekday, hour offset or precipitation amount without losing temperatures.
 type dayWire struct {
 	D string   `json:"d"`
 	T string   `json:"t"`
@@ -1278,6 +1283,9 @@ type dayWire struct {
 	H *float64 `json:"h"`
 	L *float64 `json:"l"`
 	P *float64 `json:"p"`
+	W any      `json:"w"`
+	O any      `json:"o"`
+	R any      `json:"r"`
 }
 
 // graph is a history's values, NaN for those that are null or not a number; none unless at least two
@@ -1304,14 +1312,14 @@ func graph(raw json.RawMessage) []float64 {
 }
 
 // days is the forecast in a weather tile's extras, as many days as came.
-func days(raw json.RawMessage) []Day {
+func days(raw json.RawMessage, lang string) []Day {
 	var x struct {
 		Days []dayWire `json:"days"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &x) != nil {
 		return nil
 	}
-	return forecast(x.Days, false)
+	return forecast(x.Days, false, lang)
 }
 
 func hours(raw json.RawMessage) []Day {
@@ -1319,15 +1327,27 @@ func hours(raw json.RawMessage) []Day {
 	if json.Unmarshal(raw, &x) != nil {
 		return nil
 	}
-	return forecast(x.Hours, true)
+	return forecast(x.Hours, true, "")
 }
 
-func forecast(items []dayWire, hourly bool) []Day {
+func forecast(items []dayWire, hourly bool, lang string) []Day {
 	var out []Day
 	for _, w := range items {
 		d := Day{Name: w.D, Condition: w.C, Icon: weatherIcon(w.C)}
 		if hourly {
 			d.Name = w.T
+			// The first running hour can still be yesterday's 23:00.
+			// This is already HA's wall clock, independent of the panel zone.
+			if o, ok := w.O.(float64); ok && o >= -1 && o < 7*24 && math.Trunc(o) == o {
+				d.HourOffset, d.HasOffset = int(o), true
+				d.Name = fmt.Sprintf("%02d:00", (d.HourOffset+24)%24)
+			}
+			if d.Name == "" {
+				continue
+			}
+		} else if n, ok := w.W.(float64); ok && n >= 0 && n <= 6 && math.Trunc(n) == n {
+			// Anchor the weekday on a Sunday solely for the locale lookup.
+			d.Name = locale.ShortWeekday(time.Date(2000, 1, 2+int(n), 0, 0, 0, 0, time.UTC), lang)
 		}
 		if w.H != nil {
 			d.High, d.HasHigh = *w.H, true
@@ -1338,7 +1358,10 @@ func forecast(items []dayWire, hourly bool) []Day {
 		if w.P != nil && *w.P >= 0 && *w.P <= 100 {
 			d.Chance, d.HasChance = *w.P, true
 		}
-		if d.Condition != "" || d.HasHigh || d.HasLow || d.HasChance {
+		if rain, ok := w.R.(float64); ok && rain >= 0 {
+			d.Rain, d.HasRain = rain, true
+		}
+		if d.Condition != "" || d.HasHigh || d.HasLow || d.HasChance || d.HasRain {
 			if out == nil {
 				out = make([]Day, 0, len(items))
 			}
