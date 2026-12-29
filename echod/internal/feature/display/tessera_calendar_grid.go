@@ -51,7 +51,7 @@ func (g *tessCalendar) dayCell(b image.Rectangle, day int, month, selectOnly boo
 		line.Max.Y = line.Min.Y + line.Dy()/2
 		e := g.a.Events[first]
 		title := image.Rect(b.Min.X+4, line.Max.Y, b.Max.X-4, b.Max.Y-12)
-		g.tessLine(title, g.title(e), min(21, title.Dy()*3/4), false, g.source(e.Source))
+		g.tessLine(title, calendarTitle(&e), min(21, title.Dy()*3/4), false, g.source(e.Source))
 	}
 	if day == g.today {
 		ink = tessLegible(swatches["red"], bg, g.pal)
@@ -113,33 +113,42 @@ func (g *tessCalendar) month(b image.Rectangle) {
 	}
 }
 
-// The native calendar's pure layout function separates concurrent events.
-// Its input is built only from this tile. A calendar index is carried as
-// the local row number, without passing names to any calendar service.
 func (g *tessCalendar) week(b image.Rectangle) {
 	start := g.weekStart()
 	head := b
 	head.Max.Y = b.Min.Y + min(68, max(30, b.Dy()/9))
-	if b.Dx() < 550 || b.Dy() < 235 {
-		g.dayStrip(head, start)
-		b.Min.Y = head.Max.Y + g.gap
+	compact := b.Dx() < 550 || b.Dy() < 235
+	if !compact {
+		head.Min.X += min(80, b.Dx()/10)
+	}
+	g.dayStrip(head, start)
+	b.Min.Y = head.Max.Y + g.gap
+	if compact {
 		g.list(b, false)
 		return
 	}
+	g.timeGrid(b, start, 7)
+}
+
+// A week can defer crowded appointments to the individual day. The day
+// itself must fit every appointment or use the paged list. Plan the blocks
+// before painting or registering any controls, using only local row numbers.
+func (g *tessCalendar) timeGrid(b image.Rectangle, start, days int) bool {
+	single := days == 1
 	var events []hass.Event
 	var above [7][]int
 	bands := 0
 	first, last := 24, 0
-	inWeek := g.today >= start && g.today < start+7
-	if inWeek {
+	today := g.today >= start && g.today < start+days
+	if today {
 		first, last = max(0, g.minute/60-1), min(24, g.minute/60+2)
 	}
 	for i, e := range g.a.Events {
-		if g.hidden(e) || e.End <= start*1440 || e.Start >= (start+7)*1440 {
+		if g.hidden(e) || e.End <= start*1440 || e.Start >= (start+days)*1440 {
 			continue
 		}
 		if e.AllDay || e.End-e.Start >= 1440 {
-			for j := range above {
+			for j := range days {
 				day := start + j
 				if e.Start < (day+1)*1440 && e.End > day*1440 {
 					above[j] = append(above[j], i)
@@ -149,6 +158,11 @@ func (g *tessCalendar) week(b image.Rectangle) {
 			continue
 		}
 		events = append(events, hass.Event{Calendar: strconv.Itoa(i), Start: g.when(e.Start), End: g.when(e.End)})
+		if single {
+			first = min(first, max(0, e.Start-start*1440)/60)
+			last = max(last, (min(1440, e.End-start*1440)+59)/60)
+			continue
+		}
 		if !sameDay(g.when(e.Start), g.when(e.End-1)) {
 			// layoutDay clips both sides of a short overnight event.
 			first, last = 0, 24
@@ -159,13 +173,18 @@ func (g *tessCalendar) week(b image.Rectangle) {
 	}
 	first, last = agendaHours(first, last, g.a.Settings.Hours)
 	axis := min(80, b.Dx()/10)
-	head.Min.X += axis
-	g.dayStrip(head, start)
-	b.Min.Y = head.Max.Y + g.gap
+	if single {
+		if len(events) == 0 || bands > 3 {
+			return false
+		}
+		axis = 80
+	}
 	b.Min.X += axis
 	band := b
 	if bands > 0 {
-		bands = min(bands, max(1, min(3, b.Dy()/125)))
+		if !single {
+			bands = min(bands, max(1, min(3, b.Dy()/125)))
+		}
 		band.Max.Y = band.Min.Y + bands*max(28, min(42, b.Dy()/14))
 		b.Min.Y = band.Max.Y + g.gap
 	}
@@ -173,11 +192,52 @@ func (g *tessCalendar) week(b image.Rectangle) {
 	body.Min.Y += 10
 	body.Max.Y -= 5
 	step := float64(body.Dy()) / float64(last-first)
+	if single && step < 16 {
+		return false
+	}
 	y := func(h float64) int { return body.Min.Y + int((h-float64(first))*step) }
+	type slot struct {
+		index int
+		box   image.Rectangle
+	}
+	var slots []slot
+	for j := range days {
+		day := start + j
+		if day < g.a.First || day > g.a.Last {
+			continue
+		}
+		x0, x1 := b.Min.X+j*b.Dx()/days, b.Min.X+(j+1)*b.Dx()/days
+		date := g.date(day)
+		for _, e := range layoutDay(events, date, 27/step) {
+			if single {
+				// The shared layout expands very short appointments when
+				// assigning columns. Keep their real start on the day axis.
+				e.s0 = max(0, e.ev.Start.Sub(date).Hours())
+				e.s1 = min(24, e.ev.End.Sub(date).Hours())
+				if e.s0 < float64(first) || e.s1 > float64(last) {
+					return false
+				}
+			}
+			if e.s1 <= float64(first) || e.s0 >= float64(last) {
+				continue
+			}
+			left, right := x0+e.col*(x1-x0)/e.cols, x0+(e.col+1)*(x1-x0)/e.cols
+			top := max(body.Min.Y, y(e.s0))
+			bottom := min(body.Max.Y, max(y(e.s1)-1, top+24))
+			if single && (bottom-top < 24 || right-left < 160 || bottom-top < 46 && right-left < 285) {
+				return false
+			}
+			if bottom-top < 24 || right-left < 28 {
+				continue
+			}
+			i, _ := strconv.Atoi(e.ev.Calendar)
+			slots = append(slots, slot{i, image.Rect(left+2, top, right-2, bottom)})
+		}
+	}
 	ink := lerp(g.pal.card, g.pal.sub, .19)
 	g.fillRect(b, g.pal.card)
 	stride := 1 + int(23/step)
-	marker := inWeek && g.minute >= first*60 && g.minute < last*60
+	marker := today && g.minute >= first*60 && g.minute < last*60
 	row := y(float64(g.minute) / 60)
 	for h := first; h < last; h++ {
 		at := y(float64(h))
@@ -190,9 +250,9 @@ func (g *tessCalendar) week(b image.Rectangle) {
 		// Keep the time guide behind titles, including overlapping events.
 		g.fillRect(image.Rect(b.Min.X, row, b.Max.X, row+1), tessLegible(swatches["red"], g.pal.card, g.pal))
 	}
-	for j := range 7 {
+	for j := range days {
 		day := start + j
-		x0, x1 := b.Min.X+j*b.Dx()/7, b.Min.X+(j+1)*b.Dx()/7
+		x0, x1 := b.Min.X+j*b.Dx()/days, b.Min.X+(j+1)*b.Dx()/days
 		g.fillRect(image.Rect(x0, b.Min.Y, x0+1, b.Max.Y), ink)
 		if day < g.a.First || day > g.a.Last {
 			continue
@@ -206,30 +266,19 @@ func (g *tessCalendar) week(b image.Rectangle) {
 				g.entry(above[j][row], slot)
 			}
 		}
-		for _, e := range layoutDay(events, g.date(day), 27/step) {
-			if e.s1 <= float64(first) || e.s0 >= float64(last) {
-				continue
-			}
-			i, _ := strconv.Atoi(e.ev.Calendar)
-			left, right := x0+e.col*(x1-x0)/e.cols, x0+(e.col+1)*(x1-x0)/e.cols
-			top := max(body.Min.Y, y(e.s0))
-			bottom := min(body.Max.Y, max(y(e.s1)-1, top+24))
-			// A tiny sliver or dense overlap is accessible through the
-			// day heading. Never expand a key over another appointment.
-			if bottom-top < 24 || right-left < 28 {
-				continue
-			}
-			g.entry(i, image.Rect(left+2, top, right-2, bottom))
-		}
 	}
 	if marker {
-		x := b.Min.X + (g.today-start)*b.Dx()/7
+		x := b.Min.X + (g.today-start)*b.Dx()/days
 		now := tessLegible(swatches["red"], g.pal.card, g.pal)
 		g.aaDisc(float64(x+4), float64(row), 4, now)
 		label := image.Rect(b.Min.X-axis, row-12, b.Min.X, row+12)
 		g.roundFill(label, 10, now, now)
 		g.tessLine(label, tessTime(g.when(g.minute), g.p.Tile.Clock24h), 18, true, g.pal.bg)
 	}
+	for _, block := range slots {
+		g.entry(block.index, block.box)
+	}
+	return true
 }
 
 // Fit a readable working day around the appointments and current time.

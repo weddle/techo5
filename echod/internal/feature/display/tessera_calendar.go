@@ -90,7 +90,9 @@ func (c *tessInfo) calendarCard(now time.Time) {
 			g.dayStrip(head, g.weekStart())
 			b.Min.Y = head.Max.Y + c.gap
 		}
-		g.list(b, false)
+		if b.Dx() < 360 || b.Dy() < 195 || g.a.Incomplete || g.a.More > 0 || !g.timeGrid(b, g.day, 1) {
+			g.list(b, false)
+		}
 	}
 }
 
@@ -183,12 +185,6 @@ func (g *tessCalendar) source(index int) color.RGBA {
 	}
 	return g.pal.accent
 }
-func (g *tessCalendar) title(e tessera.Event) string {
-	if e.Private || e.Title == "" {
-		return "•••"
-	}
-	return e.Title
-}
 func (g *tessCalendar) times(e tessera.Event) string {
 	if e.AllDay {
 		return locale.AllDay(screenLang())
@@ -216,10 +212,17 @@ func (g *tessCalendar) entry(i int, b image.Rectangle) {
 	if !e.AllDay && b.Dy() >= 46 && b.Dx() >= 110 {
 		g.tessLabel(tessBand(b, 50, 98), g.times(e), min(24, b.Dy()*2/5), false, tessLegible(ink, bg, g.pal), false)
 		b = tessBand(b, 2, 50)
+	} else if !e.AllDay && b.Dx() >= 240 {
+		// A short block still needs exact times, especially when its
+		// minimum touch height is longer than the appointment.
+		clock := b
+		clock.Min.X = b.Max.X - min(260, b.Dx()/2)
+		g.tessLine(clock, g.times(e), min(20, b.Dy()*2/3), false, tessLegible(ink, bg, g.pal))
+		b.Max.X = clock.Min.X - g.gap
 	}
 	// Keep complete words together. Fall back to one abbreviated line
 	// if an individual word is wider than the appointment.
-	title := g.title(e)
+	title := calendarTitle(&e)
 	if b.Dy() >= 38 && b.Dx() >= 42 && strings.Contains(title, " ") {
 		for _, size := range []int{22, 20, 18, 16, 14} {
 			face := g.textFacePx(true, size)
@@ -263,6 +266,9 @@ func (g *tessCalendar) list(b image.Rectangle, next bool) {
 		if next {
 			s = locale.NothingSoon(screenLang())
 		}
+		if g.a.Incomplete || next && (g.today < g.a.First || g.today > g.a.Last) {
+			s = tr("tessera_unavailable")
+		}
 		if g.a.More > 0 || g.p.Calendar.Hidden != 0 {
 			s = "—"
 		}
@@ -292,7 +298,7 @@ func (g *tessCalendar) details(b image.Rectangle, e tessera.Event) {
 	if last := g.when(e.End - 1); !sameDay(last, g.when(e.Start)) {
 		date += " – " + locale.ShortDate(last, screenLang())
 	}
-	lines := []string{g.title(e), date + " · " + g.times(e)}
+	lines := []string{calendarTitle(&e), date + " · " + g.times(e)}
 	if e.Source < len(g.a.Sources) {
 		lines = append(lines, g.a.Sources[e.Source].Name)
 	}
