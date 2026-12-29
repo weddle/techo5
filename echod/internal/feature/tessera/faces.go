@@ -38,6 +38,16 @@ type Air struct {
 type Window struct {
 	Kind, Closes, Fabric string
 	Position, Tilt       float64
+	MiddleOpen           bool
+}
+
+// SlatOpening maps the motor's reported position to its visible opening.
+// Commands still use the original motor percentage in either orientation.
+func (w *Window) SlatOpening(v float64) float64 {
+	if w.MiddleOpen {
+		return 100 - math.Abs(2*v-100)
+	}
+	return v
 }
 
 func coverWindow(t Tile, o options) *Face {
@@ -47,31 +57,17 @@ func coverWindow(t Tile, o options) *Face {
 	if !hasPosition && !hasTilt {
 		return nil
 	}
-	if !hasPosition {
-		position = 0
+	kind, closes := coverDesign(a, o)
+	if hasTilt && (!hasPosition || o.Controls == "tilt") {
+		kind, closes, position = "blind", "top", 0
 	}
-	if !hasTilt {
-		tilt = -1
-	} else if o.TiltOpen == "50" {
-		tilt = 100 - math.Abs(2*tilt-100)
-	}
-	kind, closes := o.CoverKind, o.Closes
-	if kind == "" || kind == "auto" {
-		kind = str(a, "device_class")
-	}
-	if closes == "" || closes == "auto" {
-		switch kind {
-		case "curtain":
-			closes = "sides"
-		case "gate":
-			closes = "left"
-		default:
-			closes = "top"
-		}
+	window := &Window{Kind: kind, Closes: closes, Fabric: o.Fabric, Position: position, Tilt: -1, MiddleOpen: o.TiltOpen == "50"}
+	if hasTilt {
+		window.Tilt = window.SlatOpening(tilt)
 	}
 	var x struct{ Rise, Set string }
 	_ = json.Unmarshal(t.X, &x)
-	return &Face{Kind: "window", Style: o.CoverLook, Rise: x.Rise, Set: x.Set, Window: &Window{Kind: kind, Closes: closes, Fabric: o.Fabric, Position: position, Tilt: tilt}}
+	return &Face{Kind: "window", Style: o.CoverLook, Rise: x.Rise, Set: x.Set, Window: window}
 }
 
 type Meter struct {

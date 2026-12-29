@@ -1,0 +1,129 @@
+package tessera
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+)
+
+func TestCoverRowsEndpointKeys(t *testing.T) {
+	now, got := time.Now(), calls(t)
+	for _, tc := range []struct {
+		state, a, id  string
+		disabled, lit bool
+	}{
+		{"open", `{"current_position":100}`, "open", true, false},
+		{"open", `{}`, "open", true, false},
+		{"open", `{"current_position":42}`, "open", false, false},
+		{"closed", `{"current_position":0}`, "close", true, false},
+		{"closed", `{}`, "close", true, false},
+		{"open", `{"assumed_state":true,"current_position":100}`, "open", false, false},
+		{"closed", `{"assumed_state":true,"current_position":0}`, "close", false, false},
+		{"closing", `{"current_position":100}`, "open", false, false},
+		{"opening", `{"current_position":0}`, "close", false, false},
+		{"opening", `{"current_position":55}`, "open", false, true},
+		{"closing", `{"current_position":55}`, "close", false, true},
+		{"unknown", `{}`, "open", false, false},
+	} {
+		s := screenOf(t, [5]string{"cover.shade", tc.state, tc.a, `{"controls":"buttons_tilt"}`, ""})
+		keys := s.View(now).Pages[0].Tiles[0].Keys["buttons"]
+		n := 0
+		if tc.id == "close" {
+			n = 2
+		}
+		if len(keys) != 3 || keys[n].ID != tc.id || keys[n].Disabled != tc.disabled || keys[n].Lit != tc.lit {
+			t.Fatalf("%s %s: %+v", tc.state, tc.a, keys)
+		}
+		before := len(got())
+		s.Control(0, "cover.shade", tc.id, now)
+		if sent := got()[before:]; tc.disabled && len(sent) > 0 || !tc.disabled && (len(sent) != 1 || sent[0].Service != "cover."+tc.id+"_cover") {
+			t.Errorf("%s %s %s: %+v", tc.state, tc.a, tc.id, sent)
+		}
+	}
+}
+
+func TestCoverRowsUseCurrentFeatureBits(t *testing.T) {
+	now, got := time.Now(), calls(t)
+	s := screenOf(t, [5]string{"cover.slats", "open", `{"current_tilt_position":35,"current_position":60,"supported_features":255}`, `{"controls":"buttons_tilt","tilt_open":"50"}`, ""})
+	old := current.Swap(s)
+	t.Cleanup(func() { current.Store(old) })
+	tile := func() Placed { return s.View(now).Pages[0].Tiles[0] }
+	p := tile()
+	if p.Tilt == nil || p.Tilt.Value != 35 || p.Face.Window.Tilt != 70 || len(p.Keys["tilt"]) != 0 || len(p.Keys["tilt-buttons"]) != 3 {
+		t.Fatal("the combined row should draw a motor percentage and keep slat keys on the panel")
+	}
+	s.Control(0, p.Entity, "tilt-stop", now)
+	if len(got()) != 0 || !OpenPanel(0, p.Entity, rev1) {
+		t.Fatal("slat stop must be a panel action when a slider is visible")
+	}
+	s.Control(0, p.Entity, "tilt-stop", now)
+	s.adjust(0, p.Entity, "tilt", 50, now)
+	if c := got(); len(c) != 2 || c[0].Service != "cover.stop_cover_tilt" || c[1].Service != "cover.set_cover_tilt_position" || c[1].Templates["tilt_position"] != "{{ 50 }}" {
+		t.Fatalf("unexpected slat calls: %+v", c)
+	}
+	if p := tile(); p.Tilt.Value != 50 || p.Face.Window.Tilt != 100 || !p.Keys["tilt-buttons"][0].Disabled {
+		t.Fatal("a motor open at fifty percent should show its slats fully open")
+	}
+	PanelNav(0, p.Entity, rev1, "panel-close")
+	set := func(a string) { s.recv.with(func(l *Layout) { l.Tiles[0].A = json.RawMessage(a) }) }
+	set(`{"current_tilt_position":100,"supported_features":112}`)
+	if p := tile(); p.Tilt != nil || p.Level != nil || len(p.Keys["tilt"]) != 3 || !p.Keys["tilt"][2].Disabled || p.Face.Window.Kind != "blind" {
+		t.Fatal("key-only blind should expose its slats and respect a second closed end")
+	}
+	s.Control(0, p.Entity, "tilt-close", now)
+	s.adjust(0, p.Entity, "tilt", 25, now)
+	s.Control(0, p.Entity, "tilt-open", now)
+	set(`{"current_tilt_position":50,"current_position":40,"supported_features":0}`)
+	s.Control(0, p.Entity, "tilt-open", now)
+	s.Control(0, p.Entity, "open", now)
+	s.adjust(0, p.Entity, "position", 50, now)
+	s.adjust(0, p.Entity, "tilt", 50, now)
+	if OpenPanel(0, p.Entity, rev1) {
+		t.Fatal("zero supported features should not produce an empty sheet")
+	}
+	set(`{"current_tilt_position":35}`)
+	s.adjust(0, p.Entity, "tilt", 50, now)
+	if c := got(); len(c) != 3 || c[2].Service != "cover.open_cover_tilt" {
+		t.Fatalf("stale or unsupported controls sent an action: %+v", c)
+	}
+}
+
+func TestCoverRowsProtectRealAccessCovers(t *testing.T) {
+	now, got := time.Now(), calls(t)
+	for _, class := range []string{"garage", "garage_door", "gate", "door"} {
+		a := `{"device_class":"` + class + `","current_position":0,"current_tilt_position":35,"supported_features":255}`
+		s := screenOf(t, [5]string{"cover.entry", "closed", a, `{"controls":"buttons_tilt","cover_kind":"blind"}`, ""})
+		p := s.View(now).Pages[0].Tiles[0]
+		if p.Tilt != nil || p.Level != nil || len(p.Keys["tilt"]) != 0 || len(p.Keys["tilt-buttons"]) != 0 {
+			t.Fatal("a visual override must not enable access-cover sliders")
+		}
+		before := len(got())
+		s.adjust(0, p.Entity, "tilt", 80, now)
+		s.adjust(0, p.Entity, "position", 80, now)
+		s.Control(0, p.Entity, "tilt-open", now)
+		s.Control(0, p.Entity, "open", now)
+		if len(got()) != before || !s.View(now).Pages[0].Tiles[0].Confirm {
+			t.Fatal("first open did not wait for confirmation")
+		}
+		s.Control(0, p.Entity, "open", now)
+		if c := got()[before:]; len(c) != 1 || c[0].Service != "cover.open_cover" {
+			t.Fatalf("wrong confirmed call: %+v", c)
+		}
+	}
+}
+
+func TestCoverRowsFollowFabricDirection(t *testing.T) {
+	for _, tc := range []struct{ kind, closes, open, close string }{
+		{"blind", "", "arrow-up", "arrow-down"},
+		{"blind", "bottom", "arrow-down", "arrow-up"},
+		{"awning", "", "arrow-down", "arrow-up"},
+		{"gate", "", "arrow-left", "arrow-right"},
+		{"curtain", "right", "arrow-right", "arrow-left"},
+		{"curtain", "", "arrow-expand-horizontal", "arrow-collapse-horizontal"},
+	} {
+		open, close := coverArrows(map[string]any{"device_class": tc.kind}, options{Closes: tc.closes})
+		if open != tc.open || close != tc.close {
+			t.Errorf("%s %s arrows %s and %s", tc.kind, tc.closes, open, close)
+		}
+	}
+}

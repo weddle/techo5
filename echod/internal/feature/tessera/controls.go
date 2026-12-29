@@ -14,7 +14,7 @@ type Choice struct{ Value, Label string }
 type ControlKey struct {
 	ID, Icon      string
 	Position      int // keypad position, including empty keys
-	Lit           bool
+	Lit, Disabled bool
 	service, next string
 }
 
@@ -132,32 +132,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		}
 		p.Commands = remoteCommands(attrs(t.X)["keys"])
 	case "cover":
-		for _, btn := range []struct {
-			bit      int
-			id, icon string
-		}{
-			{coverOpen, "open", "arrow-up"}, {coverStop, "stop", "stop"}, {coverClose, "close", "arrow-down"},
-		} {
-			if feature(a, btn.bit, true) {
-				// These use the dedicated guard-aware handler in screen.go.
-				p.addKey("buttons", btn.id, btn.icon, "", "", false)
-			}
-		}
-		if !accessCover(a) {
-			if v, ok := num(a, "current_tilt_position"); ok && feature(a, coverTiltPosition, true) {
-				p.Tilt = &Level{Kind: "tilt", Value: v, Min: 0, Max: 100, Step: 1}
-			} else {
-				if feature(a, coverTiltOpen, false) {
-					p.addKey("tilt", "tilt-open", "chevron-double-up", "cover.open_cover_tilt", "", false)
-				}
-				if feature(a, coverTiltStop, false) {
-					p.addKey("tilt", "tilt-stop", "stop", "cover.stop_cover_tilt", "", false)
-				}
-				if feature(a, coverTiltClose, false) {
-					p.addKey("tilt", "tilt-close", "chevron-double-down", "cover.close_cover_tilt", "", false)
-				}
-			}
-		}
+		p.coverControls(t, o, a)
 	case "timer":
 		switch t.State {
 		case "active":
@@ -254,7 +229,13 @@ func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what str
 	}
 	for _, row := range p.Controls {
 		for _, key := range p.Keys[row] {
-			if key.ID != what || key.service == "" {
+			if key.ID != what {
+				continue
+			}
+			if key.Disabled {
+				return true
+			}
+			if key.service == "" {
 				continue
 			}
 			call(key.service, nil, key.next)

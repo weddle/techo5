@@ -29,7 +29,7 @@ func TestTesseraPanelSizes(t *testing.T) {
 	remote := tessOneControl("remote.tv", "on", `{"supported_features":4,"activity_list":["TV","Music","Radio","News","Sports"],"current_activity":"TV"}`, `{"tap":"detail"}`, `{"keys":["UP","DOWN","LEFT","RIGHT","ENTER","BACK","HOME","PLAY","VOL_UP","VOL_DOWN","MUTE"]}`)
 	choices := tessOneControl("input_select.source", "HDMI1", `{"options":["HDMI1","HDMI2","USB","TV","HDMI3","HDMI4","Music","Phone"]}`, `{}`, `{"ol":["Console","Cable","USB","TV","Theatre","Game","Listen","Stream"]}`)
 	humidity := tessOneControl("humidifier.bedroom", "on", `{"humidity":55,"mode":"eco","available_modes":["eco","night","quiet","normal","dry","boost","auto"],"supported_features":1}`, `{}`, "")
-	blinds := tessOneControl("cover.slats", "open", `{"current_position":90,"current_tilt_position":25,"supported_features":143}`, `{"tap":"detail"}`, "")
+	blinds := tessOneControl("cover.slats", "open", `{"current_position":90,"current_tilt_position":25,"supported_features":255}`, `{"tap":"detail"}`, "")
 	matrix := []struct {
 		layout *tessera.Layout
 		want   []string
@@ -37,7 +37,7 @@ func TestTesseraPanelSizes(t *testing.T) {
 		{remote, []string{"power", "command:UP", "command:MUTE", "command:ENTER", "activity:TV", "panel-next"}},
 		{choices, []string{"choice:HDMI1", "choice:HDMI2", "panel-next"}},
 		{humidity, []string{"mode:eco", "power", "up", "down", "slider:humidity", "panel-next"}},
-		{blinds, []string{"open", "close", "stop", "slider:position", "slider:tilt"}},
+		{blinds, []string{"open", "close", "stop", "slider:position", "slider:tilt", "tilt-open", "tilt-stop", "tilt-close"}},
 	}
 	for _, size := range []image.Point{{800, 480}, {1024, 600}, {960, 480}, {1280, 800}, {1920, 1080}, {800, 1280}, {768, 1280}} {
 		bounds := image.Rectangle{Max: size}
@@ -143,7 +143,7 @@ func TestTesseraCombinedControls(t *testing.T) {
 		want   []string
 	}{
 		{tessOneControl("media_player.den", "playing", `{"volume_level":0.3}`, `{"size":"square","controls":"volume_playback"}`, ""), []string{"volume", "prev", "play", "next"}},
-		{tessOneControl("cover.shade", "open", `{"current_position":50,"current_tilt_position":10}`, `{"size":"square","controls":"position_tilt"}`, ""), []string{"position", "tilt"}},
+		{tessOneControl("cover.shade", "open", `{"current_position":50,"current_tilt_position":10,"supported_features":132}`, `{"size":"square","controls":"position_tilt"}`, ""), []string{"position", "tilt"}},
 		{tessOneControl("input_number.gain", "10", `{"min":0,"max":20,"unit_of_measurement":"dB"}`, `{"size":"square","controls":"stepper"}`, ""), []string{"down", "up"}},
 		{tessOneControl("timer.pasta", "active", `{}`, `{"size":"square","controls":"buttons"}`, ""), []string{"pause", "cancel"}},
 	} {
@@ -211,5 +211,45 @@ func TestTesseraDriftCannotRetargetTile(t *testing.T) {
 	d.tessRelease(x, y+13)
 	if c := got(); len(c) != 1 || c[0].Service != "switch.toggle" {
 		t.Errorf("same tile gesture lost: %+v", c)
+	}
+}
+
+func TestTesseraCoverEndpointStaysInert(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	t.Cleanup(func() { tessera.Preview(nil, 0, 0) })
+	got := tessCalls(t)
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 960, 480)))
+	d := &Display{r: r, poke: make(chan struct{}, 1)}
+	draw := func(a, id string) dashTile {
+		t.Helper()
+		l := tessOneControl("cover.blind", "open", a, `{"controls":"buttons_tilt"}`, "")
+		tessera.Preview(l, 8, 4)
+		v, _ := tessera.Current()
+		r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
+		zones, _ := r.dash()
+		for _, z := range zones {
+			if z.ctl == id {
+				return z
+			}
+		}
+		t.Fatalf("missing %s", id)
+		return dashTile{}
+	}
+	const end = `{"device_class":"blind","current_position":100,"current_tilt_position":35,"supported_features":255}`
+	const mid = `{"device_class":"blind","current_position":40,"current_tilt_position":35,"supported_features":255}`
+	disabled := draw(end, "disabled:open")
+	pt := disabled.r.Min.Add(disabled.r.Max).Div(2)
+	d.tessTap(pt.X, pt.Y)
+	active := draw(mid, "open")
+	d.tessTapZone(&disabled)
+	draw(end, "disabled:open")
+	d.tessTapZone(&active)
+	if len(got()) != 0 {
+		t.Fatal("a disabled or stale key dispatched a service")
+	}
+	draw(mid, "open")
+	d.tessTap(pt.X, pt.Y)
+	if c := got(); len(c) != 1 || c[0].Service != "cover.open_cover" {
+		t.Fatalf("wrong live key: %+v", c)
 	}
 }

@@ -195,7 +195,7 @@ func (r *paint) tessWindow(a image.Rectangle, t tessera.Placed, p dashPal, card 
 		case "position":
 			position = adj.value
 		case "tilt":
-			tilt = adj.value
+			tilt = c.SlatOpening(adj.value)
 		}
 	}
 	closed := 1 - clamp01(position/100)

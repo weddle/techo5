@@ -809,7 +809,7 @@ func tessControlRows(t tessera.Placed) []string {
 		case row == "volume" && t.Volume < 0:
 		case row == "stepper" && len(t.Choices) == 0 && t.Level == nil:
 		case row == "tilt" && t.Tilt == nil && len(t.Keys[row]) == 0:
-		case (row == "toggle" || row == "run" || row == "buttons") && len(t.Keys[row]) == 0:
+		case (row == "toggle" || row == "run" || row == "buttons" || row == "tilt-buttons") && len(t.Keys[row]) == 0:
 		case row == "slider" && t.Level == nil:
 		case (row == "setpoint" || row == "brightness" || row == "position" || row == "speed") && t.Level == nil:
 		default:
@@ -828,23 +828,31 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		return dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: ctl}
 	}
 	key := lerp(card, pal.sub, 0.16)
-	button := func(at image.Rectangle, icon string, lit bool) {
+	button := func(at image.Rectangle, icon string, lit, disabled bool) {
 		c, ic := key, pal.text
-		if lit {
+		if disabled {
+			ic = lerp(key, pal.text, .38)
+		} else if lit {
 			c, ic = pal.accent, pal.bg
 		}
 		r.roundFill(at, float64(min(at.Dx(), at.Dy()))/2, c, c)
 		r.tessKeyIcon(icon, at, min(r.s(sc(28)), min(at.Dx(), at.Dy())*3/4), ic)
 	}
-	keys := func(icons, ctls []string, lit []bool) []dashTile {
-		gap := tessKeyGap(a, len(icons))
-		w := min((a.Dx()-gap*(len(icons)-1))/len(icons), a.Dy()*2)
-		x := a.Min.X + (a.Dx()-len(icons)*w-(len(icons)-1)*gap)/2
+	keys := func(list []tessera.ControlKey) []dashTile {
+		gap := tessKeyGap(a, len(list))
+		w := min((a.Dx()-gap*(len(list)-1))/len(list), a.Dy()*2)
+		x := a.Min.X + (a.Dx()-len(list)*w-(len(list)-1)*gap)/2
 		var zones []dashTile
-		for j := range icons {
+		for _, k := range list {
 			at := image.Rect(x, a.Min.Y, x+w, a.Max.Y)
-			button(at, icons[j], lit[j])
-			zones = append(zones, zone(at, ctls[j]))
+			button(at, k.Icon, k.Lit, k.Disabled)
+			id := k.ID
+			if k.Disabled {
+				// Consume this touch even if a new state enables the key
+				// before the finger lifts. Never fall through to the tile.
+				id = "disabled:" + id
+			}
+			zones = append(zones, zone(at, id))
 			x += w + gap
 		}
 		return zones
@@ -853,21 +861,13 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		return nil
 	}
 	if list := t.Keys[row]; len(list) > 0 {
-		icons, ctls, lit := make([]string, len(list)), make([]string, len(list)), make([]bool, len(list))
-		for i, key := range list {
-			icons[i], ctls[i], lit[i] = key.Icon, key.ID, key.Lit
-		}
-		return keys(icons, ctls, lit)
+		return keys(list)
 	}
 	switch row {
 	case "presets":
 		return r.tessPresetKeys(a, t, pal, card)
 	case "playback":
-		play := "play"
-		if t.On {
-			play = "pause"
-		}
-		return keys([]string{"skip-previous", play, "skip-next"}, []string{"prev", "play", "next"}, []bool{false, t.On, false})
+		return keys(newInlineRow(t, row).keys)
 	case "setpoint", "stepper":
 		// Kept together: the steps either side of the number, not at the far ends of a page.
 		if extra := a.Dx() - a.Dy()*7; extra > 0 {
@@ -878,12 +878,12 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 		prev, next := "down", "up"
 		var label string
 		if len(t.Choices) > 0 && row == "stepper" {
-			button(down, "chevron-left", false)
-			button(up, "chevron-right", false)
+			button(down, "chevron-left", false, false)
+			button(up, "chevron-right", false, false)
 			prev, next, label = tessChoiceStep(t)
 		} else if l := t.Level; l != nil {
-			button(down, "minus", false)
-			button(up, "plus", false)
+			button(down, "minus", false, false)
+			button(up, "plus", false, false)
 			v := l.Value
 			if adj.entity == t.Entity && adj.kind == l.Kind {
 				v = adj.value

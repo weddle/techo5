@@ -50,7 +50,10 @@ func panelRows(p Placed) []string {
 	case "remote":
 		return []string{"toggle", "activities", "remote"}
 	case "cover":
-		return []string{"buttons", "position", "tilt"}
+		if len(p.Keys["buttons"])+len(p.Keys["tilt"]) == 0 && p.Level == nil && p.Tilt == nil {
+			return nil
+		}
+		return []string{"buttons", "position", "tilt", "tilt-buttons"}
 	case "humidifier":
 		return []string{"toggle", "setpoint", "slider", "mode"}
 	case "water_heater":
