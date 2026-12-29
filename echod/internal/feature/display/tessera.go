@@ -1131,6 +1131,7 @@ func (d *Display) tessHold(x, y int) {
 	t := d.tileAt(x, y)
 	d.mu.Lock()
 	d.dashDrag.at, d.dashDrag.tile, d.dashDrag.down = image.Pt(x, y), t, true
+	d.tessHistoryTouch(t, x)
 	d.mu.Unlock()
 }
 
@@ -1144,6 +1145,9 @@ func (d *Display) tessMove(x, y int) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	dr := &d.dashDrag
+	if d.tessHistoryTouch(dr.tile, x) {
+		return
+	}
 	dx, dy := x-dr.at.X, y-dr.at.Y
 	if abs(dx) > holdStill || abs(dy) > holdStill {
 		dr.moved = true

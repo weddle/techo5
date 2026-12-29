@@ -39,7 +39,7 @@ func plan(t Tile, o options) tapPlan {
 		}
 		return tapPlan{}
 	case o.Tap == "detail":
-		return tapPlan{detail: hasSheet(d) || readable(t.Entity), local: d == "camera"}
+		return tapPlan{detail: hasSheet(d) || readable(t.Entity) || historyAllowed(t, o), local: d == "camera"}
 	case o.Tap == "toggle":
 		if canToggle(d) {
 			return tapPlan{call: component.Call{Service: d + ".toggle"}}
@@ -60,6 +60,10 @@ func plan(t Tile, o options) tapPlan {
 		return tapPlan{local: true}
 	case readable(t.Entity):
 		return tapPlan{detail: true}
+	case (d == "sensor" || d == "binary_sensor") && historyAllowed(t, o):
+		return tapPlan{detail: true}
+	case d == "person" && historyAllowed(t, o):
+		return tapPlan{local: true} // a hold opens history; never replace a map tap
 	case d == "select" || d == "input_select" || d == "input_number" || d == "number" || d == "humidifier" || d == "water_heater":
 		return tapPlan{detail: true}
 	case d == "remote" && (feature(attrs(t.A), remoteActivity, false) || len(attrs(t.X)) > 0 && attrs(t.X)["keys"] != nil):

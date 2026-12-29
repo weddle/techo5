@@ -264,9 +264,11 @@ type Receiver struct {
 
 	// changed hears every status, applied every layout that comes into force (it must not change it), and
 	// drawn every message that changed what the screen shows: a layout, a tile's state, a top bar, a title.
-	changed func(status string)
-	applied func(*Layout)
-	drawn   func()
+	changed     func(status string)
+	applied     func(*Layout)
+	drawn       func()
+	history     func([]byte, uint64) bool
+	historyView uint32
 
 	mu         sync.Mutex
 	status     string
@@ -612,6 +614,13 @@ func (r *Receiver) readPage(raw []byte, size int, bar bool) (Page, bool) {
 // apply takes a message of a session, and says the status it leaves and whether a layout is to be saved.
 func (r *Receiver) apply(env envelope, raw []byte) (string, bool) {
 	switch env.Op {
+	case "history":
+		// A late auxiliary reply must not invalidate the current layout
+		// or interrupt one that is still being transferred.
+		if r.history != nil && r.active != nil && r.active.Rev == env.Rev && r.pending == nil {
+			r.shown = r.history(raw, r.managerGrant(time.Now()))
+		}
+		return r.status, false
 	case "begin":
 		return r.begin(env, raw)
 	case "page":

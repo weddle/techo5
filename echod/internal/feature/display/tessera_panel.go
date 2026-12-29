@@ -69,11 +69,14 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	domain := tesseraDomain(t.Entity)
 	pad, gap := r.s(20), r.s(10)
 	picker := domain == "select" || domain == "input_select"
-	entry := picker || domain == "input_text" || domain == "text" || domain == "todo"
+	entry := picker || domain == "input_text" || domain == "text" || domain == "todo" || p.History != nil
 	header := r.s(64)
 	width := r.s(740)
 	if entry {
 		pad, gap, header, width = max(8, pad), max(5, gap), max(40, header), max(440, width)
+	}
+	if p.History != nil {
+		width = max(680, min(1440, r.w-2*pad))
 	}
 	w := min(r.w-2*pad, width)
 	left := (r.w - w) / 2
@@ -125,7 +128,7 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	key(image.Rect(left, pad, left+header, pad+header), back, "chevron-left", "", false)
 	start := left + header + 2*gap
 	titleEnd := right
-	if list := t.Keys["toggle"]; len(list) > 0 {
+	if list := t.Keys["toggle"]; len(list) > 0 && p.History == nil {
 		btn := list[0]
 		key(image.Rect(right-header, pad, right, pad+header), btn.ID, btn.Icon, "", btn.Lit)
 		titleEnd -= header + 2*gap
@@ -139,6 +142,9 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		titleEnd -= header + 2*gap
 	}
 	title, subtitle := t.Name, t.Value
+	if p.History != nil {
+		subtitle = historyReading(t, p.History, adj)
+	}
 	if t.Face != nil && t.Face.Document != nil && domain != "todo" {
 		subtitle = ""
 	}
@@ -160,6 +166,15 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		}
 	}
 
+	if p.History != nil {
+		rest := r.tessHistory(image.Rect(left, pad+header+gap, right, r.h-pad), t, p.History, pal, adj, key)
+		for i := range rest {
+			rest[i].tessRev = rev
+			rest[i].tessPanel = true
+		}
+		r.setDash(append(zones, rest...), r.h)
+		return
+	}
 	if p.Editor != nil {
 		r.tessEditor(p.Editor, pad+header+gap, pal, domain == "todo", key)
 		r.setDash(zones, r.h)

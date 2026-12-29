@@ -101,7 +101,11 @@ var current atomic.Pointer[Screen]
 
 // newScreen is the screen for recv's layouts on a grid of g.
 func newScreen(recv *Receiver, g grid) *Screen {
-	return &Screen{recv: recv, grid: g, held: map[int]pending{}}
+	s := &Screen{recv: recv, grid: g, held: map[int]pending{}}
+	recv.mu.Lock()
+	recv.history = s.receiveHistory
+	recv.mu.Unlock()
+	return s
 }
 
 // Current is the layout to draw, and false when the Tessera screen is off. On, with no layout yet, it
@@ -177,7 +181,7 @@ func (s *Screen) View(now time.Time) View {
 	s.mu.Unlock()
 	var v View
 	s.recv.with(func(l *Layout) { v = liveView(l, s.grid, now, held, s.recv.managerGrant(now)) })
-	s.panelView(&v)
+	s.panelView(&v, now)
 	return v
 }
 

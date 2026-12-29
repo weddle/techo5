@@ -168,6 +168,8 @@ type options struct {
 	Inline     string          `json:"inline"`
 	Guard      string          `json:"guard"`
 	Controls   string          `json:"controls"`
+	// A sensor graph and its history panel can share the initial range.
+	HistoryHours int `json:"history_hours"`
 	// How a camera's tile shows its picture: display live (else its icon), fit contain (the whole
 	// picture, else it fills the tile), overlay none (no name on it), refresh (seconds between pictures).
 	Display   string `json:"display"`

@@ -9,6 +9,7 @@ type Panel struct {
 	Page             int
 	CanEdit, CanTick bool
 	Editor           *Editor
+	History          *History `json:"-"`
 }
 
 type panelRef struct {
@@ -17,6 +18,9 @@ type panelRef struct {
 	page        int
 	grant       uint64
 	draft       *draft
+	view        uint32
+	asked       time.Time
+	history     *History
 }
 
 func panelRows(p Placed) []string {
@@ -27,6 +31,10 @@ func panelRows(p Placed) []string {
 		return []string{"document"}
 	}
 	switch domain(p.Entity) {
+	case "sensor", "binary_sensor", "switch", "input_boolean", "person":
+		if p.linkGrant != 0 {
+			return []string{"history"}
+		}
 	case "select", "input_select":
 		if len(p.Choices) > 0 {
 			return []string{"stepper"}
@@ -86,7 +94,8 @@ func OpenPanel(i int, entity, rev string) bool {
 	if !ok || active != rev {
 		return false
 	}
-	p := describe(t, tileOptions(t), screenLang())
+	o := tileOptions(t)
+	p := describe(t, o, screenLang())
 	if len(panelRows(p)) == 0 {
 		return false
 	}
@@ -96,6 +105,13 @@ func OpenPanel(i int, entity, rev string) bool {
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}
 	s.mu.Unlock()
+	if historyAllowed(t, o) {
+		hours := 24
+		if o.HistoryHours == 1 {
+			hours = 1
+		}
+		s.requestHistory(i, entity, rev, hours)
+	}
 	Changed.Emit(struct{}{})
 	return true
 }
@@ -116,7 +132,7 @@ func (s *Screen) panelControls(p *Placed, i int, rev string) bool {
 	return true
 }
 
-func (s *Screen) panelView(v *View) {
+func (s *Screen) panelView(v *View, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ref := s.panel
@@ -133,6 +149,12 @@ func (s *Screen) panelView(v *View) {
 							p.input = p.Face.Document.todoInput()
 						}
 						v.Panel = &Panel{Tile: p, Page: ref.page, CanEdit: p.input.max > 0, CanTick: p.input.tick}
+						if h := ref.history; h != nil {
+							if h.Loading && now.Sub(ref.asked) >= historyTimeout {
+								ref.history = &History{Hours: h.Hours, TimedOut: true}
+							}
+							v.Panel.History = ref.history
+						}
 						if d := ref.draft; d != nil {
 							if d.rules == p.input && d.original == p.State {
 								copy := d.Editor
@@ -150,10 +172,22 @@ func (s *Screen) panelView(v *View) {
 	s.panel = nil
 }
 
-// PanelNav changes only screen-local state. It never dispatches to HA.
+// PanelNav navigates the local panel. Only explicit history ranges can
+// request additional data from the opted-in manager.
 func PanelNav(i int, entity, rev, what string) {
 	s := current.Load()
 	if s == nil {
+		return
+	}
+	switch what {
+	case "panel-history-1":
+		s.requestHistory(i, entity, rev, 1)
+		return
+	case "panel-history-24":
+		s.requestHistory(i, entity, rev, 24)
+		return
+	case "panel-history-168":
+		s.requestHistory(i, entity, rev, 168)
 		return
 	}
 	s.mu.Lock()

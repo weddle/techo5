@@ -131,6 +131,9 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 	if p.Passive {
 		return
 	}
+	if historyAllowed(t, o) {
+		p.linkGrant = t.grant
+	}
 	switch d {
 	case "text", "input_text":
 		p.input = editableText(t, o)
