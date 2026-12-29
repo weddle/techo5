@@ -16,7 +16,7 @@ func tessZone(box image.Rectangle, t tessera.Placed, rev string) dashTile {
 	if t.Passive || !t.Taps && t.Level == nil && t.Plugin == "" {
 		return z
 	}
-	z.entity, z.tess, z.tessGrant = t.Entity, t.I+1, t.PressGrant
+	z.entity, z.tess, z.tessGrant, z.tessService = t.Entity, t.I+1, t.PressGrant, t.TapService
 	if t.Detail && t.PressGrant == 0 {
 		d := tesseraDomain(t.Entity)
 		// A player's volume strip and transport keys can surround the
@@ -43,7 +43,8 @@ func (t *dashTile) sameTessZone(other *dashTile) bool {
 	return t != nil && other != nil && t.tessRev == other.tessRev && t.entity == other.entity &&
 		tessera.SameBar(t.tessBar, other.tessBar) && t.tessRange.Same(other.tessRange) &&
 		t.tessVertical == other.tessVertical && t.tessReverse == other.tessReverse && t.tessTrack == other.tessTrack &&
-		t.tess == other.tess && t.tessGrant == other.tessGrant && t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel && t.tessDetails == other.tessDetails &&
+		t.tessService == other.tessService && t.tess == other.tess && t.tessGrant == other.tessGrant &&
+		t.ctl == other.ctl && t.page == other.page && t.tessPanel == other.tessPanel && t.tessDetails == other.tessDetails &&
 		(t.adjust == nil && other.adjust == nil || t.adjust != nil && other.adjust != nil && t.adjust.Kind == other.adjust.Kind)
 }
 

@@ -30,6 +30,7 @@ type dashTile struct {
 	// Tessera page a tap goes to, one past it; ctl is one of a Tessera tile's controls (tessera.go).
 	tess, page  int
 	tessRev     string               // revision that supplied this control
+	tessService string               // operation on a tap, which can depend on state
 	tessGrant   uint64               // manager grant associated with this hit zone
 	tessRange   *tessera.ClimateStep // both thermostat targets at touch-down
 	tessBar     *tessera.BarLink     // a header item opens detail only

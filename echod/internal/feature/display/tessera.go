@@ -1032,7 +1032,7 @@ func (d *Display) tessTapZone(t *dashTile) {
 		slog.Info("tessera camera", "entity", t.entity)
 		go home.Get().ShowCamera(t.entity, cameraScreenTime())
 	case t.tess > 0:
-		if tessera.Tap(t.tess-1, t.entity) {
+		if tessera.TapShown(t.tess-1, t.entity, t.tessRev, t.tessService) {
 			d.tessDetail(t)
 		}
 	}

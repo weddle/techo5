@@ -190,8 +190,15 @@ func Preview(l *Layout, columns, rows int) {
 // tile that shows another by now, as after a layout came between the finger landing and lifting, is
 // left alone. It says true for a tile whose tap opens its card, which is the screen's to draw.
 func Tap(i int, entity string) bool {
+	return TapShown(i, entity, "", "")
+}
+
+// TapShown is a tile body press on a particular frame. The automatic
+// operation for a lock or timer can change without a layout change.
+// Check the operation on the very same tile snapshot used for dispatch.
+func TapShown(i int, entity, rev, service string) bool {
 	if s := current.Load(); s != nil {
-		return s.Tap(i, entity, time.Now())
+		return s.tap(i, entity, rev, service, time.Now())
 	}
 	return false
 }
@@ -295,12 +302,19 @@ func (s *Screen) tile(i int, entity string, now time.Time) (raw, shown Tile, rev
 // whose tap opens its card calls nothing and says true. A locked lock is unlocked only by a second tap
 // soon after the first. Access covers ask again on the explicit open key.
 func (s *Screen) Tap(i int, entity string, now time.Time) bool {
+	return s.tap(i, entity, "", "", now)
+}
+
+func (s *Screen) tap(i int, entity, shownRev, service string, now time.Time) bool {
 	raw, t, rev, ok := s.tile(i, entity, now)
-	if !ok {
+	if !ok || shownRev != "" && shownRev != rev {
 		return false
 	}
 	press := plan(t, tileOptions(t))
 	c := press.call
+	if shownRev != "" && c.Service != service {
+		return false
+	}
 	if c.Service == "" {
 		return press.detail
 	}

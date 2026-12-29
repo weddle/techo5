@@ -105,6 +105,7 @@ type Placed struct {
 	// Passive tiles consume touches without invoking an action or starting Assist.
 	Passive, Toggle bool
 	Taps            bool
+	TapService      string `json:"-"` // the operation under the tile body, if any
 	Level           *Level
 	// Detail is a tile whose tap opens its card, the sheet a long press opens, rather than doing what it
 	// is for: a thermostat's, and any the layout says so of.
@@ -713,7 +714,7 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 	press := plan(t, o)
-	p.Taps, p.Detail = press.active(), press.detail
+	p.Taps, p.Detail, p.TapService = press.active(), press.detail, press.call.Service
 	if t.grant != 0 && len(o.ButtonHold) != 0 && o.validPress(t, true) {
 		p.Taps = true
 	}
