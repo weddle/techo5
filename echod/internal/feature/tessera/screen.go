@@ -131,7 +131,7 @@ func Pages() (v View, on bool) {
 		}
 		v.Rev, v.Home = l.Rev, l.Begin.Home
 		for _, p := range l.Pages {
-			v.Pages = append(v.Pages, PageView{ID: p.ID, Title: p.Title, Excluded: p.Excluded})
+			v.Pages = append(v.Pages, p.navigation())
 		}
 	})
 	return v, true

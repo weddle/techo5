@@ -280,7 +280,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	header := r.tessBarFace(true, 24)
 	base := bar.Min.Y + bar.Dy()/2
 	x := side
-	if p.Excluded || p.HomeControl && page != v.Home {
+	if p.Excluded && len(v.Pages) == 1 || !p.Excluded && p.HomeControl && page != v.Home {
 		back := image.Rect(0, 0, side+r.s(48), bar.Max.Y)
 		icon, ctl := "home", "page-home"
 		if p.Excluded {
@@ -350,48 +350,7 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	}
 	r.text(header, r.fit(header, title, right-x-r.s(16)), x, base+tessMidline(header), pal.text)
 
-	// The page dots, when there is more than one page to swipe between.
-	var shown []int
-	for i, pg := range v.Pages {
-		if !pg.Excluded {
-			shown = append(shown, i)
-		}
-	}
-	foot := r.s(tessSide)
-	if len(shown) > 1 && !p.Excluded {
-		foot = r.s(tessDotsH)
-		r.footControls(r.h - foot)
-		dot, gap := r.s(tessDot), r.s(9)
-		w := len(shown)*dot + (len(shown)-1)*gap
-		dx := (r.w - w) / 2
-		cy := r.h - foot/2 + r.s(2)
-		for k, i := range shown {
-			c := lerp(pal.bg, pal.sub, 0.55)
-			if i == page {
-				c = pal.accent
-			}
-			at := image.Rect(dx+k*(dot+gap), cy-dot/2, dx+k*(dot+gap)+dot, cy-dot/2+dot)
-			r.roundFill(at, float64(dot)/2, c, c)
-			zones = append(zones, dashTile{r: at.Inset(-gap / 2).Union(image.Rect(at.Min.X-gap/2, r.h-foot, at.Max.X+gap/2, r.h)), page: i + 1})
-		}
-		btnW, btnH, arrowGap := r.s(48), r.s(32), r.s(18)
-		drawArrow := func(pill, hit image.Rectangle, icon, ctl string, step int) {
-			target, ok := turnPage(v, page, step)
-			fill, ink := lerp(pal.bg, pal.card, 0.45), lerp(pal.bg, pal.sub, 0.5)
-			if ok {
-				fill, ink = r.pressTinted(r.press.on && r.press.at.In(hit), pal.card, pal.text), pal.text
-			} else {
-				target = page
-			}
-			r.roundFill(pill, float64(pill.Dy())/2, fill, fill)
-			r.mdiIconIn(icon, pill, 24, ink)
-			zones = append(zones, dashTile{r: hit, page: target + 1, ctl: ctl})
-		}
-		prevPill := image.Rect(dx-arrowGap-btnW, cy-btnH/2, dx-arrowGap, cy+btnH/2)
-		nextPill := image.Rect(dx+w+arrowGap, cy-btnH/2, dx+w+arrowGap+btnW, cy+btnH/2)
-		drawArrow(prevPill, image.Rect(prevPill.Min.X-r.s(10), r.h-foot, prevPill.Max.X+r.s(8), r.h), "chevron-left", "page-prev", -1)
-		drawArrow(nextPill, image.Rect(nextPill.Min.X-r.s(8), r.h-foot, nextPill.Max.X+r.s(10), r.h), "chevron-right", "page-next", 1)
-	}
+	foot, zones := r.tessFooter(v, page, pal, zones)
 
 	// The grid: the cells share what is between the bar and the foot.
 	grid := r.tessGrid(v.Columns, v.Rows, foot)
@@ -846,6 +805,9 @@ func (d *Display) tessTap(x, y int) {
 }
 
 func (d *Display) tessTapZone(t *dashTile) {
+	if d.tessDockTap(t, time.Now()) {
+		return
+	}
 	if tessera.PanelOpen() {
 		if t != nil && t.tessPanel && t.tessCurrent() {
 			if strings.HasPrefix(t.ctl, "edit:") {
@@ -1015,13 +977,16 @@ func (d *Display) tessRelease(x, y int) {
 		slog.Info("tessera slide", "entity", dr.tile.adjust.Entity, "to", dr.value)
 		tessera.Adjust(dr.tile.tess-1, dr.tile.entity, dr.tile.adjust.Kind, dr.value)
 	case dr.scrolling && !tessera.PanelOpen() && abs(x-dr.at.X) > d.r.s(tessSwipe):
-		v, _ := tessera.Current()
+		v, _ := tessera.Pages()
+		if page < 0 || page >= len(v.Pages) || v.Pages[page].Excluded || dr.tile != nil && dr.tile.tessRev != v.Rev {
+			break
+		}
 		step := 1
 		if x > dr.at.X {
 			step = -1
 		}
 		if next, ok := turnPage(v, page, step); ok {
-			d.tessGo(next)
+			d.tessNavigate(next, v.Rev, false)
 		}
 	case d.wanderedTap(dr, x, y) && dr.tile.sameTessZone(d.tileAt(dr.at.X, dr.at.Y)):
 		d.tessTapZone(dr.tile)

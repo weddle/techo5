@@ -1,0 +1,182 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"image"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+// The receiver uses the ordinary page list for Next/Previous. Dock is
+// an additional visibility preference and has no bearing on links.
+func tessPageChoices(v tessera.View, dock bool) []int {
+	var pages []int
+	for i, p := range v.Pages {
+		if !p.Excluded && (!dock || p.Dock == nil || *p.Dock) {
+			pages = append(pages, i)
+		}
+	}
+	return pages
+}
+
+type tessDockState struct {
+	group  int // one based, zero when closed
+	step   int
+	tapped time.Time
+}
+
+// Called under mu on every change of owner. A release from the old
+// surface remains consumed until the next contact.
+func (d *Display) tessDockResetLocked() {
+	d.tessDock = tessDockState{}
+	if d.dashEdge == edgeTessNav {
+		d.dashDrag = drawnDrag{}
+	}
+}
+
+// A new page must not be chosen through a modal or a stale frame.
+// Consume a stale hit even if the chooser is already gone.
+func (d *Display) tessDockTap(t *dashTile, now time.Time) bool {
+	d.mu.Lock()
+	up := d.tessDock.group > 0
+	ctl := ""
+	if t != nil {
+		ctl = t.ctl
+	}
+	nav := ctl == "page-dock" || ctl == "page-prev" || ctl == "page-next"
+	if !nav {
+		d.tessDock.step = 0
+	}
+	d.mu.Unlock()
+	modal := strings.HasPrefix(ctl, "dock-")
+	if up != modal {
+		return true // a press on the page below, or on a chooser already closed
+	}
+	if !modal && !nav {
+		return false
+	}
+	d.tessDockCommand(ctl, t, now)
+	return true
+}
+
+// All choices are local. Read the current navigation metadata, then
+// validate the revision and page under the same lock as manual navigation.
+func (d *Display) tessDockCommand(ctl string, t *dashTile, now time.Time) {
+	v, on := tessera.Pages()
+	if !on || len(v.Pages) == 0 || t != nil && t.tessRev != v.Rev {
+		return
+	}
+	panel := tessera.PanelOpen()
+	d.mu.Lock()
+	stale := d.tessRev != "" && d.tessRev != v.Rev
+	busy := d.view.Phase != "" && d.view.Phase != "idle"
+	if stale || busy || d.dashAlarm != nil {
+		d.mu.Unlock()
+		return
+	}
+	d.tessSyncLocked(v)
+	page := d.tessPage
+	pages := tessPageChoices(v, true)
+	capacity := 1
+	if len(pages) > 0 {
+		capacity = dockLayout(d.r.w, d.r.h, len(pages)).capacity()
+	}
+	dock := &d.tessDock
+	clearPending := false
+	covered := panel || d.dashColor != nil || d.dashMedia != nil || d.dashClimate != nil ||
+		d.dashFan != nil || d.dashVacuum != nil || d.dashLibrary != nil
+	switch {
+	case ctl == "page-up" && (dock.group > 0 || len(pages) == 0 || covered):
+		d.dashColor, d.dashMedia, d.dashClimate, d.dashFan, d.dashVacuum, d.dashLibrary = nil, nil, nil, nil, nil, nil
+		clearPending = d.tessOpenLocked(v, v.Home, false)
+	case covered: // navigation keys underneath a sheet are inactive
+	case dock.group > 0:
+		switch ctl {
+		case "dock-close":
+			d.tessDockResetLocked()
+		case "dock-prev":
+			dock.group = max(1, dock.group-1)
+		case "dock-next":
+			if dock.group*capacity < len(pages) {
+				dock.group++
+			}
+		case "dock-pick":
+			if at := slices.Index(pages, t.page-1); at >= 0 && at/capacity+1 == dock.group {
+				clearPending = d.tessOpenLocked(v, t.page-1, false)
+			}
+		}
+	case ctl == "page-up" || ctl == "page-dock" || ctl == "page-next" || ctl == "page-prev":
+		// A quick successive press near a chevron can land on the dots.
+		// Treat it as continuing the same action until the finger pauses.
+		step := 0
+		switch ctl {
+		case "page-next":
+			step = 1
+		case "page-prev":
+			step = -1
+		case "page-dock":
+			if now.Sub(dock.tapped) < 2*time.Second/3 {
+				step = dock.step
+			}
+		}
+		if step == 0 {
+			if len(pages) > 0 {
+				*dock = tessDockState{group: 1 + max(0, slices.Index(pages, page))/capacity}
+				d.dashDrag, d.dashAdjust = drawnDrag{}, dashAdjusting{}
+				clearPending = true
+			}
+		} else if !v.Pages[page].Excluded {
+			if next, ok := turnPage(v, page, step); ok {
+				clearPending = d.tessOpenLocked(v, next, false)
+				dock.step, dock.tapped = step, now
+			}
+		}
+	}
+	d.mu.Unlock()
+	if clearPending {
+		tessera.CancelPending()
+	}
+	d.wake()
+}
+
+// Only the footer and the bare bottom margin can start a navigation
+// gesture. A level, keypad, inline button or music list owns its contact.
+func (d *Display) tessNavStart(x, y int, sheet bool) bool {
+	if y < d.r.h-max(24, d.r.s(tessDotsH)) {
+		return false
+	}
+	if sheet {
+		return y >= d.r.h-d.r.s(tessSide) && !d.onColorSheet(x, y)
+	}
+	t := d.tileAt(x, y)
+	if t == nil {
+		return y >= d.r.h-d.r.s(tessSide)
+	}
+	return t.page > 0 && t.tess == 0 && t.adjust == nil && !t.tessPanel && !strings.HasPrefix(t.ctl, "dock-")
+}
+
+func (d *Display) tessNavRelease(start, end image.Point) {
+	d.mu.Lock()
+	valid, up := d.dashDrag.down, d.tessDock.group > 0
+	d.dashDrag = drawnDrag{}
+	d.mu.Unlock()
+	if !valid {
+		return
+	}
+	dx, dy := end.X-start.X, end.Y-start.Y
+	far := max(28, min(d.r.s(tessSwipe), d.r.h/6))
+	switch {
+	case abs(dy) > abs(dx) && dy <= -far && start.Y >= d.r.h-max(24, d.r.s(tessDotsH)):
+		d.tessDockCommand("page-up", nil, time.Now())
+	case up && abs(dy) > abs(dx) && dy >= far:
+		d.tessDockCommand("dock-close", nil, time.Now())
+	case up && abs(dx) > abs(dy) && dx <= -far:
+		d.tessDockCommand("dock-next", nil, time.Now())
+	case up && abs(dx) > abs(dy) && dx >= far:
+		d.tessDockCommand("dock-prev", nil, time.Now())
+	}
+}

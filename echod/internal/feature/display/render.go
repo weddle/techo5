@@ -124,6 +124,7 @@ type scene struct {
 	tessera    tessera.View
 	tessOn     bool
 	tessPage   int
+	tessDock   int    // visible group of the page chooser, zero when closed
 	contextSeq uint64 // matching request for the first successfully presented frame
 
 	// bt is the Bluetooth audio state: the pairing page replaces everything while it is on, and a

@@ -37,7 +37,8 @@ const (
 	edgeLeft
 	edgeTop
 	edgeRight
-	edgeTimers // not an edge: the running timers' chip over the page (dash_timers.go), which is not the page's
+	edgeTessNav // the page chooser or a contact starting on the Tessera footer
+	edgeTimers  // not an edge: the running timers' chip over the page (dash_timers.go), which is not the page's
 )
 
 // dashForgotten is whether a dashboard opened by hand and last touched at touched has been left long
@@ -113,6 +114,7 @@ func (d *Display) leaveDashboard() {
 	if f.Secondary() {
 		f.ClearOverride()
 		d.mu.Lock()
+		d.tessDockResetLocked()
 		d.dash, d.dashHeld, d.dashTouched, d.dashEdge = true, false, time.Now(), edgeNone
 		d.dashAlarm.clear()
 		d.dashColor, d.dashMedia, d.dashClimate, d.dashFan, d.dashLibrary, d.dashAlarm, d.dashVacuum = nil, nil, nil, nil, nil, nil, nil
@@ -130,6 +132,7 @@ func (d *Display) closeDashboard() {
 	tessera.CancelPending()
 	dashboard.Get().ClearOverride()
 	d.mu.Lock()
+	d.tessDockResetLocked()
 	d.dash, d.dashEdge, d.dashNight = false, edgeNone, false
 	d.dashAlarm.clear()
 	d.dashColor, d.dashMedia, d.dashClimate, d.dashFan, d.dashLibrary, d.dashAlarm, d.dashVacuum = nil, nil, nil, nil, nil, nil, nil
@@ -152,6 +155,7 @@ func (d *Display) dashboardAsked(up bool) {
 	if up {
 		secondary := dashboard.Get().Secondary()
 		d.mu.Lock()
+		d.tessDockResetLocked()
 		night := secondary && d.dash && d.dashNight
 		d.dash, d.dashHeld, d.dashTouched, d.dashAwayUntil, d.dashNight = true, !secondary, time.Now(), time.Time{}, night
 		d.deckUp = false
@@ -278,6 +282,11 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	d.mu.Lock()
 	leftPage := d.dashShowing && (!want || mode != config.DashboardTessera)
 	d.dashShowing = want
+	if !want || mode != config.DashboardTessera || timedOut || over || s.showDrawer || contextUp || s.cue != "" || s.dashSheetUp() && d.tessDock.group != 0 {
+		d.tessDockResetLocked()
+	} else {
+		s.tessDock = d.tessDock.group
+	}
 	// Either way the page wants every finger as it moves: streamed, to scroll the page under it;
 	// drawn, to scroll and to slide a tile's level. The rest of the screen wants swipes.
 	// Not while the keyboard is over the streamed page: a key pressed with a finger that slid a little
@@ -369,6 +378,7 @@ func (d *Display) dashGesture(g touch.Gesture) {
 	d.stopContexts(true, time.Now())
 	d.mu.Lock()
 	d.dashTouched = time.Now()
+	dock := d.tessDock.group > 0
 	d.mu.Unlock()
 	edge := d.r.drawerEdge()
 	f := dashboard.Get()
@@ -416,6 +426,10 @@ func (d *Display) dashGesture(g touch.Gesture) {
 			from = edgeRight
 		case !keys && d.r.timersTapped(image.Pt(g.X, g.Y)):
 			from = edgeTimers
+		case tess && dock && g.Y < topEdge/3:
+			from = edgeTop
+		case tess && (dock || d.tessNavStart(g.X, g.Y, sheetUp)):
+			from = edgeTessNav
 		case onTile || sheetUp:
 		case g.X < edge:
 			from = edgeLeft
@@ -427,7 +441,7 @@ func (d *Display) dashGesture(g touch.Gesture) {
 		}
 		d.mu.Lock()
 		d.dashEdge, d.dashEdgeAt = from, image.Pt(g.X, g.Y)
-		d.dashDrag = drawnDrag{startScroll: d.dashScroll}
+		d.dashDrag = drawnDrag{startScroll: d.dashScroll, down: from == edgeTessNav}
 		d.mu.Unlock()
 		if from == edgeNone {
 			switch {
@@ -489,6 +503,10 @@ func (d *Display) dashGesture(g touch.Gesture) {
 		case edgeTop:
 			if g.Y-start.Y > far {
 				d.askFirst(func() { d.showSheet(true) })
+			}
+		case edgeTessNav:
+			if tess {
+				d.tessNavRelease(start, image.Pt(g.X, g.Y))
 			}
 		case edgeTimers:
 			// A slow press on the chip, lifted on it, is a tap on it.
@@ -624,8 +642,13 @@ func (r *renderer) dashboardPage(s scene) {
 	case config.DashboardTessera:
 		r.tesseraPage(s.tessera, s.tessOn, s.tessPage, s.dashAdjust, s.now)
 		if !s.dashSheetUp() {
-			timers := r.planDashTimers(s, r.h)
-			if !r.pressOnTimers(timers) {
+			foot := r.h
+			if s.tessDock > 0 {
+				r.tessDockDraw(s.tessera, s.tessPage, s.tessDock-1)
+				foot = r.footAt // keep a running timer clear of the page targets
+			}
+			timers := r.planDashTimers(s, foot)
+			if s.tessDock == 0 && !r.pressOnTimers(timers) {
 				r.pressTile(r.palette(dashboard.Theme{}))
 			}
 			r.dashHandle(s)

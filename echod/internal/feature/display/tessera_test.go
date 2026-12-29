@@ -40,7 +40,7 @@ func tessLayout() *tessera.Layout {
 	}
 }
 
-// Where a tap lands on the Tessera page: a tile a tap or a slide does something to, a page's dot, the
+// Where a tap lands on the Tessera page: a tile a tap or a slide does something to, the page chooser, the
 // way back from a detail page. A sensor is nothing to tap.
 func TestTesseraZones(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
@@ -49,7 +49,8 @@ func TestTesseraZones(t *testing.T) {
 		r := newRenderer(image.NewRGBA(image.Rect(0, 0, size.X, size.Y)))
 		r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
 		zones, _ := r.dash()
-		var tiles, dots []int
+		var tiles []int
+		var center *dashTile
 		var prevZone, nextZone *dashTile
 		for i := range zones {
 			z := &zones[i]
@@ -62,10 +63,9 @@ func TestTesseraZones(t *testing.T) {
 					t.Errorf("%v: tile %d at %v, off the grid", size, z.tess-1, z.r)
 				}
 			}
-			if z.page > 0 && z.ctl == "" {
-				dots = append(dots, z.page-1)
-			}
 			switch z.ctl {
+			case "page-dock":
+				center = z
 			case "page-prev":
 				prevZone = z
 			case "page-next":
@@ -75,8 +75,8 @@ func TestTesseraZones(t *testing.T) {
 		if len(tiles) != 1 || tiles[0] != 0 {
 			t.Errorf("%v: tiles to tap %v, want only the light", size, tiles)
 		}
-		if len(dots) != 2 || dots[0] != 0 || dots[1] != 1 {
-			t.Errorf("%v: dots for pages %v, want 0 and 1 (not the detail page)", size, dots)
+		if center == nil || !image.Pt(size.X/2, size.Y-1).In(center.r) {
+			t.Fatalf("%v: no chooser under the dots", size)
 		}
 		if prevZone == nil || nextZone == nil {
 			t.Fatalf("%v: missing page arrows (%v, %v)", size, prevZone, nextZone)
@@ -85,7 +85,7 @@ func TestTesseraZones(t *testing.T) {
 			t.Errorf("%v: arrow targets (%d, %d), want (1, 2) on page 0", size, prevZone.page, nextZone.page)
 		}
 		for _, z := range zones {
-			if z.ctl == "" && (z.r.Overlaps(prevZone.r) || z.r.Overlaps(nextZone.r)) {
+			if z.ctl == "page-dock" && (z.r.Overlaps(prevZone.r) || z.r.Overlaps(nextZone.r)) {
 				t.Errorf("%v: zone %+v overlaps page arrow (%v / %v)", size, z, prevZone.r, nextZone.r)
 			}
 		}

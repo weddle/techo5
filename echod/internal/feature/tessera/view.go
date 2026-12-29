@@ -42,9 +42,20 @@ type PageView struct {
 	HomeControl bool
 	Title       string
 	Excluded    bool
+	Dock        *bool // absent on older layouts, false hides a page only from the chooser
 	Tiles       []Placed
 	Bar         []BarItem
 	BarSet      bool // includes an explicitly empty list
+}
+
+// navigation is shared by the drawn page and by lightweight page queries.
+// Returned views must not expose a writable pointer into the receiver.
+func (p Page) navigation() PageView {
+	v := PageView{ID: p.ID, Title: p.Title, HomeControl: p.HomeControl, Excluded: p.Excluded}
+	if p.Dock != nil {
+		v.Dock = new(*p.Dock)
+	}
+	return v
 }
 
 // Placed is one tile on a page: the cells it covers, counted from the top left, and what it shows.
@@ -262,7 +273,9 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		for i := range items {
 			items[i].Clock24h = v.Clock24h
 		}
-		v.Pages = append(v.Pages, PageView{ID: p.ID, Icon: icon, HomeControl: p.HomeControl, Title: p.Title, Excluded: p.Excluded, Bar: items, BarSet: len(p.Items) != 0 && string(p.Items) != "null"})
+		page := p.navigation()
+		page.Icon, page.Bar, page.BarSet = icon, items, len(p.Items) != 0 && string(p.Items) != "null"
+		v.Pages = append(v.Pages, page)
 	}
 	cells := cols * rows
 	lang := screenLang()

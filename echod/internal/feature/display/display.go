@@ -286,6 +286,7 @@ type Display struct {
 	tessRev       string          // the revision of the Tessera layout it was shown on
 	tessID        string          // a reordered page keeps its ID
 	tessTrail     []string        // up to eight IDs for nested detail pages
+	tessDock      tessDockState   // local page chooser and recent arrow presses
 	contexts      displayContexts // temporary, local to this display, under mu
 	dashScrollFor string          // the dashboard it is scrolled on
 	dashDrag      drawnDrag       // a finger moving on the drawn dashboard
@@ -1022,6 +1023,9 @@ func (d *Display) apply(on bool, pct int, save bool) {
 	d.mu.Lock()
 	d.on, d.ceiling = on, pct
 	d.usedAt = time.Now() // turned on or its brightness set: in use, for Dim after idle
+	if !on {
+		d.tessDockResetLocked()
+	}
 	// Somebody chose this, so the night no longer owns the screen: without this, a screen switched off
 	// during the night was switched back on when the night ended.
 	if save {
@@ -1259,6 +1263,7 @@ func (d *Display) changed(s voice.State) {
 	newHeard := s.Heard != "" && s.Heard != d.view.Heard
 	newTurn := s.Phase == "listening" && d.view.Phase != "listening"
 	if newTurn || (wasIdle && s.Phase != "" && s.Phase != "idle") {
+		d.tessDockResetLocked()
 		d.turnBegan = now
 		// An add-on page put up in answer to a turn stays under the turns that follow straight on from
 		// it (a follow-up question, opened as the answer ends); a turn begun later, from a quiet

@@ -75,6 +75,9 @@ func tessNumber(v tessera.View, number string) int {
 // Keep the selected page through a reorder, even before the next frame. If
 // that page went away, go home. Older layouts have no IDs.
 func (d *Display) tessSyncLocked(v tessera.View) {
+	if len(v.Pages) == 0 || d.tessRev != v.Rev {
+		d.tessDockResetLocked()
+	}
 	if len(v.Pages) == 0 {
 		d.tessPage, d.tessRev, d.tessID, d.tessTrail = 0, "", "", nil
 		return
@@ -116,6 +119,7 @@ func (d *Display) tessOpenLocked(v tessera.View, page int, back bool) bool {
 			d.tessTrail = d.tessTrail[1:]
 		}
 	}
+	d.tessDockResetLocked()
 	d.tessPage, d.tessID = page, v.Pages[page].ID
 	d.dashDrag, d.dashAdjust = drawnDrag{}, dashAdjusting{}
 	return true

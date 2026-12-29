@@ -17,7 +17,7 @@ type pageID struct {
 	drawer, drawerPick, saver, sunrise, redClock          bool
 	cat                                                   category
 	custom                                                string
-	tessPage, drawerTab                                   int
+	tessPage, tessDock, drawerTab                         int
 	// cal is the calendar's view, and over the dashboard which sheet is up and the library's page: a
 	// tap on a day, on Library or on a tab puts something else under the finger.
 	cal      calPage
@@ -47,7 +47,7 @@ func pageOf(s *scene) pageID {
 		weather: s.showWeather, dash: s.showDash, dashSheet: s.showDash && s.dashSheetUp(), playing: s.nowPlaying,
 		strip: s.strip, drawer: s.showDrawer, drawerPick: s.showDrawer && s.drawerPick != "",
 		saver: s.slideshowScreensaver != nil, sunrise: s.sunrise > 0, redClock: s.redClock,
-		cat: s.sheet.cat, custom: s.custom.name, tessPage: s.tessPage, drawerTab: s.drawerTab,
+		cat: s.sheet.cat, custom: s.custom.name, tessPage: s.tessPage, tessDock: s.tessDock, drawerTab: s.drawerTab,
 	}
 	if s.showCalendar {
 		v := s.cal
