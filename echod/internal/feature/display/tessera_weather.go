@@ -48,7 +48,8 @@ func (r *paint) tessWeatherWatch(b image.Rectangle, t tessera.Placed, p dashPal,
 // the service sends forecasts alongside every state. Use the same fallback
 // on a forecast with no observations instead of leaving a blank chart.
 func (r *paint) tessWeatherTile(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) bool {
-	if len(t.Days) > 0 && (t.Display == "forecast" || t.Display == "hourly") && (t.Rows > 1 || t.Cols > 1) {
+	// A full or wide style can occupy just one cell on a one-column grid.
+	if len(t.Days) > 0 && (t.Display == "forecast" || t.Display == "hourly") {
 		r.tessForecast(b, t, p, card)
 		return true
 	}
@@ -94,7 +95,8 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 			col = 65
 		}
 	}
-	if b.Dx() >= 2*b.Dy() && b.Dx() >= 168 {
+	// A tall enough daily page can use its full width for the curve.
+	if b.Dx() >= 2*b.Dy() && b.Dx() >= 168 && (t.Hourly || b.Dy() < 300) {
 		p.side = true
 		p.now.Max.X = b.Min.X + max(74, b.Dx()*35/100)
 		p.data = b
@@ -113,6 +115,9 @@ func planTessForecast(box image.Rectangle, t tessera.Placed) tessForecastPlan {
 		p.count = min(len(t.Days), p.data.Dy()/44)
 	} else if p.data.Dy() >= 65 || t.Hourly && p.data.Dy() >= 49 {
 		p.count = min(len(t.Days), p.data.Dx()/col)
+	} else if !t.Hourly && p.data.Dy() >= 48 {
+		// On a short strip the two temperatures must fit side by side.
+		p.count = min(len(t.Days), p.data.Dx()/56)
 	}
 	if p.count == 0 {
 		return tessForecastPlan{now: b}
@@ -143,7 +148,11 @@ func (r *paint) tessForecast(box image.Rectangle, t tessera.Placed, pal dashPal,
 		r.tessForecastRows(p.data, t, pal, card)
 		return
 	}
-	r.tessForecastColumns(p.data, t, pal, card)
+	if !t.Hourly && p.data.Dy() < 65 {
+		r.tessDailyStrip(p.data, t, pal, card)
+		return
+	}
+	r.tessWeatherColumns(p.data, t, pal, card, !t.Hourly)
 }
 
 func weatherWords(value string) (string, string) {
@@ -176,7 +185,9 @@ func (r *paint) tessWeatherNow(b image.Rectangle, t tessera.Placed, p dashPal, c
 		r.tessLabel(b, temp, min(160, b.Dy()*4/5), false, p.text, false)
 		return
 	}
-	if b.Dx() >= 172 && b.Dy() >= 34 {
+	// On a very shallow daily strip, favor a single row so the
+	// condition and current temperature remain visible together.
+	if b.Dy() >= 34 && (b.Dx() >= 172 || !t.Hourly && b.Dy() < 66 && b.Dx() >= 144) {
 		if temp != "" {
 			x := b.Max.X - b.Dx()*36/100
 			r.tessLine(image.Rect(x, b.Min.Y, b.Max.X, b.Max.Y), temp, min(104, b.Dy()*4/5), false, p.text)
@@ -250,11 +261,134 @@ func (r *paint) tessDayGlyph(b image.Rectangle, d tessera.Day, p dashPal, card c
 	r.tessKeyIcon(icon, b, min(b.Dx(), b.Dy())*4/5, tessLegible(ink, card, p))
 }
 
+// On a daily chart, a column's first point is its high and the second
+// its low. In a narrow portrait the same sequence runs down the rows.
+// Keep all values on one scale and leave gaps at absent measurements.
+func (r *paint) tessDailyCurve(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, down bool) bool {
+	if t.Hourly || len(t.Days) < 2 || min(b.Dx(), b.Dy()) < 14 {
+		return false
+	}
+	valid := func(v float64, ok bool) bool { return ok && !math.IsNaN(v) && !math.IsInf(v, 0) }
+	lo, hi := math.Inf(1), math.Inf(-1)
+	pair := false
+	for _, d := range t.Days {
+		high, low := valid(d.High, d.HasHigh), valid(d.Low, d.HasLow)
+		if high && low {
+			if d.High < d.Low {
+				return false
+			}
+			pair = true
+		}
+		if high {
+			lo, hi = min(lo, d.High), max(hi, d.High)
+		}
+		if low {
+			lo, hi = min(lo, d.Low), max(hi, d.Low)
+		}
+	}
+	if !pair || math.IsInf(hi-lo, 0) {
+		return false
+	}
+	ink := p.accent
+	if c, ok := swatches[t.Background]; ok {
+		ink = c
+	}
+	ink = tessLegible(ink, card, p)
+	along, across := b.Dx(), b.Dy()
+	if down {
+		along, across = across, along
+	}
+	weight := float64(max(2, min(5, along/165, across/18)))
+	pad := weight*1.5 + 1
+	point := func(pos, level float64) (float64, float64) {
+		if down {
+			return float64(b.Min.X) + level, float64(b.Min.Y) + pos
+		}
+		return float64(b.Min.X) + pos, float64(b.Max.Y) - level
+	}
+	var prevPos, prevLevel float64
+	join := false
+	plot := func(i int, value float64, present bool) {
+		if !valid(value, present) {
+			join = false
+			return
+		}
+		pos := float64((2*i+1)*along) / float64(4*len(t.Days))
+		level := float64(across) / 2
+		if hi > lo {
+			level = pad + tessFrac(value, lo, hi)*(float64(across)-2*pad)
+		}
+		x, y := point(pos, level)
+		if join {
+			// Ease into each reading without overshooting the two
+			// observations, even when adjacent days change sharply.
+			u, v := point(prevPos, prevLevel)
+			steps := max(6, int((pos-prevPos)/5))
+			for j := 1; j <= steps; j++ {
+				f := float64(j) / float64(steps)
+				xx, yy := point(prevPos+f*(pos-prevPos), prevLevel+smoothstep(0, 1, f)*(level-prevLevel))
+				r.aaLine(u, v, xx, yy, weight, ink)
+				u, v = xx, yy
+			}
+		}
+		r.aaDisc(x, y, weight*1.25, ink)
+		prevPos, prevLevel, join = pos, level, true
+	}
+	for i, d := range t.Days {
+		plot(2*i, d.High, d.HasHigh)
+		plot(2*i+1, d.Low, d.HasLow)
+	}
+	return true
+}
+
+// A shallow landscape panel can still fit the whole cycle between
+// two lines. Keep each high and low under its own end of the curve.
+func (r *paint) tessDailyStrip(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	graph := b
+	graph.Min.Y += 16
+	graph.Max.Y -= 16
+	r.tessDailyCurve(graph, t, p, card, false)
+	n := len(t.Days)
+	for i, d := range t.Days {
+		x1, x2 := b.Min.X+i*b.Dx()/n, b.Min.X+(i+1)*b.Dx()/n
+		mid := (x1 + x2) / 2
+		title := image.Rect(x1, b.Min.Y, x2, graph.Min.Y)
+		if t.Icon != "" && d.Condition != "" {
+			r.tessDayGlyph(image.Rect(mid, b.Min.Y, x2, graph.Min.Y), d, p, card)
+			title.Max.X = mid
+		}
+		r.tessLine(title, d.Name, 14, false, p.text)
+		r.tessLine(image.Rect(x1, graph.Max.Y, mid, b.Max.Y), tessMeasure(d.High, d.HasHigh, "°"), 14, true, p.text)
+		r.tessLine(image.Rect(mid, graph.Max.Y, x2, b.Max.Y), tessMeasure(d.Low, d.HasLow, "°"), 14, false, p.sub)
+	}
+}
+
+func (r *paint) tessChance(b image.Rectangle, d tessera.Day, t tessera.Placed, ink color.RGBA) {
+	// Let the smallest label sizes fit “100%” before truncating it.
+	limit := 28
+	if b.Dx() < 52 {
+		limit = 16
+	}
+	r.tessLine(b, tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), limit, false, ink)
+}
+
 func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
 	cool := tessLegible(rainInk(), card, p)
 	var chance bool
 	for _, d := range t.Days {
 		chance = chance || d.HasChance && b.Dx() >= 190
+	}
+	// Keep the labels beside the graph in the same order as the
+	// observations. Reserve enough width for any reported rain chance.
+	if !t.Hourly {
+		graph := b
+		graph.Min.X += max(108, b.Dx()*3/5)
+		if chance {
+			graph.Min.X = max(graph.Min.X, b.Min.X+156)
+		}
+		if graph.Dx() >= 30 && r.tessDailyCurve(graph, t, p, card, true) {
+			b.Max.X = graph.Min.X - 3
+		}
 	}
 	for i, d := range t.Days {
 		row := image.Rect(b.Min.X, b.Min.Y+i*b.Dy()/len(t.Days), b.Max.X, b.Min.Y+(i+1)*b.Dy()/len(t.Days))
@@ -262,7 +396,7 @@ func (r *paint) tessForecastRows(b image.Rectangle, t tessera.Placed, p dashPal,
 			rain := row
 			rain.Min.X = row.Max.X - row.Dx()/4
 			row.Max.X = rain.Min.X
-			r.tessLine(rain, tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), 28, false, cool)
+			r.tessChance(rain, d, t, cool)
 		}
 		name := row
 		name.Max.X = row.Min.X + row.Dx()/3
@@ -401,23 +535,51 @@ func (r *paint) tessHourChart(b image.Rectangle, t tessera.Placed, p dashPal, ca
 	return true
 }
 
+// The weather panel has its own trend view. Keep its short fallback
+// plain and reserve space for a daily curve only on the tile.
 func (r *paint) tessForecastColumns(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA) {
+	r.tessWeatherColumns(b, t, p, card, false)
+}
+
+func (r *paint) tessWeatherColumns(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, daily bool) {
 	cool := tessLegible(rainInk(), card, p)
-	low, chance := false, false
+	low, chance, icons := false, false, false
 	for _, d := range t.Days {
 		low = low || d.HasLow
 		chance = chance || d.HasChance
+		icons = icons || t.Icon != "" && d.Condition != ""
 	}
 	n := len(t.Days)
 	chance = chance && b.Dy() >= 116
+	line, high := max(16, b.Dy()/5), max(17, b.Dy()/4)
+	chartHeight := 0
+	if daily && low {
+		// Start with the label rows and give the graph the rest. A
+		// short or incomplete report can still use the plain columns.
+		caption, reading := max(16, b.Dy()/7), max(16, b.Dy()/6)
+		graph := b
+		graph.Min.Y += caption + reading
+		if icons {
+			graph.Min.Y += max(14, b.Dy()/5)
+		}
+		graph.Max.Y -= caption
+		if chance {
+			graph.Max.Y -= caption
+		}
+		if r.tessDailyCurve(graph, t, p, card, false) {
+			line, high, chartHeight = caption, reading, graph.Dy()
+		}
+	}
 	for i, d := range t.Days {
 		cell := image.Rect(b.Min.X+i*b.Dx()/n, b.Min.Y, b.Min.X+(i+1)*b.Dx()/n, b.Max.Y)
 		// Separate adjacent minus signs, units and probabilities as well
 		// as their headings.
 		gap := min(8, cell.Dx()/12)
+		if daily && cell.Dx() < 48 {
+			gap = 1
+		}
 		cell.Min.X += gap
 		cell.Max.X -= gap
-		line := max(16, b.Dy()/5)
 		title := cell
 		title.Max.Y = cell.Min.Y + line
 		r.tessHourOrDay(title, d, t, min(40, line*4/5), p.text)
@@ -428,12 +590,13 @@ func (r *paint) tessForecastColumns(b image.Rectangle, t tessera.Placed, p dashP
 			return at
 		}
 		if chance {
-			r.tessLine(take(line), tessMeasure(d.Chance, d.HasChance, t.Numbers.PercentSign()), 28, false, cool)
+			r.tessChance(take(line), d, t, cool)
 		}
 		if low {
 			r.tessLine(take(line), tessMeasure(d.Low, d.HasLow, "°"), min(36, line*4/5), false, p.sub)
 		}
-		r.tessLine(take(max(17, b.Dy()/4)), tessMeasure(d.High, d.HasHigh, "°"), min(50, b.Dy()/5), true, p.text)
+		cell.Max.Y -= chartHeight
+		r.tessLine(take(high), tessMeasure(d.High, d.HasHigh, "°"), min(50, b.Dy()/5), true, p.text)
 		cell.Min.Y = title.Max.Y
 		if t.Icon != "" {
 			r.tessDayGlyph(cell, d, p, card)
