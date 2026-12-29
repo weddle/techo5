@@ -99,8 +99,8 @@ func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
 			return
 		}
 		v.floor = t.floor
-		_, v.CustomStatus = chosenSub(o.Sub, t.X)
 	}
+	_, v.CustomStatus = chosenSub(o.Sub, t.X)
 	_, v.Charging = presetInt(x, "chg", 1, 1)
 	_, v.Unmapped = presetInt(vc, "unmapped", 1, 1)
 	if !v.Floor() || t.State == "error" {

@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
@@ -157,7 +158,7 @@ func (r *paint) tessFloor(box image.Rectangle, f floorLayout, t tessera.Placed, 
 			r.fillRect(bar, ink)
 		}
 	}
-	r.floorStatus(f.labels, t, pal, card, f.gap)
+	r.robotStatus(f.labels, t, pal, card, f.gap)
 	var zones []dashTile
 	for _, k := range f.buttons[:f.count] {
 		x, y := f.keys.Max.X-f.side, f.keys.Min.Y+(f.keys.Dy()-f.side)/2
@@ -175,7 +176,9 @@ func (r *paint) tessFloor(box image.Rectangle, f floorLayout, t tessera.Placed, 
 	return zones
 }
 
-func (r *paint) floorStatus(b image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, gap int) {
+// The map, room, routine and floor faces all reserve the same two lines.
+// Keep the battery separate so a long name cannot displace the reading.
+func (r *paint) robotStatus(b image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, gap int) {
 	v, h := t.Robot, b.Dy()
 	ink := pal.sub
 	switch t.State {
@@ -223,7 +226,9 @@ func (r *paint) floorStatus(b image.Rectangle, t tessera.Placed, pal dashPal, ca
 		r.tessLabel(cell, word, size, false, pal.sub, false)
 	}
 	line := vacuumWord(t.State)
-	if t.State != "error" {
+	if v.Error != "" || t.ConfirmPress {
+		ink = tessLegible(swatches["red"], card, pal)
+	} else if t.State != "error" {
 		ink = pal.sub
 	}
 	switch {
@@ -231,6 +236,8 @@ func (r *paint) floorStatus(b image.Rectangle, t tessera.Placed, pal dashPal, ca
 		line = t.Value
 	case v.Error != "":
 		line = v.Error
+	case len(v.Picked) > 0:
+		line = vacuumWord("rooms") + " · " + strconv.Itoa(len(v.Picked))
 	case v.CustomStatus:
 		line = t.Value
 	default:

@@ -144,54 +144,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 			r.roundFill(fill, 1, pal.accent, pal.accent)
 		}
 	}
-	if foot.Dx() > h+122 {
-		icon := t.Icon
-		if icon == "" {
-			icon = "robot-vacuum"
-		}
-		if v.Charging {
-			icon = "battery-charging"
-		}
-		ink := pal.sub
-		if t.State == "error" {
-			ink = tessLegible(swatches["red"], card, pal)
-		} else if t.On || t.State == "returning" {
-			ink = tessLegible(swatches["mint"], card, pal)
-		}
-		badge := image.Rect(foot.Min.X, foot.Min.Y, foot.Min.X+h, foot.Max.Y)
-		base := lerp(card, ink, .18)
-		r.roundFill(badge, float64(h)/2, base, base)
-		r.tessKeyIcon(icon, badge, h*3/5, ink)
-		foot.Min.X += h + gap
-	}
-	title := t.Name
-	if v.Battery >= 0 {
-		title += " · " + t.Numbers.Percent(v.Battery)
-	}
-	line := vacuumWord(t.State)
-	if v.Error != "" {
-		line = v.Error
-	} else if t.ConfirmPress {
-		line = t.Value
-	} else if n := len(v.Picked); n > 0 {
-		line = vacuumWord("rooms") + " · " + strconv.Itoa(n)
-	} else {
-		if v.Progress >= 0 {
-			line += " " + t.Numbers.Percent(v.Progress)
-		}
-		if v.Room != "" {
-			line += " · " + v.Room
-		}
-		if v.Area != "" && foot.Dx() >= max(196, r.s(170)) {
-			line += " · " + v.Area
-		}
-	}
-	ink := pal.sub
-	if v.Error != "" || t.State == "error" || t.ConfirmPress {
-		ink = tessLegible(swatches["red"], card, pal)
-	}
-	r.tessLabel(tessBand(foot, 0, 52), title, min(30, h*2/5), true, pal.text, false)
-	r.tessLabel(tessBand(foot, 52, 100), line, min(24, h/3), false, ink, false)
+	r.robotStatus(foot, t, pal, card, gap)
 
 	items := hero
 	if v.Kind == "map" || v.Kind == "map_rooms" {

@@ -843,7 +843,7 @@ func describe(t Tile, o options, lang string) Placed {
 	if !ok {
 		name = defaultIcon(d, state, a)
 		switch {
-		case (d == "todo" || d == "alarm_control_panel" || d == "timer" || d == "light" || t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today") && string(icon) == `"none"`:
+		case (d == "todo" || d == "alarm_control_panel" || d == "timer" || d == "light" || d == "vacuum" || t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today") && string(icon) == `"none"`:
 			name = ""
 		case t.shortcutTile():
 			name = "" // choose a default with the current destination

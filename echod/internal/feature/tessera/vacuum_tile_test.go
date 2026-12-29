@@ -233,3 +233,19 @@ func TestTesseraRobotReturningCannotStart(t *testing.T) {
 		t.Fatalf("unexpected return trip calls %+v", c)
 	}
 }
+
+func TestTesseraRobotIdentityOptions(t *testing.T) {
+	for _, kind := range []string{"buttons", "map", "map_rooms", "rooms", "routines"} {
+		for _, tc := range []struct{ icon, sub, badge, value string }{
+			{"", "", "robot-vacuum", "Docked · 84%"},
+			{`"none"`, "none", "", ""},
+			{`"mdi:home"`, "text:All set", "home", "All set"},
+		} {
+			raw := Tile{Entity: "vacuum.demo", Name: "Robot", State: "docked", Icon: json.RawMessage(tc.icon), A: json.RawMessage(`{"supported_features":28852}`), X: json.RawMessage(`{"bat":84,"chg":1}`), O: json.RawMessage(`{"size":"square","controls":"` + kind + `","sub":"` + tc.sub + `"}`)}
+			p := describe(raw, tileOptions(raw), "en")
+			if p.Icon != tc.badge || p.Value != tc.value || kind != "buttons" && (p.Robot == nil || p.Robot.CustomStatus != (tc.sub != "")) {
+				t.Errorf("%s %q %q: badge %q, caption %q, robot %+v", kind, tc.icon, tc.sub, p.Icon, p.Value, p.Robot)
+			}
+		}
+	}
+}
