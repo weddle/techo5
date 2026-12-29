@@ -55,7 +55,7 @@ func newInlineRow(t tessera.Placed, kind string) inlineRow {
 // Tall cards can wrap a strip of keys. On a wide shallow tile, two distinct
 // controls may read side by side instead of being squeezed into half the height.
 func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, adj dashAdjusting, rows []string, now time.Time) ([]dashTile, bool) {
-	if t.Rows > 1 && len(rows) != 0 && !t.Confirm && !t.Gone && !t.Passive && t.Face != nil && t.Face.Window != nil {
+	if len(rows) != 0 && !t.Confirm && !t.Gone && !t.Passive && t.Face != nil && t.Face.Window != nil {
 		if zones, ok := r.tessWindowTile(box, t, pal, card, adj, rows, now); ok {
 			return zones, true
 		}
@@ -198,10 +198,8 @@ func (r *paint) tessCompactKeys(box image.Rectangle, t tessera.Placed, pal dashP
 		// countdown and rail. Paint just the timer in that space.
 		title.Controls = nil
 		r.tessFace(head, title, pal, card, now)
-	} else if side && t.Rows == 1 && !t.Confirm && t.Face != nil && t.Face.Window != nil {
-		// A one-row cover uses the entity badge next to its travel
-		// keys. Reserve the window drawing for its larger layouts.
-		r.tessEntityRow(head, title, pal, card)
+	} else if t.Rows == 1 && !t.Confirm && t.Face != nil && t.Face.Window != nil {
+		r.tessEntityRow(head, windowTitle(title, slices.Contains(rows, "position")), pal, card)
 	} else {
 		r.tessKeyHeader(head, title, pal, card, adj, now)
 	}

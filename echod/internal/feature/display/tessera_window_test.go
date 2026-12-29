@@ -102,3 +102,97 @@ func TestTesseraWindowDispatch(t *testing.T) {
 		t.Errorf("expected position and tilt, got %d actions", len(calls()))
 	}
 }
+
+func TestTesseraWindowStrips(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "config"))
+	for _, tc := range []struct {
+		size, controls string
+		w, h           int
+		vertical       bool
+	}{
+		{"single", "position_tilt", 104, 81, false},
+		{"single", "position_tilt", 300, 230, false},
+		{"wide", "position_tilt", 618, 232, true},
+		{"3x1", "position", 650, 145, true},
+		{"4x1", "tilt", 960, 143, true},
+		{"wide", "buttons_tilt", 480, 188, false},
+	} {
+		p := tessera.Place(tessOneControl("cover.test", "open", blindMotion, `{"controls":"`+tc.controls+`","size":"`+tc.size+`"}`, ""), 4, 3).Pages[0].Tiles[0]
+		b := image.Rect(0, 0, tc.w, tc.h)
+		r := newRenderer(image.NewRGBA(b))
+		keys := r.tessTile(b, p, r.tessPalette(), dashAdjusting{}, time.Time{})
+		var kinds []string
+		for i, z := range keys {
+			if z.adjust == nil {
+				continue
+			}
+			kinds = append(kinds, z.adjust.Kind)
+			tr := z.tessTrack
+			if !tr.In(z.r) || tr.Empty() || !z.r.In(b) || z.tessVertical != tc.vertical || z.tessSlide(image.Point{}, tr.Min.X, tr.Max.Y-1) != 0 || z.tessSlide(image.Point{}, tr.Max.X-1, tr.Min.Y) != 100 {
+				t.Errorf("%s %s %s lacks an accurate track: %v", tc.size, tc.controls, z.adjust.Kind, tr)
+			}
+			for _, prev := range keys[:i] {
+				if prev.r.Overlaps(z.r) {
+					t.Error("overlapping controls")
+				}
+			}
+		}
+		want := []string{tc.controls}
+		if tc.controls == "position_tilt" {
+			want = []string{"position", "tilt"}
+		}
+		if tc.controls == "buttons_tilt" {
+			want = []string{"tilt"}
+		}
+		if !slices.Equal(kinds, want) {
+			t.Errorf("%s %s sliders %v, want %v", tc.size, tc.controls, kinds, want)
+		}
+	}
+}
+
+func TestTesseraWindowTravel(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "config"))
+	for _, tc := range []struct {
+		kind, closes string
+		vertical     bool
+		reverse      []bool
+	}{
+		{"blind", "top", true, []bool{false}},
+		{"blind", "bottom", true, []bool{true}},
+		{"awning", "top", true, []bool{true}},
+		{"curtain", "left", false, []bool{true}},
+		{"curtain", "right", false, []bool{false}},
+		{"curtain", "sides", false, []bool{true, false}},
+	} {
+		for _, size := range []string{"wide", "square"} {
+			o := `{"controls":"position_tilt","size":"` + size + `","cover_kind":"` + tc.kind + `","closes":"` + tc.closes + `","tilt_open":"50"}`
+			p := tessera.Place(tessOneControl("cover.test", "open", blindMotion, o, ""), 4, 3).Pages[0].Tiles[0]
+			b := image.Rect(0, 0, 580, p.Rows*200)
+			r := newRenderer(image.NewRGBA(b))
+			zones, ok := r.tessWindowTile(b, p, r.tessPalette(), swatches["gray"], dashAdjusting{}, tessControlRows(p), time.Time{})
+			if !ok || len(zones) != len(tc.reverse)+1 {
+				t.Fatal(size, tc.kind, tc.closes, "lost controls")
+			}
+			for i, z := range zones {
+				track := z.tessTrack
+				lo := z.tessSlide(image.Point{}, track.Min.X, track.Max.Y-1)
+				hi := z.tessSlide(image.Point{}, track.Max.X-1, track.Min.Y)
+				if track.Empty() || !track.In(z.r) || !z.r.In(b) {
+					t.Fatal("unreachable grip", size, tc, z)
+				}
+				if i == len(tc.reverse) {
+					if z.adjust.Kind != "tilt" || z.adjust.Value != 35 || !z.tessVertical || lo != 0 || hi != 100 || p.Face.Window.Tilt != 70 || windowTiltAngle(p, 50) != 0 || windowTiltAngle(p, 75) >= 0 {
+						t.Fatal("tilt calibration changed the motor scale", size, tc, z)
+					}
+					continue
+				}
+				if tc.reverse[i] {
+					lo, hi = hi, lo
+				}
+				if z.adjust.Kind != "position" || z.tessVertical != tc.vertical || lo != 0 || hi != 100 {
+					t.Fatal("wrong direction", size, tc, z)
+				}
+			}
+		}
+	}
+}

@@ -94,12 +94,7 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 		status = g.Parent + " · " + status
 	}
 	b := c.statusHeader(t.Name, status, badges...)
-	fabric := swatches["purple"]
-	if t.Face != nil && t.Face.Window != nil {
-		if ink, ok := swatches[t.Face.Window.Fabric]; ok {
-			fabric = ink
-		}
-	}
+	fabric := windowFabric(t, false)
 	c.pal.accent = tessLegible(fabric, pal.card, pal)
 	b = c.windowMotors(b)
 	c.card(b, min(pal.rad, float64(min(b.Dx(), b.Dy())/7)), pal.card)
@@ -135,7 +130,9 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 		sideways := w.Closes == "left" || w.Closes == "right" || w.Closes == "sides"
 		switch {
 		case sideways:
-			c.drapes(at, read.Position, ink, moving, now)
+			c.tessDrapes(at, f, pal.card, read.Position, ink, moving, now, func(hit, track image.Rectangle, left bool) {
+				c.windowTrack(hit, track, t.Level, false, left)
+			})
 		default:
 			reverse := (w.Closes == "bottom") != (w.Kind == "awning")
 			var track image.Rectangle
@@ -155,13 +152,15 @@ func (r *paint) tessWindowCard(p *tessera.Panel, rev string, adj dashAdjusting, 
 	}
 	if t.Tilt != nil {
 		at := c.windowLabel(sample, tilt, read.Tilt)
+		ink := windowFabric(t, true)
+		c.pal.accent = tessLegible(ink, pal.card, pal)
 		// The visible blades use the calibrated angle. The independent
 		// rail and the command always use the raw motor percentage.
 		var track image.Rectangle
 		if f.Style == "flat" {
-			track = c.flatTilt(at, read.Tilt, fabric)
+			track = c.flatTilt(at, read.Tilt, ink)
 		} else {
-			c.tessBlind(at, f, pal.card, fabric, 0, angle, true, now)
+			c.tessBlind(at, f, pal.card, ink, 0, angle, true, now)
 			track = c.tessWindowGrip(at, read.Tilt, false, true, false)
 		}
 		c.windowTrack(at, track, t.Tilt, true, false)
@@ -314,10 +313,7 @@ func (c *tessInfo) flatTilt(b image.Rectangle, value float64, cloth color.RGBA) 
 	count := min(10, max(2, b.Dy()/44))
 	size := float64(min(b.Dx()/3, b.Dy()/count)) / 3
 	x := float64(b.Min.X+b.Max.X) / 2
-	angle := math.Pi * .5 * (1 - value/100)
-	if c.p.Tile.Face.Window.MiddleOpen {
-		angle = math.Pi * (.5 - value/100)
-	}
+	angle := windowTiltAngle(c.p.Tile, value)
 	dx, dy := size*math.Cos(angle), size*math.Sin(angle)
 	for j := 0; j < count; j++ {
 		y := float64(b.Min.Y) + float64(b.Dy())*(float64(j)+.5)/float64(count)
@@ -333,12 +329,10 @@ func (c *tessInfo) flatTilt(b image.Rectangle, value float64, cloth color.RGBA) 
 
 // A split curtain has two independent hit boxes, each mapped over the
 // full travel of one panel. Both still address the same HA position.
-func (c *tessInfo) drapes(b image.Rectangle, position float64, cloth color.RGBA, moving bool, now time.Time) {
-	t := c.p.Tile
-	f := t.Face
-	pane, frame := c.tessWindowPane(b, f, c.pal.card, cloth, now)
+func (r *paint) tessDrapes(b image.Rectangle, f *tessera.Face, card color.RGBA, position float64, cloth color.RGBA, moving bool, now time.Time, add func(image.Rectangle, image.Rectangle, bool)) {
+	pane, frame := r.tessWindowPane(b, f, card, cloth, now)
 	top := max(2, min(16, pane.Dy()/18))
-	c.roundFill(image.Rect(pane.Min.X, pane.Min.Y, pane.Max.X, pane.Min.Y+top), float64(top)/2, frame, frame)
+	r.roundFill(image.Rect(pane.Min.X, pane.Min.Y, pane.Max.X, pane.Min.Y+top), float64(top)/2, frame, frame)
 	side := func(hit image.Rectangle, left bool) {
 		track := hit.Intersect(pane)
 		radius := min(28, max(5, min(track.Dy(), track.Dx())/10))
@@ -357,24 +351,24 @@ func (c *tessInfo) drapes(b image.Rectangle, position float64, cloth color.RGBA,
 		} else {
 			panel.Min.X = x
 		}
-		edge := lerp(cloth, c.pal.card, .35)
+		edge := lerp(cloth, card, .35)
 		if f.Style == "flat" {
 			edge = cloth
 		}
-		c.roundFill(panel, 2, cloth, edge)
+		r.roundFill(panel, 2, cloth, edge)
 		if f.Style != "flat" {
 			step := max(4, min(32, panel.Dx()/8))
 			for u := panel.Min.X; u < panel.Max.X; u += step {
 				w := min(step/3, panel.Max.X-u)
-				c.roundFill(image.Rect(u, panel.Min.Y, u+w, panel.Max.Y), 1, edge, cloth)
+				r.roundFill(image.Rect(u, panel.Min.Y, u+w, panel.Max.Y), 1, edge, cloth)
 			}
 		}
 		if !moving {
 			y := (pane.Min.Y + pane.Max.Y) / 2
-			c.aaDisc(float64(x), float64(y), float64(radius), color.RGBA{247, 247, 248, 255})
-			c.tessKeyIcon("unfold-more-vertical", image.Rect(x-radius, y-radius, x+radius, y+radius), radius*3/2, color.RGBA{57, 58, 68, 255})
+			r.aaDisc(float64(x), float64(y), float64(radius), color.RGBA{247, 247, 248, 255})
+			r.tessKeyIcon("unfold-more-vertical", image.Rect(x-radius, y-radius, x+radius, y+radius), radius*3/2, color.RGBA{57, 58, 68, 255})
 		}
-		c.windowTrack(hit, track, t.Level, false, left)
+		add(hit, track, left)
 	}
 	if f.Window.Closes == "sides" {
 		x := (b.Min.X + b.Max.X) / 2

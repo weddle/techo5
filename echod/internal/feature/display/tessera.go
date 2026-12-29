@@ -920,6 +920,12 @@ func (r *paint) tessControl(row string, a image.Rectangle, t tessera.Placed, pal
 	if l.Max <= l.Min {
 		return nil
 	}
+	if row == "position" || row == "tilt" {
+		z := zone(a, "slider")
+		z.adjust = &l
+		z.tessTrack = r.tessWindowRail(a, t, row, v, pal, card)
+		return []dashTile{z}
+	}
 	frac := tessFrac(v, l.Min, l.Max)
 	if l.Kind == "value" || l.Kind == "humidity" || l.Kind == "percentage" {
 		label := tessLevelLabel(t, l, v)

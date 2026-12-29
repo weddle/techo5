@@ -11,7 +11,74 @@ import (
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/locale"
 )
+
+func windowFabric(t tessera.Placed, tilt bool) color.RGBA {
+	if t.Face != nil && t.Face.Window != nil {
+		if ink, ok := swatches[t.Face.Window.Fabric]; ok {
+			return ink
+		}
+	}
+	if tilt {
+		return swatches["mint"]
+	}
+	return swatches["purple"]
+}
+
+func windowTitle(t tessera.Placed, showsPosition bool) tessera.Placed {
+	if showsPosition && t.AutoCaption && t.State == "open" {
+		if state, ok := locale.State(screenLang(), "cover", t.State); ok {
+			t.Value = state
+		}
+	}
+	return t
+}
+
+func windowTiltAngle(t tessera.Placed, v float64) float64 {
+	if t.Face != nil && t.Face.Window != nil && t.Face.Window.MiddleOpen {
+		return math.Pi * (.5 - v/100)
+	}
+	return math.Pi * .5 * (1 - v/100)
+}
+
+// Keep the number outside the grip's path. Travel stays on the raw
+// motor scale even for slats that open at the midpoint.
+func (r *paint) tessWindowRail(b image.Rectangle, t tessera.Placed, kind string, v float64, pal dashPal, card color.RGBA) image.Rectangle {
+	tilt := kind == "tilt"
+	ink := tessLegible(windowFabric(t, tilt), card, pal)
+	base := lerp(card, ink, .2)
+	h := min(b.Dy(), max(20, b.Dx()/4), 72)
+	b.Min.Y += (b.Dy() - h) / 2
+	b.Max.Y = b.Min.Y + h
+	label := b
+	label.Min.X = b.Max.X - min(b.Dx()/2, max(39, min(106, h*3/2)))
+	b.Max.X = label.Min.X - max(2, h/10)
+	r.tessOptionText(label, t.Numbers.Percent(int(math.Round(v))), min(36, max(14, h/2)), true, pal.text)
+	radius := float64(min(h, b.Dx())) / 4
+	r.roundFill(b, radius, base, base)
+	track := b
+	inset := max(3, int(radius))
+	track.Min.X += inset
+	track.Max.X -= inset
+	x := track.Min.X + int(math.Round(tessFrac(v, 0, 100)*float64(track.Dx()-1)))
+	if tilt {
+		angle := windowTiltAngle(t, v)
+		step := max(8, min(h*2/3, track.Dx()/4))
+		dx, dy := float64(step)*.37*math.Cos(angle), float64(h)*.31*math.Sin(angle)
+		y := float64(b.Min.Y+b.Max.Y) / 2
+		for u := track.Min.X + track.Dx()%step/2 + step/2; u < track.Max.X; u += step {
+			r.aaLine(float64(u)-dx, y-dy, float64(u)+dx, y+dy, max(2, radius*.35), lerp(base, ink, .7))
+		}
+	} else {
+		r.roundFillClip(b, radius, x, lerp(base, ink, .8))
+	}
+	y0, y1 := float64(b.Min.Y+h/4), float64(b.Max.Y-h/4)
+	width := max(3, radius*.5)
+	r.aaLine(float64(x), y0, float64(x), y1, width+2, card)
+	r.aaLine(float64(x), y0, float64(x), y1, width, pal.text)
+	return track
+}
 
 // The moving lower rail is the position control. An independent slat
 // sample shows tilt even when the blind itself is fully raised. Reserve
@@ -23,12 +90,21 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 	if tilt && t.Tilt == nil || keys && len(t.Keys["buttons"]) == 0 || !keys && !position && !tilt {
 		return nil, false // an independent set of tilt motor keys needs its own row
 	}
+	side := t.Rows == 1
+	if side && (keys || t.Cols < 2 || box.Dx() < max(235, box.Dy()*3/2)) {
+		return nil, false
+	}
 	scale := min(150, max(90, r.s(75)), box.Dx()*100/270, box.Dy()*100/255)
 	px := func(v int) int { return max(1, (scale*v+50)/100) }
 	b := box.Inset(px(14))
 	head := b
-	head.Max.Y = head.Min.Y + max(36, px(60))
-	b.Min.Y = head.Max.Y + px(10)
+	if side {
+		head.Max.X = head.Min.X + b.Dx()*45/100
+		b.Min.X = head.Max.X + px(10)
+	} else {
+		head.Max.Y = head.Min.Y + max(36, px(60))
+		b.Min.Y = head.Max.Y + px(10)
+	}
 	bar := b
 	if keys {
 		h := max(tessMinKey, min(px(80), box.Dy()/6, b.Dx()/6))
@@ -38,12 +114,12 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 			return nil, false
 		}
 	}
-	if b.Dy() < 56 || b.Dx() < 78 {
+	if b.Dy() < 56 || b.Dx() < 78 || side && b.Dy() < 78 {
 		return nil, false
 	}
 	main, sample := b, b
 	if tilt && (keys || position) {
-		sample.Min.X = b.Max.X - max(30, b.Dx()/4)
+		sample.Min.X = b.Max.X - max(30, min(58, b.Dx()-46-px(18)), b.Dx()/4)
 		main.Max.X = sample.Min.X - px(18)
 		if main.Dx() < 46 {
 			return nil, false
@@ -51,37 +127,28 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 	}
 
 	w := t.Face.Window
-	ink := swatches["purple"]
-	if fabric, ok := swatches[w.Fabric]; ok {
-		ink = fabric
+	if w.Closes == "sides" && main.Dx() < 2*tessMinKey {
+		return nil, false
 	}
+	ink := windowFabric(t, false)
 	accent := tessLegible(ink, card, pal)
-	badge := accent
-	if t.State == "closed" {
-		badge = pal.sub
+	showValue := b.Dy() >= 78
+	r.tessEntityRow(head, windowTitle(t, showValue && position), pal, card)
+	caption := func(at image.Rectangle, value float64) image.Rectangle {
+		if !showValue {
+			return at
+		}
+		label := at
+		label.Min.Y = at.Max.Y - min(48, max(20, b.Dy()/7))
+		r.tessOptionText(label, t.Numbers.Percent(int(math.Round(value))), min(32, label.Dy()*3/4), true, pal.text)
+		at.Max.Y = label.Min.Y
+		return at
 	}
-	if head.Dx() >= head.Dy()+95 {
-		icon := image.Rect(head.Min.X, head.Min.Y, head.Min.X+head.Dy(), head.Max.Y)
-		base := lerp(card, badge, .2)
-		r.roundFill(icon, float64(icon.Dy())/2, base, base)
-		r.tessKeyIcon(t.Icon, icon, head.Dy()/2, tessLegible(badge, base, pal))
-		head.Min.X = icon.Max.X + px(10)
-	}
-	line := t.Value
-	if adj.entity == t.Entity && (adj.kind == "position" || adj.kind == "tilt") {
-		line = tessLevelLabel(t, dashboard.Adjust{Kind: adj.kind}, adj.value)
-	}
-	title := head
-	if line != "" {
-		title.Max.Y = head.Min.Y + head.Dy()/2
-		r.tessLabel(tessBand(head, 50, 100), line, max(14, px(18)), false, pal.sub, false)
-	}
-	r.tessLabel(title, t.Name, max(14, px(20)), true, pal.text, false)
 
 	var zones []dashTile
-	add := func(hit, track image.Rectangle, l *tessera.Level, reverse bool) {
+	add := func(hit, track image.Rectangle, l *tessera.Level, vertical, reverse bool) {
 		level := &dashboard.Adjust{Kind: l.Kind, Entity: t.Entity, Min: l.Min, Max: l.Max, Step: l.Step, Value: l.Value}
-		zones = append(zones, dashTile{r: hit, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: level, tessVertical: true, tessReverse: reverse, tessTrack: track})
+		zones = append(zones, dashTile{r: hit, ctl: "slider", tess: t.I + 1, entity: t.Entity, adjust: level, tessVertical: vertical, tessReverse: reverse, tessTrack: track})
 	}
 	opening, slats := w.Position, w.Tilt
 	if adj.entity == t.Entity {
@@ -96,17 +163,25 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 		// A device reporting a position is not necessarily a device
 		// permitting it to be set. Respect guarded covers and inline:none.
 		active := t.Level != nil && t.Level.Kind == "position" && (position || !t.NoInline)
-		blind := w.Closes == "top" && (w.Kind == "blind" || slats >= 0)
-		if blind {
+		if position {
+			main = caption(main, opening)
+		}
+		blind := w.Closes == "top" && (w.Kind == "blind" || w.Kind == "" && slats >= 0)
+		sideways := w.Closes == "left" || w.Closes == "right" || w.Closes == "sides"
+		if sideways && active {
+			r.tessDrapes(main, t.Face, card, opening, ink, false, now, func(hit, track image.Rectangle, left bool) {
+				add(hit, track, t.Level, false, left)
+			})
+		} else if blind {
 			r.tessBlind(main, t.Face, card, ink, opening, slats, false, now)
 		} else {
 			pal.accent = ink
 			r.tessWindow(main, t, pal, card, now, adj)
 		}
-		if active {
-			reverse := w.Closes == "bottom" || w.Kind == "awning"
+		if active && !sideways {
+			reverse := (w.Closes == "bottom") != (w.Kind == "awning")
 			track := r.tessWindowGrip(main, opening, reverse, !blind, false)
-			add(main, track, t.Level, reverse)
+			add(main, track, t.Level, true, reverse)
 		}
 	}
 	if tilt {
@@ -114,10 +189,11 @@ func (r *paint) tessWindowTile(box image.Rectangle, t tessera.Placed, pal dashPa
 		if adj.entity == t.Entity && adj.kind == "tilt" {
 			v = adj.value
 		}
-		r.tessBlind(sample, t.Face, card, ink, 0, slats, true, now)
+		sample = caption(sample, v)
+		r.tessBlind(sample, t.Face, card, windowFabric(t, true), 0, slats, true, now)
 		// The handle follows raw travel. A 50%-open blind can have
 		// matching visible slats at two different motor positions.
-		add(sample, r.tessWindowGrip(sample, v, false, true, false), t.Tilt, false)
+		add(sample, r.tessWindowGrip(sample, v, false, true, false), t.Tilt, true, false)
 	}
 	if keys {
 		list := t.Keys["buttons"]
