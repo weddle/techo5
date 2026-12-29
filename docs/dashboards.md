@@ -638,6 +638,11 @@ and **Back to page 1 on standby** start off. Both return settings use your layou
 Set **Back to page 1 after** between 30 and 3600 seconds (default 120). The dashboard's
 **Return after** setting still controls when the entire dashboard closes.
 
+**Watch** hides the inline controls. A tap on the tile or a hold can still run an action.
+For an ordinary read-only tile, choose **View only** for the tap and clear any custom tap
+and hold actions. Check the choices again after saving. Setting a custom tap can replace
+**View only**. A Watch player shows its playback state unless you chose a second line.
+
 A tile's tap setting matters. With the automatic action, a light or switch toggles and a scene
 runs. A cover, media player or remote opens its controls. An explicit *Details* action opens the
 available card. A disabled control stays inert. A key drawn on a tile has its own action.
@@ -646,9 +651,14 @@ sends. For example, a single-row light tile with brightness and presets may rece
 presets. Use a taller tile for both rows. Custom actions work only for recognized operations
 and fields. Number increments and selector steps use the tile's entity without extra fields.
 
+While Home Assistant reports an empty or unknown state for a light, switch, input boolean,
+fan, automation, humidifier or siren, the tile waits for a new reading. This also pauses
+fixed actions and manager buttons on that tile. No press is queued. Use a separate button
+for an independent action. You can still run a scene or press a button for the first time.
+
 - **Lights.** The automatic tap calls `light.toggle`. If an automation changed the light
-  after the last reading, Home Assistant toggles the current state. For a button that must
-  always switch it off, choose a fixed Turn off action. Hold a light to open its card.
+  after the last reading, Home Assistant toggles the current state. To avoid switching a light on,
+  choose a fixed Turn off action. Hold a light to open its card.
   A dimmable light has a brightness control. The color picker, white temperature range and
   presets depend on the light. An on/off-only light has no color or brightness controls.
   In Glow, the fill and the reading show the same level.
@@ -707,6 +717,9 @@ and fields. Number increments and selector steps use the tile's entity without e
 - **Energy.** A large tile can show the routes reported by Home Assistant, with dots or
   directional lines. The dots advance on normal dashboard refreshes. Smaller tiles and
   readings without flow data use a summary. The diagram never guesses where power went.
+- **Timers.** The idle tile can show a preset. The paused tile shows the time left.
+  Large tiles keep the countdown above the controls. After a change, the screen waits
+  for the timer's new reading before showing its remaining time.
 - **Time and planning.** Weather, Sun and agenda cards use the values supplied by the manager.
   A missing forecast or calendar range can limit the available choices. Calendar events are
   read-only. Check the last update before relying on a room or availability display.
