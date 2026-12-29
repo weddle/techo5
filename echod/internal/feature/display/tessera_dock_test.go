@@ -265,6 +265,23 @@ func TestTessDockFits(t *testing.T) {
 
 // The native bezel and running timers stay ahead of page navigation.
 // Neither the chooser nor the bare bottom margin owns a dashboard control.
+func TestTesseraDetailHidesHandleTap(t *testing.T) {
+	l := tessOneControl("number.level", "20", `{"min":0,"max":100}`, `{}`, `{}`)
+	d := dockRig(t, l)
+	if !tessera.OpenPanel(0, l.Tiles[0].Entity, l.Rev) {
+		t.Fatal("missing detail")
+	}
+	drawDockScene(t, d)
+	x, y := d.r.s(dashHandleIn), d.r.h/2
+	if !d.handleTapped(x, y, false) {
+		t.Fatal("expected a blank margin at the dashboard handle position")
+	}
+	d.dashGesture(touch.Gesture{Kind: touch.Tap, X: x, Y: y})
+	if !d.dash || !tessera.PanelOpen() {
+		t.Fatal("tap on a hidden handle left the detail")
+	}
+}
+
 func TestTessDockGesturePriority(t *testing.T) {
 	l := namedTessLayout()
 	l.Tiles[0] = sheetLayout().Tiles[1]

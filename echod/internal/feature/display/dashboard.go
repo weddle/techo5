@@ -397,7 +397,7 @@ func (d *Display) dashGesture(g touch.Gesture) {
 			d.dashKey(d.r.keyAt(g.X, g.Y, d.dashKeyboardSymbols()))
 		case d.r.timersTapped(image.Pt(g.X, g.Y)):
 			d.openDashTimers()
-		case d.handleTapped(g.X, g.Y, streamed) && !d.colorOpen() && !d.libraryUp():
+		case d.handleTapped(g.X, g.Y, streamed) && !d.colorOpen() && !d.libraryUp() && !(tess && tessera.PanelOpen()):
 			d.leaveDashboard()
 		case streamed:
 			f.Touch("tap", g.X, g.Y)
