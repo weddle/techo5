@@ -147,3 +147,57 @@ func TestTesseraRobotLongListsOpenSheet(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraRobotSettingsSharePanelWithRoutines(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	tile := robotTestTile("routines")
+	tile.Controls = []string{"routines"}
+	for i := 0; i < 6; i++ {
+		k := strconv.Itoa(i)
+		tile.VacuumSettings = append(tile.VacuumSettings, tessera.VacuumSetting{Label: "Program " + k, Icon: "water-outline", Key: "vacuum-select:" + k, Active: i == 3})
+	}
+	tile.Keys["buttons"] = append(tile.Keys["buttons"], tessera.ControlKey{ID: "vacuum-routines", Icon: "tune"})
+	for _, size := range []image.Point{{800, 480}, {1280, 800}, {768, 1280}} {
+		bounds := image.Rectangle{Max: size}
+		r := newRenderer(image.NewRGBA(bounds))
+		v := tessera.View{Columns: 4, Rows: 2, Rev: "abc", Pages: []tessera.PageView{{Tiles: []tessera.Placed{tile}}}}
+		draw := func() []dashTile {
+			r.draw(scene{now: time.Now(), phase: "idle", showDash: true, dashMode: config.DashboardTessera, tessera: v, tessOn: true})
+			zones, _ := r.dash()
+			return zones
+		}
+		key := false
+		for _, z := range draw() {
+			if z.ctl == "vacuum-routines" {
+				key = true
+			}
+		}
+		if !key {
+			t.Fatal("missing settings shortcut")
+		}
+		seen := make(map[string]bool)
+		for page := 0; page < 2; page++ {
+			v.Panel = &tessera.Panel{Tile: tile, Page: page}
+			zones := draw()
+			for i, z := range zones {
+				if !z.tessPanel || z.r.Empty() || !z.r.In(bounds) {
+					t.Errorf("missing panel target %v", size)
+				}
+				for _, prev := range zones[:i] {
+					if z.r.Overlaps(prev.r) {
+						t.Errorf("overlap %s %s", z.ctl, prev.ctl)
+					}
+				}
+				seen[z.ctl] = true
+			}
+		}
+		if !seen["panel-next"] || !seen["panel-prev"] || !seen["routine:"+tile.Choices[1].Value] {
+			t.Fatalf("incomplete panel %v", seen)
+		}
+		for _, opt := range tile.VacuumSettings {
+			if !seen[opt.Key] {
+				t.Errorf("setting lost across pages on %v", size)
+			}
+		}
+	}
+}

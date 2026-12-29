@@ -40,7 +40,7 @@ func panelRows(p Placed) []string {
 			return []string{"brightness", "toggle"}
 		}
 	case "vacuum":
-		if len(p.Choices) > 0 {
+		if len(p.Choices) > 0 || len(p.VacuumSettings) > 0 {
 			return []string{"routines"}
 		}
 	case "timer":
@@ -85,7 +85,7 @@ func OpenPanel(i int, entity, rev string) bool {
 		return false
 	}
 	s.mu.Lock()
-	if s.held[i].confirm {
+	if s.held[i].confirm || len(s.held[i].rooms) > 0 {
 		delete(s.held, i)
 	}
 	s.panel = &panelRef{index: i, entity: entity, rev: rev, grant: p.linkGrant}

@@ -21,6 +21,7 @@ func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
 	rooms, _ := vc["rooms"].([]any)
 	canPick := len(rooms) > 0 && feature(a, 16384, false)
 	if t.grant != 0 && t.linked && (t.State == "idle" || t.State == "docked") {
+		p.VacuumSettings = vacuumSettings(t, x)
 		list, _ := vc["rt"].([]any)
 		seen := map[string]bool{}
 		for _, item := range list {
@@ -42,7 +43,7 @@ func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
 			}
 		}
 	}
-	if !canPick && len(p.Choices) == 0 {
+	if !canPick && len(p.Choices) == 0 && len(p.VacuumSettings) == 0 {
 		return
 	}
 	if !slices.Contains(p.Controls, "buttons") {
@@ -51,9 +52,13 @@ func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
 	if canPick {
 		p.addKey("buttons", "vacuum-rooms", "floor-plan", "", "", false)
 	}
-	if len(p.Choices) > 0 {
+	if len(p.Choices) > 0 || len(p.VacuumSettings) > 0 {
 		p.linkGrant = t.grant
-		p.addKey("buttons", "vacuum-routines", "format-list-bulleted", "", "", false)
+		icon := "format-list-bulleted"
+		if len(p.VacuumSettings) > 0 {
+			icon = "tune"
+		}
+		p.addKey("buttons", "vacuum-routines", icon, "", "", false)
 	}
 }
 

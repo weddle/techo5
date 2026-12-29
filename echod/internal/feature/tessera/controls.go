@@ -27,6 +27,7 @@ type ControlData struct {
 	NoInline       bool
 	Presets        []Preset
 	Robot          *VacuumTile
+	VacuumSettings []VacuumSetting
 	linkGrant      uint64
 }
 
@@ -268,6 +269,8 @@ func (s *Screen) otherControl(i int, raw, t Tile, rev string, p Placed, what str
 				break
 			}
 		}
+	case d == "vacuum" && strings.HasPrefix(what, "vacuum-select:") && slices.Contains(p.Controls, "routines"):
+		s.setVacuumOption(i, raw, rev, p, what, now)
 	case d == "vacuum" && strings.HasPrefix(what, "routine:") && slices.Contains(p.Controls, "routines"):
 		s.runRoutine(i, raw, rev, p, strings.TrimPrefix(what, "routine:"), now)
 	case strings.HasPrefix(what, "choice:") && slices.Contains(p.Controls, "stepper"):

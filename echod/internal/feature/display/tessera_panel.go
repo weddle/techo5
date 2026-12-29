@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -76,11 +77,17 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		}
 		bg = r.pressTinted(r.press.on && r.press.at.In(at), bg, ink)
 		r.roundFill(at, float64(min(at.Dy()/2, r.s(16))), bg, bg)
+		text, mark := at, at
 		if icon != "" {
-			r.mdiIconIn(icon, at, 26, ink)
-		} else if f := r.textFace(false, 22); f != nil {
-			s := r.fit(f, label, max(0, at.Dx()-2*gap))
-			r.text(f, s, at.Min.X+(at.Dx()-r.width(f, s))/2, at.Min.Y+at.Dy()/2+r.s(8), ink)
+			if label != "" {
+				mark.Max.X = mark.Min.X + min(mark.Dx()/3, mark.Dy())
+				text.Min.X = mark.Max.X
+			}
+			r.mdiIconIn(icon, mark, 26, ink)
+		}
+		if f := r.textFace(false, 22); f != nil && label != "" {
+			s := r.fit(f, label, max(0, text.Dx()-2*gap))
+			r.text(f, s, text.Min.X+(text.Dx()-r.width(f, s))/2, text.Min.Y+text.Dy()/2+r.s(8), ink)
 		}
 		zones = append(zones, dashTile{r: at, entity: t.Entity, tess: t.I + 1, ctl: id, tessPanel: true, tessRev: rev})
 	}
@@ -133,6 +140,11 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 	case "vacuum":
 		tag = "routine:"
 	}
+	base := len(t.Choices)
+	t.Choices = slices.Clip(t.Choices)
+	for _, setting := range t.VacuumSettings {
+		t.Choices = append(t.Choices, tessera.Choice{Value: setting.Key, Label: setting.Label})
+	}
 	pages := max(1, (len(t.Choices)+per-1)/per)
 	page := min(max(0, p.Page), pages-1)
 	list := t.Choices[page*per : min(len(t.Choices), (page+1)*per)]
@@ -176,7 +188,15 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 			cw = w
 		}
 		top := y + i/2*(h+gap)
-		key(image.Rect(x, top, x+cw, top+h), tag+c.Value, "", c.Label, c.Value == t.Selected)
+		id, icon, active := tag+c.Value, "", c.Value == t.Selected
+		if n := page*per + i - base; n >= 0 {
+			opt := t.VacuumSettings[n]
+			id, icon = opt.Key, opt.Icon
+			if !t.ConfirmPress {
+				active = opt.Active
+			}
+		}
+		key(image.Rect(x, top, x+cw, top+h), id, icon, c.Label, active)
 	}
 	y += (len(list) + 1) / 2 * (h + gap)
 	if pages > 1 {

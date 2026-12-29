@@ -43,7 +43,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 	// Keep the transport controls together at the right. Shortcuts to
 	// overflow lists open the full picker without starting a run.
 	keys := slices.DeleteFunc(slices.Clone(t.Keys["buttons"]), func(k tessera.ControlKey) bool {
-		return k.ID == "vacuum-routines" || k.ID == "vacuum-rooms"
+		return k.ID == "vacuum-rooms" || k.ID == "vacuum-routines" && len(t.VacuumSettings) == 0 && v.Kind == "routines"
 	})
 	if len(keys) > 0 {
 		side := min(h, b.Dx()/(len(keys)+2))

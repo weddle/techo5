@@ -304,6 +304,13 @@ func liveView(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 			if strings.HasPrefix(p.operation, "press:") {
 				pl.ConfirmPress = true
 				pl.Value = locale.Text(lang, "ui_confirm")
+				for _, setting := range pl.VacuumSettings {
+					if p.operation == "press:"+setting.Key {
+						pl.Value += " " + setting.Label
+						pl.Selected = setting.Key
+						break
+					}
+				}
 				for _, c := range pl.Choices {
 					if p.operation == "press:routine:"+c.Value {
 						pl.Value += " " + c.Label
