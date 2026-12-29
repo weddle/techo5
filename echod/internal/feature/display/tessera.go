@@ -516,9 +516,7 @@ func tessLegible(c, card color.RGBA, pal dashPal) color.RGBA {
 	return c
 }
 
-// tessTile draws one tile in its cells: the badge with its icon at the top, and the name and what it is
-// doing at the foot, larger as the tile is. A reading - a sensor's - is the tile's largest words.
-// It says where the tile's controls are, if it has any drawn.
+// tessTile draws one tile and returns exactly the controls it drew.
 func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj dashAdjusting, now time.Time) []dashTile {
 	card := pal.card
 	if c, ok := swatches[t.Background]; ok {
@@ -543,9 +541,8 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		pal.active = tessLegible(light, card, pal)
 		pal.accent = pal.active
 	}
-	tint, tinted := color.RGBA{}, false
-	if sw, ok := swatches[t.Background]; ok && t.Reading && !t.Gone {
-		tint, tinted = tessLegible(sw, card, pal), true
+	if skinPack() == nil {
+		r.roundStroke(b, pal.rad, 1, lerp(card, pal.text, .09))
 	}
 	// A binary sensor that is on (connected, open, moving) has no switch to say so: an outline says it.
 	if t.On && !t.Gone && tesseraDomain(t.Entity) == "binary_sensor" {
@@ -582,217 +579,45 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		pal, card = over, c
 	}
 
-	// A level: a bar along the foot shows where it is, and is the sign a finger can slide it. While one
-	// does, the whole tile fills to the level instead.
-	value := t.Value
-	sliding := t.Level != nil && adj.entity == t.Entity && adj.kind == t.Level.Kind
-	controls := tessControlRows(t)
-	scene := t.Face != nil && !t.Confirm && !t.Gone && (t.Face.Kind == "glow" || t.Face.Kind == "window")
-	if scene && (t.Face.Kind != "window" || len(controls) == 0) {
-		r.tessBackdrop(b, t, pal, card, now, adj)
-		if t.Face.Kind == "glow" {
-			pal.sub = pal.text
-		}
-	} else if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
-		_, value = tessCountdown(t.Face, now)
+	if t.Face != nil && t.Face.Kind == "timer" && !t.Confirm && !t.Gone {
+		_, t.Value = tessCountdown(t.Face, now)
 	}
-	t.Value = value
-	if compact, ok := r.tessCompactKeys(b, t, pal, card, adj, controls, now); ok {
-		return compact
+	if keys, ok := r.tessCompactKeys(b, t, pal, card, adj, tessControlRows(t), now); ok {
+		return keys
 	}
-	if t.Lamp != nil && !t.Confirm && !t.Gone {
-		r.tessLampTile(b, t, pal, card, adj)
-		return nil
-	}
-	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min {
-		v := l.Value
-		if sliding {
-			v = adj.value
-		}
-		frac := tessFrac(v, l.Min, l.Max)
-		a := dashboard.Adjust{Kind: l.Kind}
-		if sliding {
-			fill := image.Rect(b.Min.X, b.Min.Y, b.Min.X+int(float64(b.Dx())*frac), b.Max.Y)
-			if fill.Dx() > 0 && !scene {
-				c := lerp(card, pal.active, 0.35)
-				r.roundFill(fill, pal.rad, c, c)
+	if t.Face != nil && !t.Confirm && !t.Gone {
+		switch t.Face.Kind {
+		case "glow":
+			r.tessBackdrop(b, t, pal, card, now, adj)
+			if t.Lamp != nil {
+				r.tessLampTile(b, t, pal, card, adj)
+				return nil
 			}
-			value = tessLevelLabel(t, a, v)
-		}
-		if !sliding && frac > 0 && (t.On || l.Kind == "temperature") {
-			inset := r.s(16)
-			c := pal.active
-			if !t.On {
-				c = lerp(card, pal.sub, 0.6)
-			}
-			bar := image.Rect(b.Min.X+inset, b.Max.Y-r.s(9), b.Min.X+inset+int(float64(b.Dx()-2*inset)*frac), b.Max.Y-r.s(5))
-			if bar.Dx() > 0 {
-				r.roundFill(bar, r.sf(2), c, c)
+		case "window":
+			if t.Face.Window != nil && b.Dy() >= 72 {
+				pad := max(4, min(b.Dy(), b.Dx())/18)
+				win := b.Inset(pad)
+				win.Min.Y += min(win.Dy()/2, max(29, min(72, b.Dy()/3)))
+				r.tessWindow(win, t, pal, card, now, adj)
+				b.Max.Y = win.Min.Y
 			}
 		}
 	}
-
-	if len(t.Days) > 0 && !t.Gone && !t.Confirm && (t.Rows > 1 || t.Cols > 1) {
+	if l := t.Level; l != nil && !t.NoInline && l.Max > l.Min && !t.Confirm && !t.Gone && adj.entity == t.Entity && adj.kind == l.Kind {
+		f := tessFrac(adj.value, l.Min, l.Max)
+		edge := b.Min.X + int(float64(b.Dx())*f)
+		r.roundFillClip(b, r.cardRadius(b, pal.rad), edge, lerp(card, pal.active, .25))
+		t.Value = tessLevelLabel(t, dashboard.Adjust{Kind: l.Kind}, adj.value)
+	}
+	// Current weather and an explicit forecast may both receive days.
+	// A wide span alone is not an instruction to replace the reading.
+	if len(t.Days) > 0 && (t.Display == "forecast" || t.Display == "hourly") && !t.Gone && !t.Confirm && (t.Rows > 1 || t.Cols > 1) {
 		r.tessForecast(b, t, pal, card)
 		return nil
 	}
-
-	// Sizes grow with the tile: by its height against a usual cell's, as far as its width allows.
-	k := min(float64(b.Dy())/float64(r.s(180)), float64(b.Dx())/float64(r.s(200)), 1.8)
-	k = max(k, 0.7)
-	sc := func(n int) int { return int(float64(n)*k + 0.5) }
-	pad := r.s(sc(16))
-	badge := r.s(sc(52))
-	ring := image.Rect(b.Min.X+pad, b.Min.Y+pad, b.Min.X+pad+badge, b.Min.Y+pad+badge)
-	// A tile too low for its badge over its words (a grid of many rows) has the words beside the badge,
-	// both in the middle of its height, as Tessera's own small cards do.
-	compact := b.Dy() < 2*pad+badge+r.s(sc(66))
-	if compact {
-		ring = ring.Add(image.Pt(0, (b.Dy()-badge)/2-pad))
-	}
-	ic := pal.sub
-	switch {
-	case t.Gone:
-		ic = lerp(pal.sub, card, 0.5)
-		r.roundFill(ring, float64(badge)/2, lerp(card, pal.sub, 0.12), lerp(card, pal.sub, 0.12))
-	case t.On:
-		ic = pal.active
-		r.roundFill(ring, float64(badge)/2, lerp(card, pal.active, 0.22), lerp(card, pal.active, 0.22))
-	case tinted:
-		ic = tint
-		r.roundFill(ring, float64(badge)/2, lerp(card, tint, 0.22), lerp(card, tint, 0.22))
-	default:
-		r.roundFill(ring, float64(badge)/2, lerp(card, pal.sub, 0.14), lerp(card, pal.sub, 0.14))
-	}
-	r.mdiIconIn(t.Icon, ring, sc(30), ic)
-
-	// A switch at the top right, for something a tap turns on and off; a lock or a cover asking to be
-	// sure says what the second tap does there: Unlock, or Open.
-	// The button where it fits beside the badge: the tint and the words say it on a narrow tile.
-	again := confirmLabel(t.Entity)
-	if t.ConfirmPress {
-		again = tr("ui_confirm")
-	}
-	pill := t.Confirm && b.Max.X-pad-r.width(r.faces().button, again)-r.s(44) > ring.Max.X+r.s(8)
-	switch {
-	case pill:
-		r.pillButton(b.Max.X-pad, ring.Min.Y+badge/2, again, btnDanger)
-	case t.Confirm:
-	case t.Toggle && !t.Gone:
-		sw := image.Rect(b.Max.X-pad-r.s(sc(46)), ring.Min.Y+(badge-r.s(sc(26)))/2, b.Max.X-pad, ring.Min.Y+(badge+r.s(sc(26)))/2)
-		r.tessSwitch(sw, t.On, card, pal)
-	}
-
-	room := b.Dx() - 2*pad
-	// Room under the words for a level's bar, on every tile, so that a row's words line up.
-	foot := b.Max.Y - pad - r.s(4)
-	name, sub := r.textFace(false, sc(25)), r.textFace(false, sc(20))
-	big := r.textFace(true, sc(40))
-	if name == nil || sub == nil || big == nil {
-		return nil
-	}
-	// Screen text size changes the glyphs, not the cells. Even at 150%
-	// on a Skylight the first line's descenders must clear the second.
-	readingGap := tessBaselineGap(big, sub, r.s(sc(30)))
-	titleGap := tessBaselineGap(name, sub, r.s(sc(28)))
-	textC := pal.text
-	if t.Gone {
-		textC = lerp(pal.text, card, 0.4)
-	}
-	// What a reading's words under it say: its name, and for the weather what it is doing, whose
-	// temperature is the reading.
-	reading, under := value, t.Name
-	if tesseraDomain(t.Entity) == "weather" {
-		if temp, cond, ok := strings.Cut(value, " · "); ok {
-			reading, under = temp, t.Name+" · "+cond
-		}
-	}
-	// A sensor's history as a line, as the drawn dashboard's graph card draws one: beside the words on a
-	// tile one row high and two or more wide, else between the badge and the reading, else beside the
-	// badge. A tile too small for a line shows just the value.
-	if len(t.Graph) > 0 && !t.Gone && !sliding {
-		var area image.Rectangle
-		split := t.Rows == 1 && t.Cols >= 2
-		switch {
-		case split:
-			area = image.Rect(b.Min.X+b.Dx()*2/5, b.Min.Y+pad, b.Max.X-pad, b.Max.Y-pad)
-		case !compact:
-			// The reading's top is about its ascent over its baseline. Built as literals, not image.Rect,
-			// which swaps a crossed pair into a real rectangle over the badge or the reading; crossed, the
-			// size checks below see a negative height or width and draw no line.
-			area = image.Rectangle{Min: image.Pt(b.Min.X+pad, ring.Max.Y+r.s(sc(10))), Max: image.Pt(b.Max.X-pad, foot-readingGap-big.Metrics().Ascent.Ceil()-r.s(sc(8)))}
-			if area.Dy() < r.s(sc(36)) {
-				area = image.Rectangle{Min: image.Pt(ring.Max.X+r.s(sc(14)), ring.Min.Y), Max: image.Pt(b.Max.X-pad, ring.Max.Y)}
-			}
-		}
-		if area.Dx() >= r.s(48) && area.Dy() >= r.s(24) {
-			line := pal.accent
-			if tinted {
-				line = tint
-			}
-			r.historyLine(area, t.Graph, line)
-			if split {
-				room = area.Min.X - b.Min.X - pad - r.s(8)
-			}
-		}
-	}
-	if compact {
-		x := ring.Max.X + r.s(sc(12))
-		right := b.Min.X + pad + room
-		switch {
-		case pill:
-			right = min(right, b.Max.X-pad-r.width(r.faces().button, again)-r.s(52))
-		case t.Toggle && !t.Gone:
-			right = min(right, b.Max.X-pad-r.s(sc(46))-r.s(8))
-		}
-		top, low, first, second, firstC := name, sub, t.Name, value, textC
-		if t.Reading && !sliding {
-			top, first, second = big, reading, under
-		}
-		gap := max(r.s(sc(9)), top.Metrics().Descent.Ceil()+1)
-		ha, hb := top.Metrics().Ascent.Ceil(), low.Metrics().Ascent.Ceil()
-		if second == "" {
-			// A second line set to Nothing (#1048): the name alone, centered on the badge.
-			r.text(top, r.fit(top, first, right-x), x, ring.Min.Y+(badge-ha)/2+ha, firstC)
-			return nil
-		}
-		y := ring.Min.Y + (badge-(ha+gap+hb))/2 + ha
-		r.text(top, r.fit(top, first, right-x), x, y, firstC)
-		r.text(low, r.fit(low, second, right-x), x, y+gap+hb, pal.sub)
-		return nil
-	}
-	if t.Reading && !sliding {
-		// The reading large, the name under it.
-		r.text(sub, r.fit(sub, under, room), b.Min.X+pad, foot, pal.sub)
-		r.text(big, r.fit(big, reading, room), b.Min.X+pad, foot-readingGap, textC)
-		return nil
-	}
-	if pill && r.width(sub, value) > room {
-		value = tr("tap_again") // the button beside the badge says what for
-	}
-	r.text(sub, r.fit(sub, value, room), b.Min.X+pad, foot, pal.sub)
-	lines := r.wrapLines(name, t.Name, room)
-	lh := tessBaselineGap(name, name, r.s(sc(30)))
-	// Two lines of name where the tile is tall enough for them under the badge.
-	most := 1
-	if foot-titleGap-lh-name.Metrics().Ascent.Ceil() > ring.Max.Y+r.s(sc(4)) && len(lines) > 1 {
-		most = 2
-		if len(lines) > 2 {
-			lines[1] = r.fit(name, strings.Join(lines[1:], " "), room)
-		}
-	}
-	if most == 1 {
-		lines = []string{r.fit(name, t.Name, room)}
-	}
-	lines = lines[:min(len(lines), most)]
-	y := foot - titleGap - (len(lines)-1)*lh
-	for _, line := range lines {
-		r.text(name, line, b.Min.X+pad, y, textC)
-		y += lh
-	}
+	r.tessSummary(b, t, pal, card, adj)
 	return nil
 }
-
 func tessBaselineGap(top, bottom font.Face, planned int) int {
 	return max(planned, top.Metrics().Descent.Ceil()+bottom.Metrics().Ascent.Ceil()+1)
 }

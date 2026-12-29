@@ -252,10 +252,10 @@ func TestTheNameBesideTheConfirmButtonGetsTheRoomItLeaves(t *testing.T) {
 	area := image.Rect(r.s(dashSide), r.s(tessBarH), r.w-r.s(dashSide), r.h-r.s(dashSide))
 	cw, ch := (area.Dx()-5*gap)/6, (area.Dy()-4*gap)/5
 	b := image.Rect(0, 0, 2*cw+gap, ch)
-	name := func(entity string) image.Rectangle {
+	name := func(entity, label string) image.Rectangle {
 		r.over.record, r.over.boxes, r.over.tall = true, nil, nil
 		defer func() { r.over.record = false }()
-		r.tessTile(b, tessera.Placed{Entity: entity, Name: "Garage", Value: "Zu", Icon: "garage", Confirm: true, Cols: 2, Rows: 1}, pal, dashAdjusting{}, time.Now())
+		r.tessTile(b, tessera.Placed{Entity: entity, Name: label, Value: "Zu", Icon: "garage", Confirm: true, Cols: 2, Rows: 1}, pal, dashAdjusting{}, time.Now())
 		// The name is the upper of the two lines beside the badge; the badge's icon is noted too, left of them.
 		var top image.Rectangle
 		for _, box := range r.over.boxes {
@@ -265,7 +265,14 @@ func TestTheNameBesideTheConfirmButtonGetsTheRoomItLeaves(t *testing.T) {
 		}
 		return top
 	}
-	cover, lock := name("cover.garage"), name("lock.garage")
+	// A short name can fit in full beside both actions. Also exercise the
+	// available width with a name that actually needs fitting.
+	shortCover, shortLock := name("cover.garage", "Garage"), name("lock.garage", "Garage")
+	if shortCover.Empty() || shortLock.Empty() || shortCover.Dx() < shortLock.Dx() {
+		t.Fatalf("short names: cover %v, lock %v", shortCover, shortLock)
+	}
+	const label = "Garageneinfahrt West"
+	cover, lock := name("cover.garage", label), name("lock.garage", label)
 	if cover.Empty() || lock.Empty() {
 		t.Fatalf("no name noted: cover %v, lock %v", cover, lock)
 	}

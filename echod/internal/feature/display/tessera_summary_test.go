@@ -1,0 +1,67 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"hash/crc32"
+	"image"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
+)
+
+func TestTesseraStandardWeatherIsNotAnImplicitForecast(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	tile := tessera.Placed{Entity: "weather.home", Name: "Outside", Value: "11°C", Cols: 2, Rows: 1, Icon: "weather-cloudy"}
+	frame := func() uint32 {
+		clear(r.dst.Pix)
+		r.tessTile(image.Rect(16, 60, 636, 281), tile, r.tessPalette(), dashAdjusting{}, time.Time{})
+		return crc32.ChecksumIEEE(r.dst.Pix)
+	}
+	plain := frame()
+	tile.Days = []tessera.Day{{Name: "Mon", High: 12, HasHigh: true}, {Name: "Tue", High: 15, HasHigh: true}}
+	if frame() != plain {
+		t.Fatal("received days changed the standard tile")
+	}
+	tile.Display = "forecast"
+	if frame() == plain {
+		t.Fatal("explicit forecast hidden")
+	}
+}
+
+func TestTesseraSummaryStaysInsideCell(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1280, 800)))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "switch.office", Name: "Reading nook", Icon: "lightbulb", Value: "Off"}
+	for _, size := range []image.Point{{104, 81}, {132, 280}, {296, 198}, {320, 77}, {641, 395}} {
+		b := image.Rectangle{Min: image.Pt(50, 50), Max: size.Add(image.Pt(50, 50))}
+		render := func() uint32 {
+			clear(r.dst.Pix)
+			cell := r.tessPaint(r.tessScale(b))
+			cell.tessEntityRow(b, tile, p, p.card)
+			for y := b.Min.Y - 8; y <= b.Max.Y+8; y++ {
+				for x := b.Min.X - 8; x <= b.Max.X+8; x++ {
+					if !image.Pt(x, y).In(b) && r.dst.RGBAAt(x, y).A != 0 {
+						t.Fatalf("row exceeds %v at %d,%d", b, x, y)
+					}
+				}
+			}
+			return crc32.ChecksumIEEE(r.dst.Pix)
+		}
+		base := render()
+		tile.On = true
+		if render() == base {
+			t.Errorf("active icon unchanged at %v", size)
+		}
+		tile.On = false
+		tile.Value = ""
+		if render() == base {
+			t.Errorf("subtitle missing at %v", size)
+		}
+		tile.Value = "Off"
+	}
+}

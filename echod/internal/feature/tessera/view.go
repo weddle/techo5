@@ -54,6 +54,7 @@ type Placed struct {
 	Col, Row, Cols, Rows int
 
 	Entity, Name string
+	Display      string // chosen layout, independent of any extra data supplied
 	State        string // its state, as Home Assistant names it
 	Icon         string // an mdi name
 	Value        string // what it is doing, in words: "On · 60%", "21.5 °C"
@@ -500,7 +501,7 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 	d := domain(t.Entity)
-	p := Placed{Entity: t.Entity, Name: t.Name, Background: swatch(o.Background)}
+	p := Placed{Entity: t.Entity, Name: t.Name, Display: o.Display, Background: swatch(o.Background)}
 	if p.Name == "" {
 		p.Name = str(a, "friendly_name")
 	}
