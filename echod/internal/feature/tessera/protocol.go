@@ -160,6 +160,7 @@ type Tile struct {
 	X      json.RawMessage `json:"x,omitempty"`
 
 	// These belong to the live draw or gesture. Never received or saved per tile.
+	floor   *floorClock
 	request *actionRequest
 	climate *rangeReport // only a complete live pair, never cloned or serialized
 	grant   uint64
@@ -657,6 +658,7 @@ func (r *Receiver) hello(env envelope) Answer {
 				t.climate = nil
 			}
 			t.linked = false
+			t.floor = nil
 			if t.lampScope != 0 {
 				r.active.relink = true
 				t.lampScope, t.lampRows = 0, nil
@@ -795,6 +797,7 @@ func (r *Receiver) applyLayout(env envelope, raw []byte) (string, bool) {
 		t := msg.Tile
 		t.I, t.State = *msg.Index, *msg.Value
 		t.linked = true
+		t.floorState(t.State)
 		t.reportRange(true)
 		t.markEnergy(r)
 		t.bindLightSettings(domain(t.Entity) == "light" && r.managerLink() != 0)
@@ -946,6 +949,7 @@ func (r *Receiver) state(raw []byte, short bool) string {
 	if q := old.request; q != nil && (q.pair != nil && !q.rangePending(time.Now()) || !q.unchanged(*old, t)) {
 		old.request = nil
 	}
+	old.floorState(t.State)
 	old.State = t.State
 	if t.A != nil || domain(old.Entity) == "text" || domain(old.Entity) == "input_text" {
 		old.A = t.A

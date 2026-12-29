@@ -15,8 +15,11 @@ func (p *Placed) vacuumLinks(t Tile, o options, a map[string]any) {
 	x := attrs(t.X)
 	vc, _ := x["vc"].(map[string]any)
 	switch o.Controls {
-	case "map", "rooms", "routines", "map_rooms":
+	case "map", "rooms", "routines", "map_rooms", "floor", "floor_wood":
 		p.robotTile(t, o, a, x, vc)
+	}
+	if p.Passive {
+		return
 	}
 	rooms, _ := vc["rooms"].([]any)
 	flags, _, _ := VacuumTransport(t.State, a)

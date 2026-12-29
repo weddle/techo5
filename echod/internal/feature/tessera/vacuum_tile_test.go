@@ -192,7 +192,7 @@ func TestTesseraRobotButtonRows(t *testing.T) {
 	for _, state := range []struct{ state, want string }{
 		{"docked", "start"}, {"idle", "start,dock"}, {"cleaning", "pause,dock"}, {"paused", "start,dock"}, {"returning", "stop"}, {"error", "dock"}, {"unknown", ""}, {"unavailable", ""},
 	} {
-		for _, kind := range []string{"buttons", "rooms", "map", "routines", "map_rooms"} {
+		for _, kind := range []string{"buttons", "rooms", "map", "routines", "map_rooms", "floor", "floor_wood"} {
 			o := options{Controls: kind}
 			p := describe(Tile{Entity: "vacuum.demo", State: state.state, A: json.RawMessage(`{"supported_features":8220,"battery_level":70}`), X: json.RawMessage(`{"bat":99}`)}, o, "")
 			var ids []string

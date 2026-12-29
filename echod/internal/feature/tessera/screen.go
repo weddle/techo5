@@ -253,6 +253,9 @@ func (s *Screen) view(now time.Time, page int) View {
 				return item.Kind == "text" || item.Kind == "ago"
 			})
 			for _, t := range v.Pages[i].Tiles {
+				if t.Robot != nil {
+					t.Robot.floor = nil
+				}
 				if t.Media != nil {
 					t.Media.UntimedSince = time.Time{}
 				}

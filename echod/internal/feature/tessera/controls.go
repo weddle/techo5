@@ -146,6 +146,10 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 		}
 	}
 	if p.Passive {
+		// Keep a disabled or unavailable floor visible without any keys.
+		if d == "vacuum" && o.Display != "watch" && vacuumFloor(o.Controls) {
+			p.vacuumLinks(t, o, a)
+		}
 		return
 	}
 	if root := t.liveEnergy(o); root != "" {

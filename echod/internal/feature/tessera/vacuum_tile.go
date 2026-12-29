@@ -17,6 +17,8 @@ type VacuumTile struct {
 	Room, Error, Area        string
 	Rooms                    []VacuumRoom
 	Picked                   []string
+	CustomStatus             bool
+	floor                    *floorClock
 	grant                    uint64
 }
 
@@ -91,9 +93,19 @@ func (p *Placed) vacuumKeys(t Tile, a map[string]any) {
 func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
 	v := &VacuumTile{Kind: o.Controls, Battery: vacuumBattery(a, x), Progress: -1}
 	p.Robot = v
+	if v.Floor() {
+		if p.Gone || t.State == "unknown" || t.State == "" {
+			v.Battery = -1
+			return
+		}
+		v.floor = t.floor
+		_, v.CustomStatus = chosenSub(o.Sub, t.X)
+	}
 	_, v.Charging = presetInt(x, "chg", 1, 1)
 	_, v.Unmapped = presetInt(vc, "unmapped", 1, 1)
-	v.Error, _ = presetWord(vc["err"])
+	if !v.Floor() || t.State == "error" {
+		v.Error, _ = presetWord(vc["err"])
+	}
 	if t.State == "cleaning" || t.State == "paused" {
 		v.Room, _ = presetWord(x["room"])
 		if n, ok := presetInt(vc, "pg", 0, 100); ok {
