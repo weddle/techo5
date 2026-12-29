@@ -689,6 +689,10 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if name == nil || sub == nil || big == nil {
 		return nil
 	}
+	// Screen text size changes the glyphs, not the cells. Even at 150%
+	// on a Skylight the first line's descenders must clear the second.
+	readingGap := tessBaselineGap(big, sub, r.s(sc(30)))
+	titleGap := tessBaselineGap(name, sub, r.s(sc(28)))
 	textC := pal.text
 	if t.Gone {
 		textC = lerp(pal.text, card, 0.4)
@@ -714,7 +718,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 			// The reading's top is about its ascent over its baseline. Built as literals, not image.Rect,
 			// which swaps a crossed pair into a real rectangle over the badge or the reading; crossed, the
 			// size checks below see a negative height or width and draw no line.
-			area = image.Rectangle{Min: image.Pt(b.Min.X+pad, ring.Max.Y+r.s(sc(10))), Max: image.Pt(b.Max.X-pad, foot-r.s(sc(30))-big.Metrics().Ascent.Ceil()-r.s(sc(8)))}
+			area = image.Rectangle{Min: image.Pt(b.Min.X+pad, ring.Max.Y+r.s(sc(10))), Max: image.Pt(b.Max.X-pad, foot-readingGap-big.Metrics().Ascent.Ceil()-r.s(sc(8)))}
 			if area.Dy() < r.s(sc(36)) {
 				area = image.Rectangle{Min: image.Pt(ring.Max.X+r.s(sc(14)), ring.Min.Y), Max: image.Pt(b.Max.X-pad, ring.Max.Y)}
 			}
@@ -743,7 +747,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		if t.Reading && !sliding {
 			top, first, second = big, reading, under
 		}
-		gap := r.s(sc(9))
+		gap := max(r.s(sc(9)), top.Metrics().Descent.Ceil()+1)
 		ha, hb := top.Metrics().Ascent.Ceil(), low.Metrics().Ascent.Ceil()
 		if second == "" {
 			// A second line set to Nothing (#1048): the name alone, centered on the badge.
@@ -758,7 +762,7 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if t.Reading && !sliding {
 		// The reading large, the name under it.
 		r.text(sub, r.fit(sub, under, room), b.Min.X+pad, foot, pal.sub)
-		r.text(big, r.fit(big, reading, room), b.Min.X+pad, foot-r.s(sc(30)), textC)
+		r.text(big, r.fit(big, reading, room), b.Min.X+pad, foot-readingGap, textC)
 		return nil
 	}
 	if pill && r.width(sub, value) > room {
@@ -766,11 +770,10 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	}
 	r.text(sub, r.fit(sub, value, room), b.Min.X+pad, foot, pal.sub)
 	lines := r.wrapLines(name, t.Name, room)
-	lh := r.s(sc(30))
+	lh := tessBaselineGap(name, name, r.s(sc(30)))
 	// Two lines of name where the tile is tall enough for them under the badge.
 	most := 1
-	// The first line's top is about two thirds of a line over its baseline.
-	if foot-r.s(sc(28))-lh-r.s(sc(20)) > ring.Max.Y+r.s(sc(4)) && len(lines) > 1 {
+	if foot-titleGap-lh-name.Metrics().Ascent.Ceil() > ring.Max.Y+r.s(sc(4)) && len(lines) > 1 {
 		most = 2
 		if len(lines) > 2 {
 			lines[1] = r.fit(name, strings.Join(lines[1:], " "), room)
@@ -780,12 +783,16 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 		lines = []string{r.fit(name, t.Name, room)}
 	}
 	lines = lines[:min(len(lines), most)]
-	y := foot - r.s(sc(28)) - (len(lines)-1)*lh
+	y := foot - titleGap - (len(lines)-1)*lh
 	for _, line := range lines {
 		r.text(name, line, b.Min.X+pad, y, textC)
 		y += lh
 	}
 	return nil
+}
+
+func tessBaselineGap(top, bottom font.Face, planned int) int {
+	return max(planned, top.Metrics().Descent.Ceil()+bottom.Metrics().Ascent.Ceil()+1)
 }
 
 // tessControlRows are the rows of controls of t that can be drawn with what the tile says: a level for

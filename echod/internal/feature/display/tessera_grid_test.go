@@ -11,6 +11,22 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraLargeTextBaselineGap(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 1920, 1080)))
+	for _, size := range []int{70, 100, 125, 150} {
+		r.textSize = size
+		sub := r.textFace(false, 20)
+		for _, top := range []int{25, 40} {
+			face := r.textFace(true, top)
+			gap := tessBaselineGap(face, sub, 56)
+			if gap < 56 || gap-sub.Metrics().Ascent.Ceil() <= face.Metrics().Descent.Ceil() {
+				t.Fatalf("%d%%: adjacent lines overlap for size %d", size, top)
+			}
+		}
+	}
+}
+
 func TestTesseraScaleFollowsSpan(t *testing.T) {
 	for _, width := range []int{240, 800, 960, 1280, 1920} {
 		r := &paint{sNum: width, sDen: drawnFor}
