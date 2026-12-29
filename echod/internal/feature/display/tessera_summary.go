@@ -25,7 +25,7 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 			"climate", "water_heater", "humidifier", "fan":
 			return tessLegible(ink, card, p)
 		}
-		if t.Display == "watch" {
+		if t.Display == "watch" || t.Shortcut {
 			return tessLegible(ink, card, p)
 		}
 	}
@@ -34,7 +34,7 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 	case "text", "input_text", "button", "input_button":
 		ink = p.accent
 	case "screen":
-		if t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today" {
+		if t.Shortcut || t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today" {
 			ink = p.accent
 		}
 	case "scene":
@@ -136,6 +136,21 @@ func (r *paint) tessSummary(b image.Rectangle, t tessera.Placed, p dashPal, card
 	body := b.Inset(pad)
 	if body.Empty() {
 		return
+	}
+	// A short page link reads across to a chevron. Taller shortcuts
+	// stack the destination and caption under the badge. Both remain
+	// a single tile with one hit area.
+	if t.Shortcut && !t.Confirm {
+		if body.Dy() >= 84 && (t.Rows > 1 || t.FullPage || body.Dx() < 145 || body.Dy() > body.Dx()*3/2) {
+			r.tessFullSummary(body, t, p, card)
+			return
+		}
+		if t.Entity != "screen.settings" && body.Dx() >= 180 {
+			end := body
+			end.Min.X = end.Max.X - min(44, max(20, r.s(24)), body.Dy()/2)
+			r.tessKeyIcon("chevron-right", end, end.Dx(), p.sub)
+			body.Max.X = end.Min.X - pad/2
+		}
 	}
 	if !t.Gone && len(t.Graph) != 0 && !t.Confirm && adj.entity != t.Entity && b.Dx() >= r.s(128) && b.Dy() >= r.s(86) {
 		graph := body

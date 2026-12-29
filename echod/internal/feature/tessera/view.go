@@ -105,6 +105,7 @@ type Placed struct {
 	// Passive tiles consume touches without invoking an action or starting Assist.
 	Passive, Toggle bool
 	Taps            bool
+	Shortcut        bool   `json:"-"` // a local page or settings shortcut, for drawing only
 	TapService      string `json:"-"` // the operation under the tile body, if any
 	Level           *Level
 	// Detail is a tile whose tap opens its card, the sheet a long press opens, rather than doing what it
@@ -391,6 +392,9 @@ func livePage(l *Layout, g grid, now time.Time, held map[int]pending, grant uint
 		}
 		t.protect()
 		pl := describe(t, o, lang)
+		if t.shortcutTile() {
+			pl.showShortcut(t, o, &v, lang)
+		}
 		pl.Clock24h = v.Clock24h
 		pl.FullPage = o.Size == "full"
 		pl.Feedback = feedback
@@ -732,6 +736,9 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	press := plan(t, o)
 	p.Taps, p.Detail, p.TapService = press.active(), press.detail, press.call.Service
+	if t.shortcutTile() {
+		p.Shortcut = press.local && len(o.ButtonTap) == 0 && o.Display != "watch"
+	}
 	if t.grant != 0 && len(o.ButtonHold) != 0 && o.validPress(t, true) {
 		p.Taps = true
 	}
@@ -813,12 +820,7 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 
-	// The initial o.icon is already resolved by the sender. Once a state
-	// message clears it explicitly, never resurrect the old glyph.
-	icon := t.Icon
-	if len(icon) == 0 {
-		icon = o.Icon
-	}
+	icon := t.shownIcon(o)
 	name, ok := iconName(icon)
 	if !ok && d == "media_player" {
 		// The item has its own glyph even when another track is playing.
@@ -843,16 +845,14 @@ func describe(t Tile, o options, lang string) Placed {
 		switch {
 		case (d == "todo" || d == "alarm_control_panel" || d == "timer" || d == "light" || t.Entity == "screen.energy_today" || t.Entity == "screen.solar_today") && string(icon) == `"none"`:
 			name = ""
-		case t.Entity == "screen.settings":
-			name = "cog"
+		case t.shortcutTile():
+			name = "" // choose a default with the current destination
 		case t.Entity == "screen.clock" || t.Entity == "screen.nightstand":
 			name = "clock-outline"
 		case t.Entity == "screen.energy" || t.Entity == "screen.energy_today":
 			name = "lightning-bolt"
 		case t.Entity == "screen.solar_today":
 			name = "solar-power"
-		case d == "screen" && strings.HasPrefix(t.Entity, "screen.page_"):
-			name = "arrow-right"
 		}
 	}
 	if d == "screen" && state == "ok" && o.Sub == "" {
@@ -860,6 +860,75 @@ func describe(t Tile, o options, lang string) Placed {
 	}
 	p.Icon = name
 	return p
+}
+
+// The initial o.icon is already resolved by the sender. Once a state
+// message clears it explicitly, never resurrect the old glyph.
+func (t Tile) shownIcon(o options) json.RawMessage {
+	if len(t.Icon) != 0 {
+		return t.Icon
+	}
+	return o.Icon
+}
+
+func (t Tile) shortcutTile() bool {
+	return t.Entity == "screen.settings" || strings.HasPrefix(t.Entity, "screen.page_")
+}
+
+// The tap determines the open cue independently of the tile name and hold.
+// A destination uses the committed page order, including detail pages
+// that are absent from the chooser. Keep explicit titles and subtitles.
+func (p *Placed) showShortcut(t Tile, o options, v *View, lang string) {
+	auto := !p.Gone && (o.Sub == "" || o.Sub == "auto")
+	if auto {
+		p.Value = ""
+	}
+	unnamed := t.Name == "" && p.Name == t.Entity
+	defaultIcon := p.Icon == "" && string(t.shownIcon(o)) != `"none"`
+	if t.Entity == "screen.settings" {
+		if unnamed {
+			p.Name = locale.Text(lang, "settings")
+		}
+		if defaultIcon {
+			p.Icon = "cog"
+		}
+		if p.Shortcut && auto {
+			p.Value = locale.Text(lang, "tap_to_open")
+		}
+		return
+	}
+	page, ok := PageOf(t.Entity)
+	if !ok || page >= len(v.Pages) {
+		p.Shortcut = false
+		if !o.isPress(t) {
+			p.Taps, p.Passive = false, true
+		}
+		if unnamed {
+			p.Name = locale.Text(lang, "tessera_unavailable")
+		} else if auto && len(o.ButtonTap) == 0 {
+			p.Value = locale.Text(lang, "tessera_unavailable")
+		}
+		return
+	}
+	number := fmt.Sprintf(locale.Text(lang, "web_deck_page_d"), page+1)
+	if unnamed {
+		p.Name = number
+		if title := v.Pages[page].Title; p.Shortcut && title != "" {
+			p.Name = title
+		}
+	}
+	if !p.Shortcut {
+		return
+	}
+	if defaultIcon {
+		p.Icon = "arrow-right"
+		if page == v.Home {
+			p.Icon = "home"
+		}
+	}
+	if auto && p.Name != number {
+		p.Value = number
+	}
 }
 
 // lit is whether a tile in this state is drawn lit, as Home Assistant colors one that is on.
