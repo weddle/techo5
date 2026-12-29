@@ -39,3 +39,96 @@ func TestTesseraBrowseLayout(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraBrowseFallback(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	p := r.tessPalette()
+	folder := tessera.BrowseItem{Expand: true}
+	collection := tessera.BrowseItem{Play: true, Expand: true}
+	track := tessera.BrowseItem{Play: true}
+	f, a := browseMark(folder, p)
+	q, b := browseMark(collection, p)
+	s, c := browseMark(track, p)
+	if f != "folder-music" || q != "playlist-music" || s != "music-note" || a == b || b == c || c == a {
+		t.Fatal("folder, playable collection and track became indistinguishable")
+	}
+	if q == libIcon("queue") {
+		t.Fatal("manager collection shown as the Music Assistant queue")
+	}
+	collection.Icon = "album"
+	collection.Playing = true
+	if icon, ink := browseMark(collection, p); icon != collection.Icon || ink != p.accent {
+		t.Fatal("lost manager icon or current item")
+	}
+	if _, ink := browseMark(tessera.BrowseItem{}, p); ink != p.sub {
+		t.Fatal("inactive content looks actionable")
+	}
+}
+
+func TestTesseraBrowseNativePadding(t *testing.T) {
+	// The manager and the native library have independent key number spaces.
+	key := mediaZone{r: image.Rect(10, 10, 40, 40), kind: libPartCategories}
+	if z, _, ok := mediaHit([]mediaZone{key}, image.Rect(0, 0, 100, 100), 9, 25, 3); !ok || z != key {
+		t.Fatal("lost hit padding around the Music Assistant category key")
+	}
+}
+
+func TestTesseraBrowseSplitTargets(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	m := mediaSheet{opened: &sheetOrigin{tile: 1, rev: "one"}}
+	f := tessera.BrowsePage{ID: 9, Pages: 1, Count: 4, Items: []tessera.BrowseItem{
+		{Title: "A longer album title with two lines", Play: true, Expand: true, Icon: "album", Playing: true},
+		{Title: "Playlists", Expand: true, Icon: "playlist-music"},
+		{Title: "Track", Play: true},
+		{Title: "Unavailable"},
+	}}
+	for _, sz := range append(placeSizes, image.Pt(1920, 240), image.Pt(240, 1920)) {
+		if cap := browseCapacity(sz.X, sz.Y); cap < 4 || cap > 48 {
+			t.Fatal("page capacity", sz, cap)
+		}
+		r := newRenderer(image.NewRGBA(image.Rectangle{Max: sz}))
+		r.tessBrowse(&f, m)
+		checkPlayerLayout(t, r)
+		var album, inside image.Rectangle
+		var seen [4]int
+		for _, z := range r.mediaZones {
+			switch z.kind {
+			case mediaPartBrowse:
+				seen[z.index]++
+				if z.index == 0 {
+					album = z.r
+				}
+			case mediaPartExpand:
+				if z.index != 0 {
+					t.Fatal("extra expansion key")
+				}
+				inside = z.r
+			case mediaPartBack:
+				continue
+			default:
+				t.Fatal("unrelated action", z.kind)
+			}
+			mid := z.r.Min.Add(z.r.Max).Div(2)
+			if hit, _, ok := r.mediaAt(mid.X, mid.Y); !ok || hit != z || hit.id != "9" || hit.player != m.opened {
+				t.Fatal("wrong pointer target", sz, hit, z)
+			}
+		}
+		if seen != [4]int{1, 1, 1, 0} || inside.Empty() || album.Max.X >= inside.Min.X {
+			t.Fatal("missing primary or split target", sz, seen)
+		}
+		for x := album.Max.X; x < inside.Min.X; x++ {
+			if z, _, _ := r.mediaAt(x, (inside.Min.Y+inside.Max.Y)/2); z.kind != mediaPartNone {
+				t.Fatal("gap between Play and Open was active", sz, z)
+			}
+		}
+		for _, status := range []tessera.BrowsePage{{Loading: true, Page: 1, Pages: 3}, {Failed: true, Page: 1, Pages: 3}} {
+			r.tessBrowse(&status, m)
+			for _, z := range r.mediaZones {
+				if z.kind != mediaPartBack && !(status.Failed && z.kind == mediaPartRetry) {
+					t.Fatal("loading and failed pages have no playable shelf or navigation arrows")
+				}
+			}
+		}
+	}
+}

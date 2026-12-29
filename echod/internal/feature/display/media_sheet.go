@@ -719,6 +719,11 @@ func mediaHit(zones []mediaZone, card image.Rectangle, x, y, slop int) (mediaZon
 	}
 	best, bestD := -1, slop+1
 	for i, z := range zones {
+		// A gap between a playable item and its folder key must not
+		// play it. Keep the native Music Assistant hit padding intact.
+		if z.player != nil && (z.kind == mediaPartBrowse || z.kind == mediaPartExpand) {
+			continue
+		}
 		dx := max(z.r.Min.X-x, x-(z.r.Max.X-1), 0)
 		dy := max(z.r.Min.Y-y, y-(z.r.Max.Y-1), 0)
 		if d := max(dx, dy); d < bestD {
