@@ -56,7 +56,8 @@ type drawnDrag struct {
 	down, moved bool
 	// held is a finger that stayed put until it was a long press, which acted then (tileHeld): where it
 	// lifts does nothing more.
-	held bool
+	held       bool
+	releaseKey func() // stops a held Tessera remote key on lift
 	// onSheet is a finger that came down on the color sheet: only one of those that moves chooses
 	// where it lifts, so a drag from the page under the sheet does not set what it ends over.
 	onSheet bool

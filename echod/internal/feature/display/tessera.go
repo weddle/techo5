@@ -985,6 +985,8 @@ func (d *Display) tessRelease(x, y int) {
 	page := d.tessPage
 	d.mu.Unlock()
 	switch {
+	case dr.releaseKey != nil:
+		dr.releaseKey()
 	case dr.held:
 	case dr.sliding && dr.tile != nil && dr.tile.adjust != nil && dr.tile.tessCurrent():
 		if !dr.tile.tessTrack.Empty() {

@@ -535,6 +535,9 @@ func (d *Display) tileHeld() {
 	if !held {
 		return
 	}
+	if d.tessRemoteHold(t) {
+		return
+	}
 	d.pressClear() // what it was pressing has answered
 	if t.tess > 0 {
 		if !t.tessPanel && !tessera.PanelOpen() && t.tessCurrent() {
