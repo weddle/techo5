@@ -27,10 +27,11 @@ func (d *Display) tessRobotSheet(t *dashTile) {
 // upper area is entirely for the map, room choices or routines.
 func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA) ([]dashTile, bool) {
 	v := t.Robot
-	gap := max(2, r.s(7))
-	b := box.Inset(min(max(3, r.s(12)), min(box.Dx(), box.Dy())/12))
-	h := min(r.s(72), b.Dy()/3)
-	if h < 28 || b.Dx() < 96 {
+	short := min(box.Dx(), box.Dy())
+	gap := max(3, min(12, short/35))
+	b := box.Inset(min(18, max(4, short/25)))
+	h := min(max(38, min(92, short/6)), b.Dy()/3)
+	if h < 32 || b.Dx() < 92 {
 		return nil, false
 	}
 	foot, hero := b, b
@@ -43,10 +44,13 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 	// Keep the transport controls together at the right. Shortcuts to
 	// overflow lists open the full picker without starting a run.
 	keys := slices.DeleteFunc(slices.Clone(t.Keys["buttons"]), func(k tessera.ControlKey) bool {
-		return k.ID == "vacuum-rooms" || k.ID == "vacuum-routines" && len(t.VacuumSettings) == 0 && v.Kind == "routines"
+		return k.ID == "vacuum-rooms" && (v.Kind != "map" || b.Dx() < 210) || k.ID == "vacuum-routines" && len(t.VacuumSettings) == 0 && v.Kind == "routines"
 	})
 	if len(keys) > 0 {
-		side := min(h, b.Dx()/(len(keys)+2))
+		side := min(h, (b.Dx()-max(58, b.Dx()/3))/len(keys)-gap)
+		if side < tessMinKey {
+			return nil, false
+		}
 		for _, k := range keys {
 			x := foot.Max.X - side
 			y := foot.Min.Y + (h-side)/2
@@ -55,12 +59,17 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 			if k.Lit || k.ID == "start" {
 				bg, ink = pal.accent, pal.bg
 			}
+			bg = r.pressTinted(r.press.on && r.press.at.In(at), bg, ink)
 			r.roundFill(at, float64(side)/2, bg, bg)
 			if len(v.Picked) > 0 && strings.HasPrefix(k.ID, "vacuum-clean:") {
-				r.mdiIconIn("play", tessBand(at, 2, 52), 21, ink)
-				r.tessLine(tessBand(at, 44, 96), strconv.Itoa(len(v.Picked)), r.s(19), true, ink)
+				count := at
+				if side >= 39 {
+					r.tessKeyIcon("play", tessBand(at, 0, 48), side/2, ink)
+					count = tessBand(at, 45, 95)
+				}
+				r.tessLine(count, strconv.Itoa(len(v.Picked)), min(24, side/2), true, ink)
 			} else {
-				r.mdiIconIn(k.Icon, at, 26, ink)
+				r.tessKeyIcon(k.Icon, at, min(46, side*3/5), ink)
 			}
 			zone(at, k.ID)
 			foot.Max.X = x - gap
@@ -76,13 +85,25 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 			r.roundFill(fill, 1, pal.accent, pal.accent)
 		}
 	}
-	if foot.Dx() > h+r.s(170) {
-		icon := "robot-vacuum"
+	if foot.Dx() > h+122 {
+		icon := t.Icon
+		if icon == "" {
+			icon = "robot-vacuum"
+		}
 		if v.Charging {
 			icon = "battery-charging"
 		}
-		r.mdiIconIn(icon, image.Rect(foot.Min.X, foot.Min.Y, foot.Min.X+h, foot.Max.Y), 40, pal.active)
-		foot.Min.X += h
+		ink := pal.sub
+		if t.State == "error" {
+			ink = tessLegible(swatches["red"], card, pal)
+		} else if t.On || t.State == "returning" {
+			ink = tessLegible(swatches["mint"], card, pal)
+		}
+		badge := image.Rect(foot.Min.X, foot.Min.Y, foot.Min.X+h, foot.Max.Y)
+		base := lerp(card, ink, .18)
+		r.roundFill(badge, float64(h)/2, base, base)
+		r.tessKeyIcon(icon, badge, h*3/5, ink)
+		foot.Min.X += h + gap
 	}
 	title := t.Name
 	if v.Battery >= 0 {
@@ -106,8 +127,12 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 			line += " · " + v.Area
 		}
 	}
-	r.tessLine(tessBand(foot, 0, 51), title, r.s(23), true, pal.text)
-	r.tessLine(tessBand(foot, 51, 100), line, r.s(19), false, pal.text)
+	ink := pal.sub
+	if v.Error != "" || t.State == "error" || t.ConfirmPress {
+		ink = tessLegible(swatches["red"], card, pal)
+	}
+	r.tessLabel(tessBand(foot, 0, 52), title, min(30, h*2/5), true, pal.text, false)
+	r.tessLabel(tessBand(foot, 52, 100), line, min(24, h/3), false, ink, false)
 
 	items := hero
 	if v.Kind == "map" || v.Kind == "map_rooms" {
@@ -127,7 +152,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 		if still := tessCovers.frame(e, m, picture.Size()); still != nil {
 			draw.Draw(r.dst, picture, still, image.Point{}, draw.Over)
 		} else {
-			r.mdiIconIn("map-outline", picture, 58, pal.sub)
+			r.tessKeyIcon("map-outline", picture, min(80, min(picture.Dx(), picture.Dy())/2), pal.sub)
 		}
 		zone(picture, "vacuum-rooms")
 	}
@@ -149,67 +174,163 @@ func (r *paint) tessRobotChoices(b image.Rectangle, t tessera.Placed, pal dashPa
 		if routines {
 			icon = "lock-outline"
 		}
-		r.mdiIconIn(icon, b, 44, pal.sub)
+		r.tessKeyIcon(icon, b, min(74, min(b.Dx(), b.Dy())/2), pal.sub)
 		if !routines {
 			zone(b, more)
 		}
 		return
 	}
-	g := max(2, r.s(7))
-	w := max(65, r.s(92))
+	gap := max(3, min(12, min(b.Dx(), b.Dy())/24))
+	// Preserve a clear tap outside each visible choice for the main card.
+	// A routine list grows down first. The room grid grows across first.
+	minW, minH, maxW, maxH := 74, 53, 196, 158
 	if routines {
-		w = max(85, r.s(142))
+		minW, minH, maxW, maxH = 170, 40, 474, 86
 	}
-	cols := min(n, 4, max(1, (b.Dx()+g)/(w+g)))
-	if b.Dy() > b.Dx() && n <= 4 {
-		cols = 1
+	cols := min(n, 5, max(1, (b.Dx()+gap)/(minW+gap)))
+	rows := min(6, max(1, (b.Dy()+gap)/(minH+gap)))
+	if routines && b.Dx() < 4*b.Dy() {
+		cols = min(cols, (n+rows-1)/rows)
 	}
-	rows := min(6, max(1, (b.Dy()+g)/(max(28, r.s(49))+g)), (n+cols-1)/cols)
-	capacity := cols * rows
-	cw, ch := (b.Dx()+g)/cols-g, (b.Dy()+g)/rows-g
-	for i := 0; i < min(n, capacity); i++ {
-		x, y := b.Min.X+(i%cols)*(cw+g), b.Min.Y+(i/cols)*(ch+g)
+	rows = min(rows, (n+cols-1)/cols)
+	cap := cols * rows
+	cw, ch := min(maxW, (b.Dx()+gap)/cols-gap), min(maxH, (b.Dy()+gap)/rows-gap)
+	if min(cw, ch) < tessMinKey {
+		// On a very shallow face, leave the body touch to the room sheet.
+		if b.Dx() >= tessMinKey && b.Dy() >= tessMinKey {
+			zone(b, more)
+		}
+		return
+	}
+	for i := 0; i < min(cap, n); i++ {
+		lastRow := min(cols, n-i/cols*cols)
+		x := b.Min.X + (b.Dx()+gap-lastRow*(cw+gap))/2 + i%cols*(cw+gap)
+		y := b.Min.Y + (b.Dy()+gap-rows*(ch+gap))/2 + i/cols*(ch+gap)
 		at := image.Rect(x, y, x+cw, y+ch)
-		id, label, icon := "", "", ""
-		var selected bool
-		switch {
-		case i == capacity-1 && n > capacity:
-			id, label = more, "+"+strconv.Itoa(n-i)
-		case routines:
-			c := t.Choices[i]
-			id, label = "vacuum-routine:"+c.Value, c.Label
-			selected = t.ConfirmPress && t.Selected == c.Value
-			icon = "play-circle-outline"
-		default:
+		if i == cap-1 && n > cap {
+			if ch > 86 {
+				at.Min.Y += (ch - 86) / 2
+				at.Max.Y = at.Min.Y + 86
+			}
+			r.robotOption(at, "+"+strconv.Itoa(n-i), "", false, pal, card)
+			zone(at, more)
+		} else if routines {
+			choice := t.Choices[i]
+			selected := t.ConfirmPress && t.Selected == choice.Value
+			r.robotOption(at, choice.Label, "play-circle-outline", selected, pal, card)
+			zone(at, "vacuum-routine:"+choice.Value)
+		} else {
 			room := v.Rooms[i]
-			id, label, icon = room.Key, room.Name, room.Icon
-			if icon == "" {
-				icon = "floor-plan"
+			key := room.Key
+			if key == "" {
+				key = more
 			}
-			if id == "" {
-				id = more
-			}
-			if pos := slices.Index(v.Picked, room.ID); pos >= 0 {
-				selected = true
-				label = strconv.Itoa(pos+1) + " · " + label
-			}
+			r.robotRoom(at, room, slices.Index(v.Picked, room.ID)+1, pal, card)
+			zone(at, key)
 		}
-		bg, ink := lerp(card, pal.sub, 0.14), pal.text
-		if selected {
-			bg, ink = pal.accent, pal.bg
-		}
-		r.roundFill(at, float64(min(ch/2, r.s(13))), bg, bg)
-		if room := ch - r.s(118); room > 0 {
-			at.Min.Y += room / 2
-			at.Max.Y -= room / 2
-		}
-		if icon != "" && ch >= max(48, r.s(74)) {
-			r.mdiIconIn(icon, tessBand(at, 6, 60), 32, ink)
-			at = tessBand(at, 57, 98)
-		}
-		at.Min.X += g
-		at.Max.X -= g
-		r.tessLine(at, label, r.s(21), selected, ink)
-		zone(image.Rect(x, y, x+cw, y+ch), id)
 	}
+}
+
+// The room's selection number is an overlay, not part of a label that
+// might be clipped. Short cells keep the number beside the room name.
+func (r *paint) robotRoom(b image.Rectangle, room tessera.VacuumRoom, order int, pal dashPal, card color.RGBA) {
+	icon := room.Icon
+	if icon == "" {
+		icon = "floor-plan"
+	}
+	if b.Dy() < 54 {
+		name := room.Name
+		if order > 0 {
+			name = strconv.Itoa(order) + " · " + name
+		}
+		r.robotOption(b, name, "", order > 0, pal, card)
+		return
+	}
+	side := min(104, b.Dx()*3/4, b.Dy()-22)
+	labelH := min(36, max(18, side/2))
+	side = min(side, b.Dy()-labelH)
+	x := (b.Min.X + b.Max.X - side) / 2
+	y := (b.Min.Y + b.Max.Y - side - labelH) / 2
+	disc := image.Rect(x, y, x+side, y+side)
+	bg, ink := lerp(card, pal.sub, .19), pal.text
+	if order > 0 {
+		bg, ink = pal.accent, pal.bg
+	}
+	bg = r.pressTinted(r.press.on && r.press.at.In(b), bg, ink)
+	r.roundFill(disc, float64(side)/2, bg, bg)
+	r.tessKeyIcon(icon, disc, side/2, ink)
+	if order > 0 {
+		badge := min(side-3, max(17, side/3))
+		left := min(b.Max.X-badge, disc.Max.X-badge*2/3)
+		at := image.Rect(left, y, left+badge, y+badge)
+		r.roundFill(at, float64(badge)/2, pal.text, pal.text)
+		r.tessLine(at, strconv.Itoa(order), min(20, badge-2), true, pal.bg)
+	}
+	r.tessLine(image.Rect(b.Min.X, disc.Max.Y, b.Max.X, disc.Max.Y+labelH), room.Name, min(24, labelH-2), order > 0, pal.text)
+}
+
+func (r *paint) robotOption(b image.Rectangle, name, icon string, selected bool, pal dashPal, card color.RGBA) {
+	bg, ink := lerp(card, pal.sub, .16), pal.text
+	if selected {
+		bg, ink = pal.accent, pal.bg
+	}
+	bg = r.pressTinted(r.press.on && r.press.at.In(b), bg, ink)
+	r.roundFill(b, float64(min(24, b.Dy()/2)), bg, bg)
+	pad := min(16, b.Dx()/12)
+	b.Min.X += pad
+	b.Max.X -= pad
+	if icon != "" && b.Dx() >= 106 {
+		size := min(48, b.Dy(), b.Dx()/4)
+		r.tessKeyIcon(icon, image.Rect(b.Min.X, b.Min.Y, b.Min.X+size, b.Max.Y), size*3/4, ink)
+		b.Min.X += size + pad/2
+		r.tessLabel(b, name, min(28, b.Dy()*2/3), selected, ink, false)
+	} else {
+		r.tessLine(b, name, min(24, b.Dy()*2/3), selected, ink)
+	}
+}
+
+// The linked options panel never exposes the opaque targets to the user.
+// A selected setting is distinct from an action awaiting confirmation.
+func (r *paint) tessRobotOptions(p *tessera.Panel, rev string, pal dashPal) {
+	c := tessInfo{paint: r, p: p, rev: rev, pal: pal, gap: max(5, min(18, min(r.w, r.h)/58))}
+	t := p.Tile
+	status := t.Value
+	if status == "" {
+		status = vacuumWord(t.State)
+	}
+	b := c.statusHeader(t.Name, status)
+	width := min(b.Dx(), max(524, min(900, min(r.w, r.h))))
+	b.Min.X = (r.w - width) / 2
+	b.Max.X = b.Min.X + width
+	options := make([]infoKey, 0, len(t.Choices)+len(t.VacuumSettings))
+	for _, routine := range t.Choices {
+		options = append(options, infoKey{id: "routine:" + routine.Value, icon: "play-circle-outline", text: routine.Label})
+	}
+	for _, setting := range t.VacuumSettings {
+		icon := setting.Icon
+		if setting.Active {
+			icon = "check-circle-outline"
+		}
+		options = append(options, infoKey{id: setting.Key, icon: icon, text: setting.Label, active: setting.Active})
+	}
+	reserved := max(28, min(64, c.h/14)) + c.gap
+	per := min(6, max(1, (b.Dy()-reserved+c.gap)/(34+c.gap)))
+	b, lo, hi := c.pager(b, len(options), per)
+	h := min(88, (b.Dy()+c.gap)/max(1, hi-lo)-c.gap)
+	y := (b.Min.Y + b.Max.Y - (hi-lo)*(h+c.gap) + c.gap) / 2
+	for _, k := range options[lo:hi] {
+		at := image.Rect(b.Min.X, y, b.Max.X, y+h)
+		fill := pal
+		if t.ConfirmPress {
+			k.active = k.id == t.Selected || k.id == "routine:"+t.Selected
+			if k.active {
+				fill.accent = tessLegible(swatches["orange"], pal.card, pal)
+				k.icon = "check"
+			}
+		}
+		r.robotOption(at, k.text, k.icon, k.active, fill, pal.card)
+		c.hit(at, k.id)
+		y += h + c.gap
+	}
+	r.setDash(c.zones, r.h)
 }

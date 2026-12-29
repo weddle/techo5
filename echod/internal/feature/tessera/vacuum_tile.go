@@ -26,30 +26,20 @@ type VacuumRoom struct {
 
 var vacuumArea = regexp.MustCompile("^[A-Za-z0-9_-]{1,40}$") // vacuum_card.AREA_ID
 
-func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
-	v := &VacuumTile{Kind: o.Controls, Battery: -1, Progress: -1}
-	p.Robot = v
+func vacuumBattery(a, x map[string]any) int {
 	if n, ok := presetInt(a, "battery_level", 0, 100); ok {
-		v.Battery = n
-	} else if n, ok := presetInt(x, "bat", 0, 100); ok {
-		v.Battery = n
+		return n
 	}
-	_, v.Charging = presetInt(x, "chg", 1, 1)
-	_, v.Unmapped = presetInt(vc, "unmapped", 1, 1)
-	v.Error, _ = presetWord(vc["err"])
-	if t.State == "cleaning" || t.State == "paused" {
-		v.Room, _ = presetWord(x["room"])
-		if n, ok := presetInt(vc, "pg", 0, 100); ok {
-			v.Progress = n
-		}
-		if n, ok := num(vc, "ar"); ok && n >= 0 && n < 100000 {
-			v.Area = strings.TrimSuffix(strconv.FormatFloat(n, 'f', 1, 64), ".0") + " m²"
-		}
+	if n, ok := presetInt(x, "bat", 0, 100); ok {
+		return n
 	}
+	return -1
+}
 
-	// The larger layout does not need a dock key when docked or a start
-	// key on the way home. Keep only actions the vacuum advertises.
-	delete(p.Keys, "buttons")
+// Use the same state and feature checks for a button strip and a larger
+// robot. Rebuild them when dispatching too. A return trip never starts a
+// new run, and unavailable, unknown or failed robots cannot start one.
+func (p *Placed) vacuumKeys(t Tile, a map[string]any) {
 	if _, ok := presetInt(a, "supported_features", 0, 1<<24); !ok {
 		return
 	}
@@ -68,10 +58,31 @@ func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
 			p.addKey("buttons", "start", "play", "vacuum.turn_on", "", false)
 		}
 	}
-	if t.State != "docked" && t.State != "returning" && feature(a, vacuumReturn, false) {
+	if (t.State == "idle" || t.State == "cleaning" || t.State == "paused" || t.State == "error") && feature(a, vacuumReturn, false) {
 		p.addKey("buttons", "dock", "home", "vacuum.return_to_base", "", false)
 	} else if (t.State == "cleaning" || t.State == "paused") && feature(a, vacuumCanStop, false) && !slices.ContainsFunc(p.Keys["buttons"], func(k ControlKey) bool { return k.ID == "stop" }) {
 		p.addKey("buttons", "stop", "stop", "vacuum.stop", "", false)
+	}
+}
+
+func (p *Placed) robotTile(t Tile, o options, a, x, vc map[string]any) {
+	v := &VacuumTile{Kind: o.Controls, Battery: vacuumBattery(a, x), Progress: -1}
+	p.Robot = v
+	_, v.Charging = presetInt(x, "chg", 1, 1)
+	_, v.Unmapped = presetInt(vc, "unmapped", 1, 1)
+	v.Error, _ = presetWord(vc["err"])
+	if t.State == "cleaning" || t.State == "paused" {
+		v.Room, _ = presetWord(x["room"])
+		if n, ok := presetInt(vc, "pg", 0, 100); ok {
+			v.Progress = n
+		}
+		if n, ok := num(vc, "ar"); ok && n >= 0 && n < 100000 {
+			v.Area = strings.TrimSuffix(strconv.FormatFloat(n, 'f', 1, 64), ".0") + " m²"
+		}
+	}
+
+	if _, ok := presetInt(a, "supported_features", 0, 1<<24); !ok {
+		return
 	}
 	if v.Kind == "map" || v.Kind == "map_rooms" {
 		v.MapEntity, v.MapMark = robotPicture(t, vc)

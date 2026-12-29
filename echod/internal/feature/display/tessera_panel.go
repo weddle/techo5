@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"slices"
 	"strconv"
 	"time"
 
@@ -75,6 +74,10 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		return
 	}
 	domain := tesseraDomain(t.Entity)
+	if domain == "vacuum" {
+		r.tessRobotOptions(p, rev, pal)
+		return
+	}
 	pad, gap := r.s(20), r.s(10)
 	picker := domain == "select" || domain == "input_select"
 	entry := picker || domain == "input_text" || domain == "text" || domain == "todo" || p.History != nil
@@ -222,13 +225,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		tag = "mode:"
 	case "remote":
 		per, tag = 4, "activity:"
-	case "vacuum":
-		tag = "routine:"
-	}
-	base := len(t.Choices)
-	t.Choices = slices.Clip(t.Choices)
-	for _, setting := range t.VacuumSettings {
-		t.Choices = append(t.Choices, tessera.Choice{Value: setting.Key, Label: setting.Label})
 	}
 	pages := max(1, (len(t.Choices)+per-1)/per)
 	page := min(max(0, p.Page), pages-1)
@@ -281,13 +277,6 @@ func (r *paint) tessPanel(p *tessera.Panel, rev string, adj dashAdjusting, pal d
 		id, icon, active := tag+c.Value, "", c.Value == t.Selected
 		if picker && active {
 			icon = "check"
-		}
-		if n := page*per + i - base; n >= 0 {
-			opt := t.VacuumSettings[n]
-			id, icon = opt.Key, opt.Icon
-			if !t.ConfirmPress {
-				active = opt.Active
-			}
 		}
 		key(image.Rect(x, top, x+cw, top+h), id, icon, c.Label, active)
 	}

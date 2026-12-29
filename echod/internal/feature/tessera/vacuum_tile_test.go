@@ -182,3 +182,49 @@ func TestTesseraVacuumLargePermissionAndFailures(t *testing.T) {
 		t.Fatal("unsupported action sent")
 	}
 }
+
+func TestTesseraRobotButtonRows(t *testing.T) {
+	for _, state := range []struct{ state, want string }{
+		{"docked", "start"}, {"idle", "start,dock"}, {"cleaning", "pause,dock"}, {"paused", "start,dock"}, {"returning", "stop"}, {"error", "dock"}, {"unknown", ""}, {"unavailable", ""},
+	} {
+		for _, kind := range []string{"buttons", "rooms", "map", "routines", "map_rooms"} {
+			o := options{Controls: kind}
+			p := describe(Tile{Entity: "vacuum.demo", State: state.state, A: json.RawMessage(`{"supported_features":8220,"battery_level":70}`), X: json.RawMessage(`{"bat":99}`)}, o, "")
+			var ids []string
+			for _, k := range p.Keys["buttons"] {
+				ids = append(ids, k.ID)
+			}
+			if strings.Join(ids, ",") != state.want {
+				t.Errorf("%s %s got %v", kind, state.state, ids)
+			}
+			if state.state != "unknown" && state.state != "unavailable" && !strings.HasSuffix(p.Value, " · 70%") {
+				t.Error("missing battery or fallback replacing native value")
+			}
+		}
+	}
+	tile := Tile{Entity: "vacuum.demo", State: "docked", X: json.RawMessage(`{"bat":0}`)}
+	if p := describe(tile, options{Controls: "buttons"}, ""); !strings.HasSuffix(p.Value, " · 0%") || len(p.Keys["buttons"]) != 0 {
+		t.Error("battery fallback missing or controls inferred")
+	}
+	if p := describe(tile, options{Sub: "text:Ready"}, ""); p.Value != "Ready" {
+		t.Error("overrode an explicit subtitle")
+	}
+	for _, bad := range []string{`{"supported_features":"8192"}`, `{"supported_features":-1}`, `{"supported_features":8192.5}`} {
+		tile.A = json.RawMessage(bad)
+		if p := describe(tile, options{Controls: "buttons"}, ""); len(p.Keys["buttons"]) != 0 {
+			t.Error("malformed flags enabled a start")
+		}
+	}
+}
+
+func TestTesseraRobotReturningCannotStart(t *testing.T) {
+	s := screenOf(t, [5]string{"vacuum.demo", "docked", `{"supported_features":8220}`, `{"controls":"buttons"}`, ""})
+	got := calls(t)
+	s.recv.with(func(l *Layout) { l.Tiles[0].State = "returning" })
+	for _, id := range []string{"start", "dock", "stop"} {
+		s.Control(0, "vacuum.demo", id, time.Now())
+	}
+	if c := got(); len(c) != 1 || c[0].Service != "vacuum.stop" {
+		t.Fatalf("unexpected return trip calls %+v", c)
+	}
+}

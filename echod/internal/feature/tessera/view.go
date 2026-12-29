@@ -539,6 +539,11 @@ func describe(t Tile, o options, lang string) Placed {
 		}
 	}
 	p.Value = words(lang, d, state, a)
+	if d == "vacuum" && !p.Gone && state != "unknown" && state != "" && (o.Sub == "" || o.Sub == "auto") {
+		if n := vacuumBattery(a, attrs(t.X)); n >= 0 {
+			p.Value += " · " + strconv.Itoa(n) + "%"
+		}
+	}
 	if (d == "text" || d == "input_text") && str(a, "mode") == "text" && !p.Gone && state != "unknown" {
 		p.Value = state // literal text, including case, underscores and blank strings
 	}

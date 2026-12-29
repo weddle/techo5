@@ -54,7 +54,13 @@ func tessSignal(t tessera.Placed, p dashPal, card color.RGBA) color.RGBA {
 		if t.On {
 			ink = rgb(0x19c9d9)
 		}
-	case "media_player", "remote", "vacuum":
+	case "vacuum":
+		if t.State == "error" {
+			ink = swatches["red"]
+		} else if t.On || t.State == "returning" {
+			ink = swatches["mint"]
+		}
+	case "media_player", "remote":
 		if t.On {
 			ink = rgb(0x21b8fa)
 		}

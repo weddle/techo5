@@ -15,7 +15,7 @@ import (
 func TestTesseraSingleCellKeysAcrossScreens(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
 	dashboard := tessOneControl("light.hall", "on", `{"brightness":128}`, `{"controls":"presets","presets":[{"b":50},{"b":20,"k":3000},{"b":70,"h":45,"s":80},{"b":40,"rw":[["number.other",50]]}]}`, "")
-	robot := tessOneControl("vacuum.kitchen", "docked", `{"supported_features":24592}`, `{"controls":"buttons"}`, `{"vc":{"rooms":[["entry","Entry",0,0]],"rt":[["button.start","Start"]]}}`)
+	robot := tessOneControl("vacuum.kitchen", "idle", `{"supported_features":24592}`, `{"controls":"buttons"}`, `{"vc":{"rooms":[["entry","Entry",0,0]],"rt":[["button.start","Start"]]}}`)
 	timer := tessOneControl("timer.tea", "active", `{}`, `{"controls":"buttons"}`, "")
 	square := tessOneControl("light.hall", "on", `{"brightness":128}`, `{"size":"square","controls":"brightness_presets","presets":[{"b":50},{"b":20,"k":3000}]}`, "")
 	for _, size := range []image.Point{{800, 480}, {1024, 600}, {960, 480}, {1280, 800}, {1920, 1080}, {800, 1280}, {768, 1280}, {240, 1920}, {1920, 240}} {

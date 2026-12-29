@@ -38,7 +38,7 @@ func inlineTiles() []inlineExample {
 	add("fan.office", "on", `{"percentage":33,"supported_features":1}`, `{"controls":"speed"}`, "", "slider:percentage")
 	add("automation.bedtime", "on", `{}`, `{"controls":"run"}`, "", "run")
 	add("switch.fountain", "off", `{}`, `{"controls":"toggle"}`, "", "power")
-	add("vacuum.demo", "docked", `{"supported_features":24592}`, `{"controls":"buttons"}`, `{"vc":{"rooms":[["office","Office","",0]]}}`, "start", "dock", "vacuum-rooms")
+	add("vacuum.demo", "idle", `{"supported_features":24592}`, `{"controls":"buttons"}`, `{"vc":{"rooms":[["office","Office","",0]]}}`, "start", "dock", "vacuum-rooms")
 	return examples
 }
 

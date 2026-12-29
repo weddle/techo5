@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
@@ -197,6 +198,103 @@ func TestTesseraRobotSettingsSharePanelWithRoutines(t *testing.T) {
 		for _, opt := range tile.VacuumSettings {
 			if !seen[opt.Key] {
 				t.Errorf("setting lost across pages on %v", size)
+			}
+		}
+	}
+}
+
+func TestTesseraRobotOptionsRemainLegible(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	p := robotTestTile("routines")
+	p.Controls = []string{"routines"}
+	ids := map[string]bool{}
+	for i := 0; i < 12; i++ {
+		id := "vacuum-select:" + strconv.Itoa(i)
+		p.VacuumSettings = append(p.VacuumSettings, tessera.VacuumSetting{Key: id, Label: "Long cleaning mode " + strconv.Itoa(i), Icon: "robot-vacuum", Active: i == 0})
+		ids[id] = true
+	}
+	for _, c := range p.Choices {
+		ids["routine:"+c.Value] = true
+	}
+	for _, size := range []image.Point{{240, 240}, {240, 1920}, {1920, 240}, {800, 480}, {1280, 800}, {800, 1280}} {
+		bounds := image.Rectangle{Max: size}
+		r := newRenderer(image.NewRGBA(bounds))
+		v := tessera.View{Columns: 4, Rows: 2, Rev: "test", Pages: []tessera.PageView{{Tiles: []tessera.Placed{p}}}, Panel: &tessera.Panel{Tile: p}}
+		seen := map[string]bool{}
+		for page := 0; page < 20; page++ {
+			v.Panel.Page = page
+			r.tesseraPage(v, true, 0, dashAdjusting{}, time.Now())
+			zones, _ := r.dash()
+			next := false
+			for i, z := range zones {
+				if !z.tessPanel || z.tessRev != v.Rev || z.entity != p.Entity || z.ctl == "" || min(z.r.Dx(), z.r.Dy()) < 24 || !z.r.In(bounds) {
+					t.Errorf("%v bad option %s at %v", size, z.ctl, z.r)
+				}
+				for _, other := range zones[:i] {
+					if z.r.Overlaps(other.r) {
+						t.Errorf("%v option overlapped another", size)
+					}
+				}
+				if ids[z.ctl] && seen[z.ctl] {
+					t.Errorf("%v repeated an option", size)
+				}
+				seen[z.ctl] = true
+				next = next || z.ctl == "panel-next"
+			}
+			if !next {
+				break
+			}
+		}
+		for id := range ids {
+			if !seen[id] {
+				t.Errorf("%v missing %s", size, id)
+			}
+		}
+	}
+}
+
+func TestTesseraVacuumLargeFacesKeepBackgroundForMainCard(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	const w, h = 1280, 800
+	b := image.Rect(0, 0, w, h)
+	r := newRenderer(image.NewRGBA(b))
+	pal := r.palette(dashboard.Theme{})
+	for _, kind := range []string{"routines", "rooms"} {
+		p := robotTestTile(kind)
+		seen := 0
+		r.tessRobotChoices(b, p, pal, pal.card, func(at image.Rectangle, id string) {
+			seen++
+			if !at.In(b.Inset(64)) || at.Empty() || id == "" {
+				t.Errorf("%s action extends onto blank background %v", kind, at)
+			}
+			if kind == "routines" && at.Dy() > 86 {
+				t.Errorf("unpainted routine target %v", at)
+			}
+		})
+		if seen < 2 {
+			t.Errorf("%s choices missing", kind)
+		}
+	}
+}
+
+func TestTesseraVacuumRoomLabelsStayInsideTallTiles(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	for _, size := range []image.Point{{145, 266}, {112, 238}, {149, 296}} {
+		canvas := image.NewRGBA(image.Rect(0, 0, size.X+40, size.Y+40))
+		r := newRenderer(canvas)
+		box := canvas.Bounds().Inset(20)
+		p := robotTestTile("rooms")
+		p.Robot.Rooms = p.Robot.Rooms[:2]
+		p.Keys["buttons"] = p.Keys["buttons"][:1]
+		pal := r.palette(dashboard.Theme{})
+		if _, ok := r.tessRobot(box, p, pal, pal.card); !ok {
+			t.Fatalf("no room tile on %v", size)
+		}
+		for y := 0; y < canvas.Bounds().Max.Y; y++ {
+			for x := 0; x < canvas.Bounds().Max.X; x++ {
+				if !image.Pt(x, y).In(box) && canvas.RGBAAt(x, y).A != 0 {
+					t.Fatalf("vacuum %v painted beyond tile at (%d,%d)", size, x, y)
+				}
 			}
 		}
 	}

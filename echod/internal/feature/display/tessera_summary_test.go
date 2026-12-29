@@ -14,6 +14,17 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/feature/tessera"
 )
 
+func TestTesseraVacuumSignals(t *testing.T) {
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 800, 480)))
+	p := r.tessPalette()
+	for state, name := range map[string]string{"cleaning": "mint", "returning": "mint", "error": "red"} {
+		e := tessera.Placed{Entity: "vacuum.den", State: state, On: state == "cleaning"}
+		if tessSignal(e, p, p.card) != tessLegible(swatches[name], p.card, p) {
+			t.Errorf("wrong vacuum indicator for %s", state)
+		}
+	}
+}
+
 func TestTesseraDefaultColorsAreLocal(t *testing.T) {
 	old := current()
 	defer applyTheme(old)

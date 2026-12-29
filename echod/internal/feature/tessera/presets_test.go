@@ -116,7 +116,8 @@ func TestTesseraVacuumRoutinesRequireCurrentLinksAndConfirmation(t *testing.T) {
 	s := linkedScreen(t)
 	log := calls(t)
 	p := s.View(time.Now()).Pages[0].Tiles[1]
-	if len(p.Choices) != 2 || len(p.Keys["buttons"]) != 4 || !OpenPanel(1, p.Entity, rev1) {
+	keys := p.Keys["buttons"]
+	if len(p.Choices) != 2 || len(keys) != 3 || keys[0].ID != "start" || keys[1].ID != "vacuum-rooms" || keys[2].ID != "vacuum-routines" || !OpenPanel(1, p.Entity, rev1) {
 		t.Fatalf("missing room or routine shortcuts: %+v", p.Keys)
 	}
 	press := func(i int) { s.Control(1, p.Entity, "routine:"+p.Choices[i].Value, time.Now()) }

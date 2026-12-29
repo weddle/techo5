@@ -190,23 +190,7 @@ func (p *Placed) controlData(t Tile, o options, a map[string]any) {
 			p.addKey("buttons", "cancel", "stop", "timer.cancel", "idle", false)
 		}
 	case "vacuum":
-		if t.State == "cleaning" {
-			switch {
-			case feature(a, vacuumCanPause, false):
-				p.addKey("buttons", "pause", "pause", "vacuum.pause", "", false)
-			case feature(a, vacuumCanStop, false):
-				p.addKey("buttons", "stop", "stop", "vacuum.stop", "", false)
-			case feature(a, vacuumTurnOff, false):
-				p.addKey("buttons", "stop", "stop", "vacuum.turn_off", "", false)
-			}
-		} else if feature(a, vacuumCanStart, true) {
-			p.addKey("buttons", "start", "play", "vacuum.start", "", false)
-		} else if feature(a, vacuumTurnOn, false) {
-			p.addKey("buttons", "start", "play", "vacuum.turn_on", "", false)
-		}
-		if feature(a, vacuumReturn, true) {
-			p.addKey("buttons", "dock", "home", "vacuum.return_to_base", "", false)
-		}
+		p.vacuumKeys(t, a)
 		if o.Display != "watch" && (o.Controls == "" || slices.Contains(p.Controls, "buttons")) {
 			p.vacuumLinks(t, o, a)
 		}
