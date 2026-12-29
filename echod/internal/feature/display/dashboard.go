@@ -106,6 +106,7 @@ func (d *Display) overNight() bool {
 // goes to the clock as today (#931). When the saved mode is Off, Secondary is false and the swipe
 // goes straight to the clock.
 func (d *Display) leaveDashboard() {
+	tessera.CancelPending()
 	f := dashboard.Get()
 	if f.Secondary() {
 		f.ClearOverride()
@@ -123,6 +124,7 @@ func (d *Display) leaveDashboard() {
 // closeDashboard takes the dashboard down all the way to the clock, ending any temporary view too:
 // back to the clock, and when the dashboard is the idle page, the clock for a while (#931).
 func (d *Display) closeDashboard() {
+	tessera.CancelPending()
 	dashboard.Get().ClearOverride()
 	d.mu.Lock()
 	d.dash, d.dashEdge, d.dashNight = false, edgeNone, false
@@ -142,6 +144,7 @@ func (d *Display) closeDashboard() {
 // else has the screen - the settings, the drawer, a camera - keeps it until it is done, the
 // dashboard waiting behind it.
 func (d *Display) dashboardAsked(up bool) {
+	tessera.CancelPending()
 	if up {
 		secondary := dashboard.Get().Secondary()
 		d.mu.Lock()
@@ -258,6 +261,7 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	d.mu.Unlock()
 	keepAlarm := alarmSheetUrgent(looked)
 	d.mu.Lock()
+	leftPage := d.dashShowing && (!want || mode != config.DashboardTessera)
 	d.dashShowing = want
 	// Either way the page wants every finger as it moves: streamed, to scroll the page under it;
 	// drawn, to scroll and to slide a tile's level. The rest of the screen wants swipes.
@@ -290,6 +294,9 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		}
 	}
 	d.mu.Unlock()
+	if leftPage {
+		tessera.CancelPending()
+	}
 	if changed {
 		touch.Get().SetFollow(follow)
 	}

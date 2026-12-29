@@ -21,6 +21,7 @@ func (r *paint) tessLine(b image.Rectangle, text string, maxPx int, bold bool, i
 	if b.Empty() || text == "" {
 		return
 	}
+	maxPx = max(12, maxPx)
 	for _, px := range [...]int{320, 256, 200, 160, 128, 104, 88, 72, 60, 52, 46, 40, 36, 32, 28, 24, 22, 20, 18, 16, 14, 12} {
 		if px > maxPx || px > b.Dy() {
 			continue
@@ -36,7 +37,7 @@ func (r *paint) tessLine(b image.Rectangle, text string, maxPx int, bold bool, i
 		}
 		// A long event or tile label should truncate before it becomes illegible.
 		if r.width(face, text) > b.Dx() {
-			if px > max(12, min(maxPx, b.Dy())*2/3) {
+			if px > max(12, min(16, min(maxPx, b.Dy())*2/3)) {
 				continue
 			}
 			text = r.fit(face, text, b.Dx())
@@ -174,26 +175,34 @@ func (r *paint) tessClock(b image.Rectangle, t tessera.Placed, p dashPal, card c
 		dial := min(clock.Dx(), clock.Dy())
 		r.wcDial(float64(clock.Min.X+clock.Dx()/2), float64(clock.Min.Y+clock.Dy()/2), dial, f.Style == "dial", false, now, p, card)
 	default:
-		digits := clock
+		digits, suffix := clock, clockSuffix(now)
 		if clock.Dy() >= 100 || f.Kind == "screen.nightstand" {
 			digits = tessBand(clock, 3, 73)
-			r.tessLine(tessBand(clock, 73, 98), locale.ShortDate(now, screenLang()), r.s(28), false, p.sub)
+			date := locale.ShortDate(now, screenLang())
+			if f.Style == "flip" && suffix != "" {
+				date = suffix + " · " + date
+			}
+			r.tessLine(tessBand(clock, 73, 98), date, r.s(28), false, p.sub)
+		} else if f.Style == "flip" && suffix != "" {
+			digits = tessBand(clock, 0, 73)
+			r.tessLine(tessBand(clock, 73, 100), suffix, r.s(22), false, p.sub)
 		}
 		text := clockHM(now)
-		if suffix := clockSuffix(now); suffix != "" {
-			text += " " + suffix
-		}
 		if f.Style == "flip" {
 			left, right, _ := strings.Cut(text, ":")
+			size := min(256, (digits.Dx()/2-8)*4/5)
 			for i, part := range []string{left, right} {
 				cell := image.Rect(digits.Min.X+digits.Dx()*i/2, digits.Min.Y, digits.Min.X+digits.Dx()*(i+1)/2, digits.Max.Y).Inset(max(2, r.s(2)))
 				fill := lerp(card, p.sub, .18)
 				r.roundFill(cell, float64(min(cell.Dy(), cell.Dx()))/9, fill, fill)
-				r.tessLine(cell.Inset(3), part, 256, true, p.text)
+				r.tessLine(cell.Inset(3), part, size, true, p.text)
 				y := cell.Min.Y + cell.Dy()/2
 				r.aaLine(float64(cell.Min.X), float64(y), float64(cell.Max.X), float64(y), 1.5, card)
 			}
 		} else {
+			if suffix != "" {
+				text += " " + suffix
+			}
 			r.tessLine(digits, text, 320, true, p.text)
 		}
 	}
@@ -420,11 +429,17 @@ func (r *paint) tessEnergy(b image.Rectangle, t tessera.Placed, p dashPal, card 
 			arrow = "↓ "
 		}
 		c = tessLegible(c, card, p)
-		if a.Dy() > 42 && a.Dx() > 28 {
-			r.mdiIconIn(s.icon, tessBand(a, 0, 45), max(12, min(38, a.Dy()/4)), c)
+		if a.Dy() > 30 && a.Dx() > 28 {
+			r.mdiIconIn(s.icon, tessBand(a, 0, 45), max(12, min(38, r.unscale(a.Dy()*2/5))), c)
 			a = tessBand(a, 44, 100)
-		} else {
+		}
+		if a.Dx() < 76 {
 			arrow = ""
+		}
+		a.Min.X += 3
+		a.Max.X -= 3
+		if a.Dx() < 38 {
+			continue
 		}
 		r.tessLine(a, arrow+tessWatts(s.watts), r.s(23), true, c)
 	}

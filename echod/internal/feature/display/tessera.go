@@ -233,6 +233,18 @@ func (d *Display) tessSheetViews(s *scene) {
 
 // tesseraPage draws the Tessera page over the whole panel.
 func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting, now time.Time) {
+	// Some Panel canvases are wider than a Show 5. The normal width-based
+	// scale can otherwise consume the whole height with the bar and dots.
+	// Keep the parent's scale immutable for the touch goroutine.
+	if r.sNum > 2*r.h && r.sDen == drawnFor {
+		p := r.tessPaint(2*r.h)
+		p.tesseraPage(v, on, page, adj, now)
+		if p.footAt != 0 {
+			r.footControls(p.footAt)
+		}
+		r.setDash(p.dash())
+		return
+	}
 	pal := r.palette(dashboard.Theme{})
 	fillCanvas(r.dst, pal.bg)
 	fc := r.faces()
@@ -371,15 +383,25 @@ func (r *paint) tesseraPage(v tessera.View, on bool, page int, adj dashAdjusting
 	}
 
 	// The grid: the cells share what is between the bar and the foot.
-	gap := r.s(dashGap)
-	area := image.Rect(side, bar.Max.Y, r.w-side, r.h-foot)
-	cw := (area.Dx() - gap*(v.Columns-1)) / v.Columns
-	ch := (area.Dy() - gap*(v.Rows-1)) / v.Rows
+	grid := r.tessGrid(v.Columns, v.Rows, foot)
+	if grid.width <= 0 || grid.height <= 0 {
+		r.setDash(zones, r.h)
+		return
+	}
+	cell := r
+	if r.sDen == drawnFor {
+		// Fit the badge, words and inline keys to these cells. A dense
+		// layout can have half the height of an automatic one.
+		scale := min(r.sNum, grid.width*drawnFor/150, grid.height*drawnFor/118)
+		if scale < r.sNum {
+			cell = r.tessPaint(max(scale, 240))
+			pal.rad = cell.sf(18)
+		}
+	}
 	for _, t := range p.Tiles {
-		x, y := area.Min.X+t.Col*(cw+gap), area.Min.Y+t.Row*(ch+gap)
-		box := image.Rect(x, y, x+t.Cols*cw+(t.Cols-1)*gap, y+t.Rows*ch+(t.Rows-1)*gap)
+		box := grid.box(t.Col, t.Row, t.Cols, t.Rows)
 		// A tile's controls go first, for a finger on one to find it rather than the tile.
-		controls := r.tessTile(box, t, pal, adj, now)
+		controls := cell.tessTile(box, t, pal, adj, now)
 		for i := range controls {
 			controls[i].tessRev = v.Rev
 		}

@@ -1027,6 +1027,7 @@ func (d *Display) apply(on bool, pct int, save bool) {
 	}
 	d.mu.Unlock()
 	if !on {
+		tessera.CancelPending()
 		d.alarmSleep() // the screen is going to sleep: an alarm code half typed goes with it
 	}
 	if save && !on {

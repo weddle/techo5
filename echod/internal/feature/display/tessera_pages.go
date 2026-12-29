@@ -153,6 +153,7 @@ func (d *Display) tessShowPage(ref string) error {
 	if !ok {
 		return errTessPage
 	}
+	tessera.CancelPending()
 	d.wake()
 	return nil
 }
@@ -173,5 +174,6 @@ func (d *Display) tessNavigate(page int, rev string, back bool) {
 		d.tessOpenLocked(v, page, back)
 	}
 	d.mu.Unlock()
+	tessera.CancelPending()
 	d.wake()
 }

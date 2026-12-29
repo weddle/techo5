@@ -141,7 +141,7 @@ func capabilities(g grid) Capabilities {
 		BarValues:         true,
 		AppearanceUpdates: true,
 		TileKeys:          true,
-		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours"},
+		Features:          []string{"plugins", "vacuum_card", "short_values", "weather_hours", "media_rows", "energy_history"},
 		PluginAPI:         pluginAPI,
 		Plugins:           slices.Clone(builtInPlugins),
 	}
