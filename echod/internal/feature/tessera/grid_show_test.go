@@ -30,4 +30,8 @@ func TestTheSmartDisplayGrid(t *testing.T) {
 	if got := screenDPI(); got != 170 {
 		t.Errorf("screenDPI() = %d, want 170", got)
 	}
+	layout.Board = "sparrow"
+	if got, want := screenGrid(), (grid{800, 480, 4, 2}); got != want || screenDPI() != 233 {
+		t.Errorf("Smart Clock grid = %v at %d dpi, want %v at 233 dpi", got, screenDPI(), want)
+	}
 }

@@ -7,6 +7,10 @@ import "github.com/HuskerMinion/techo5/echod/internal/layout"
 // screenGrid is the grid of this Show's screen, known from its board. A variable: a board of this
 // build whose screen is none of the Shows' sets its own (gridForSize, from its panel's size).
 var screenGrid = func() grid {
+	if layout.Sparrow() {
+		// Keep the existing 4x2 layout. Tell the editor the true pixel size.
+		return grid{800, 480, 4, 2}
+	}
 	if layout.Ivy() {
 		return gridForSize(1024, 600)
 	}
@@ -23,6 +27,8 @@ func screenDPI() int {
 		return 189
 	case layout.Ivy():
 		return 170
+	case layout.Sparrow():
+		return 233 // 800 by 480 on the Smart Clock's four inches
 	}
 	return 0
 }
