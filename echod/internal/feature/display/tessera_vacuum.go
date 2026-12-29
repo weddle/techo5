@@ -169,7 +169,7 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 		if still := tessCovers.frame(e, m, picture.Size()); still != nil {
 			draw.Draw(r.dst, picture, still, image.Point{}, draw.Over)
 		} else {
-			r.tessKeyIcon("map-outline", picture, min(80, min(picture.Dx(), picture.Dy())/2), pal.sub)
+			r.robotMapPlaceholder(picture, pal.sub)
 		}
 		zone(picture, "vacuum-rooms")
 	}
@@ -177,6 +177,24 @@ func (r *paint) tessRobot(box image.Rectangle, t tessera.Placed, pal dashPal, ca
 		r.tessRobotChoices(items, t, pal, card, zone)
 	}
 	return zones, true
+}
+
+// A missing or rejected image and a still that has not arrived yet
+// all leave the same neutral surface. Never hint at a source or location.
+func (r *paint) robotMapPlaceholder(b image.Rectangle, ink color.RGBA) {
+	w, h := b.Dx(), b.Dy()
+	gap := min(12, h/16)
+	caption := min(66, max(34, h/4))
+	side := min(104, w*2/5, h-caption-gap)
+	if side >= 24 {
+		mark := b
+		mark.Min.Y += (h - side - gap - caption) / 2
+		mark.Max.Y = mark.Min.Y + side
+		r.tessKeyIcon("map-outline", mark, side, ink)
+		b.Min.Y = mark.Max.Y + gap
+		b.Max.Y = b.Min.Y + caption
+	}
+	r.tessOptionText(b, vacuumWord("map_unavailable"), min(32, max(14, w/12), h/3), false, ink)
 }
 
 func (r *paint) tessRobotChoices(b image.Rectangle, t tessera.Placed, pal dashPal, card color.RGBA, zone func(image.Rectangle, string)) {

@@ -389,3 +389,42 @@ func TestTesseraRobotNarrowMap(t *testing.T) {
 		}
 	}
 }
+
+func TestTesseraRobotMissingMap(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	for lang, words := range vacuumWords {
+		if words["map_unavailable"] == "" {
+			t.Errorf("missing map explanation in %q", lang)
+		}
+	}
+	b := image.Rect(0, 0, 620, 478)
+	r := newRenderer(image.NewRGBA(b))
+	p := robotTestTile("map")
+	pal := r.tessPalette()
+	zones, ok := r.tessRobot(b, p, pal, pal.card)
+	if !ok {
+		t.Fatal("missing map tile")
+	}
+	for _, z := range zones {
+		if z.ctl != "vacuum-rooms" || z.r.Dx() < b.Dx()/2 {
+			continue
+		}
+		// A caption has ink on each side of the narrow map glyph.
+		left, right := false, false
+		mid := z.r.Min.X + z.r.Dx()/2
+		for y := z.r.Min.Y + z.r.Dy()/2; y < z.r.Max.Y; y++ {
+			for x := z.r.Min.X; x < z.r.Max.X; x++ {
+				if r.dst.RGBAAt(x, y).A == 0 {
+					continue
+				}
+				left = left || x < mid-56
+				right = right || x > mid+56
+			}
+		}
+		if !left || !right {
+			t.Error("missing map has no readable explanation")
+		}
+		return
+	}
+	t.Fatal("no map area")
+}
