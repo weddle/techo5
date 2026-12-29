@@ -56,7 +56,11 @@ func TestTesseraLightsAndWindows(t *testing.T) {
 		}
 		paint := func(adj dashAdjusting) uint32 {
 			clear(r.dst.Pix)
-			r.tessBackdrop(b, tile, p, p.card, time.Time{}, adj)
+			if kind == "glow" {
+				r.tessGlow(b, tile, p, p.card, adj)
+			} else {
+				r.tessWindow(b, tile, p, p.card, time.Time{}, adj)
+			}
 			return crc32.ChecksumIEEE(r.dst.Pix)
 		}
 		initial := paint(dashAdjusting{})

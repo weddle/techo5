@@ -49,106 +49,73 @@ func lampWords(t tessera.Placed, adj dashAdjusting, width int) string {
 	return t.Value
 }
 
-func (r *paint) tessLampTile(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
-	pad := min(36, max(6, min(box.Dx(), box.Dy())/13))
-	b := box.Inset(pad)
-	if t.Level != nil && !t.NoInline {
-		v, _ := lampLevel(t, adj)
-		h := min(10, max(3, pad/3))
-		track := image.Rect(b.Min.X, b.Max.Y-h, b.Max.X, b.Max.Y)
-		dim := lerp(card, p.text, .16)
-		r.roundFill(track, float64(h)/2, dim, dim)
-		if v > 0 {
-			track.Max.X = track.Min.X + max(h, track.Dx()*v/100)
-			r.roundFill(track, float64(h)/2, p.active, p.active)
+// A Glow tile already has a level control filling the card. Its label
+// and percentage move together with the same value the drag will commit.
+// Two clipped draws keep both halves legible when the edge crosses a glyph.
+func (r *paint) tessGlow(box image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting) {
+	value := t.Value
+	level, moving := 0, false
+	if t.Lamp != nil {
+		level, moving = lampLevel(t, adj)
+		if moving || t.Lamp.Auto && t.On && t.Lamp.Dim && level >= 0 {
+			value = strconv.Itoa(level) + "%"
 		}
-		b.Max.Y -= h + max(2, pad/2)
+	} else if t.Level != nil {
+		level = int(t.Level.Value)
+		if t.Entity == adj.entity && adj.kind == "brightness" {
+			level, moving = int(adj.value), true
+		}
 	}
-	r.tessLampLabel(b, t, p, card, adj, true)
-}
-
-// The title also serves the tiles with inline controls. Give thin headers
-// to the name, tall tiles a centered face and wide tiles a horizontal row.
-func (r *paint) tessLampLabel(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, adj dashAdjusting, body bool) {
+	if !t.On && !moving {
+		level = 0
+	} else if level < 0 || t.Lamp != nil && !t.Lamp.Dim {
+		level = 100
+	}
+	edge := box.Min.X + (box.Dx()*min(100, max(0, level))+50)/100
+	fill, ok := tessLightColor(t)
+	if !ok {
+		fill = p.active
+	}
+	fill = lerp(fill, rgb(0xffffff), .18)
+	dark := rgb(0x161719)
+	for i := 0; i < 6 && colorContrast(fill, dark) < 6; i++ {
+		fill = lerp(fill, rgb(0xffffff), .16)
+	}
+	rad := r.cardRadius(box, p.rad)
+	r.roundFillClip(box, rad, edge, fill)
+	pad := min(36, max(5, min(box.Dx(), box.Dy())/14))
+	b := box.Inset(pad)
 	if b.Empty() {
 		return
 	}
-	w, h := b.Dx(), b.Dy()
-	if w < 140 && h >= 53 && h < 94 {
-		// A single cell on a dense page has room for the whole name
-		// across the top, but loses half of it next to a large badge.
-		r.tessLine(tessBand(b, 0, 42), t.Name, min(24, h/3), true, p.text)
-		row := tessBand(b, 43, 100)
-		side := min(row.Dy(), w/3)
-		x := row.Min.X
-		value := lampWords(t, adj, w-side)
-		if value == "" {
-			x += (w - side) / 2
-		}
-		y := row.Min.Y + (row.Dy()-side)/2
-		r.tessLampBadge(image.Rect(x, y, x+side, y+side), t, p, card)
-		row.Min.X += side
-		r.tessLine(row, value, min(22, h/3), false, p.text)
-		return
+	head := tessBand(b, 0, 36)
+	rest := tessBand(b, 38, 100)
+	if value == "" {
+		head = b
 	}
-	stack := h >= 86 && w < 2*h || h >= 140 && w < 3*h
-	center := w*5 < h*6 || !body && stack
-	switchHere := body && t.Toggle && !t.Passive && !center
-	var badge image.Rectangle
-	if stack {
-		badge = tessBand(b, 0, 50)
-		side := min(200, w, badge.Dy())
-		if switchHere {
-			side = min(side, w/2)
+	full := r.dst
+	paintWords := func(clip image.Rectangle, ink, badge color.RGBA) {
+		if clip.Empty() {
+			return
 		}
-		x := b.Min.X
-		if center {
-			x += (w - side) / 2
+		r.dst = full.SubImage(clip).(*image.RGBA)
+		name := head
+		if t.Icon != "" && head.Dx() >= 82 {
+			d := min(r.s(46), head.Dy(), head.Dx()/3)
+			y := head.Min.Y + (head.Dy()-d)/2
+			at := image.Rect(head.Min.X, y, head.Min.X+d, y+d)
+			r.roundFill(at, float64(d)/2, badge, badge)
+			r.tessKeyIcon(t.Icon, at, d*7/10, ink)
+			name.Min.X = at.Max.X + max(3, d/5)
 		}
-		y := badge.Min.Y + (badge.Dy()-side)/2
-		badge = image.Rect(x, y, x+side, y+side)
-		b.Min.Y += h * 51 / 100
-	} else if w >= 105 || body {
-		side := min(144, h, w/4)
-		y := b.Min.Y + (h-side)/2
-		badge = image.Rect(b.Min.X, y, b.Min.X+side, y+side)
-		b.Min.X += side + max(3, side/4)
-		center = false
-	}
-	if switchHere && (stack || b.Dx() > 143) {
-		height := min(44, max(14, min(h/4, w/9)))
-		y := badge.Min.Y + (badge.Dy()-height)/2
-		sw := image.Rect(b.Max.X-height*19/10, y, b.Max.X, y+height)
-		if sw.Min.X > badge.Max.X+4 {
-			r.tessSwitch(sw, t.On, card, p)
-			if !stack {
-				b.Max.X = sw.Min.X - height/2
-			}
+		r.tessLabel(name, t.Name, max(14, min(40, r.s(18), name.Dy()*3/4)), true, ink, false)
+		if value != "" {
+			r.tessLabel(rest, value, min(200, rest.Dy(), rest.Dx()*2/3), false, ink, false)
 		}
+		r.dst = full
 	}
-	if !badge.Empty() {
-		r.tessLampBadge(badge, t, p, card)
-	}
-	namePx := min(60, max(16, min(b.Dx()/5, b.Dy()/2)))
-	if !body {
-		namePx = min(namePx, 40)
-	}
-	value := lampWords(t, adj, b.Dx())
-	if value != "" && b.Dy() >= 33 {
-		row := min(75, b.Dy()/2, max(18, namePx*5/4))
-		mid := b.Min.Y + b.Dy()/2
-		lower := image.Rect(b.Min.X, mid, b.Max.X, mid+row)
-		ink := lerp(card, p.text, .76)
-		if t.On && colorContrast(p.active, card) > 4.5 {
-			ink = p.active
-		}
-		if t.Face != nil && t.Face.Kind == "glow" {
-			ink = p.text
-		}
-		r.tessLabel(lower, value, max(14, namePx*3/4), false, ink, center)
-		b.Min.Y, b.Max.Y = mid-row, mid
-	}
-	r.tessLabel(b, t.Name, namePx, true, p.text, center)
+	paintWords(image.Rect(box.Min.X, box.Min.Y, edge, box.Max.Y), dark, lerp(fill, rgb(0xffffff), .56))
+	paintWords(image.Rect(edge, box.Min.Y, box.Max.X, box.Max.Y), p.text, lerp(card, p.text, .14))
 }
 
 // The narrow arc is the active color scale. Its pip tracks the white

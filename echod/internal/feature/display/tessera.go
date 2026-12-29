@@ -588,11 +588,8 @@ func (r *paint) tessTile(b image.Rectangle, t tessera.Placed, pal dashPal, adj d
 	if t.Face != nil && !t.Confirm && !t.Gone {
 		switch t.Face.Kind {
 		case "glow":
-			r.tessBackdrop(b, t, pal, card, now, adj)
-			if t.Lamp != nil {
-				r.tessLampTile(b, t, pal, card, adj)
-				return nil
-			}
+			r.tessGlow(b, t, pal, card, adj)
+			return nil
 		case "window":
 			if t.Face.Window != nil && b.Dy() >= 72 {
 				pad := max(4, min(b.Dy(), b.Dx())/18)
@@ -830,24 +827,6 @@ func tesseraDomain(entity string) string {
 		}
 	}
 	return entity
-}
-
-// tessSwitch draws an on/off switch in sw, as a row of the drawn dashboard has one.
-func (r *paint) tessSwitch(sw image.Rectangle, on bool, card color.RGBA, pal dashPal) {
-	track := lerp(card, pal.sub, 0.35)
-	if on {
-		track = lerp(card, pal.accent, 0.6)
-	}
-	r.roundFill(sw, float64(sw.Dy())/2, track, track)
-	in := max(r.s(3), 2)
-	knob := sw.Dy() - 2*in
-	kx := sw.Min.X + in
-	kc := lerp(pal.text, card, 0.1)
-	if on {
-		kx, kc = sw.Max.X-in-knob, pal.accent
-	}
-	k := image.Rect(kx, sw.Min.Y+in, kx+knob, sw.Min.Y+in+knob)
-	r.roundFill(k, float64(knob)/2, kc, kc)
 }
 
 // tessTap is a tap on the Tessera page: a tile does what it is for, a dot or the way back goes to its

@@ -37,6 +37,32 @@ func TestTesseraLampReadout(t *testing.T) {
 	}
 }
 
+func TestTesseraGlowClipsAtTheLevel(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
+	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 400, 320)))
+	p := r.tessPalette()
+	tile := tessera.Placed{Entity: "light.one", Name: "Reading light", Value: "On", Icon: "lightbulb", On: true, Face: &tessera.Face{Kind: "glow"},
+		Level: &tessera.Level{Kind: "brightness", Max: 100}, Lamp: &tessera.Lamp{Brightness: 42, Dim: true, Auto: true}}
+	b := image.Rect(40, 40, 340, 260)
+	for _, pct := range []int{0, 1, 42, 49, 50, 99, 100} {
+		clear(r.dst.Pix)
+		r.tessTile(b, tile, p, dashAdjusting{entity: tile.Entity, kind: "brightness", value: float64(pct)}, time.Time{})
+		for y := 0; y < r.h; y++ {
+			for x := 0; x < r.w; x++ {
+				if !image.Pt(x, y).In(b) && r.dst.RGBAAt(x, y).A != 0 {
+					t.Fatalf("glow exceeds cell at %d,%d", x, y)
+				}
+			}
+		}
+		for x := b.Min.X + 3; x < b.Max.X-3; x++ {
+			fill := r.dst.RGBAAt(x, 134) != p.card
+			if fill != (x < b.Min.X+pct*3) {
+				t.Fatalf("%d%% fill at %d", pct, x)
+			}
+		}
+	}
+}
+
 func TestTesseraLampBadgeModes(t *testing.T) {
 	useConfig(t, filepath.Join(t.TempDir(), "cfg"))
 	r := newRenderer(image.NewRGBA(image.Rect(0, 0, 720, 520)))

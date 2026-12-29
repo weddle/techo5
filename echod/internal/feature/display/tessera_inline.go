@@ -181,7 +181,8 @@ func (r *paint) tessKeyHeader(b image.Rectangle, t tessera.Placed, pal dashPal, 
 		return
 	}
 	if t.Lamp != nil && !t.Confirm && !t.Gone {
-		r.tessLampLabel(b, t, pal, card, adj, false)
+		t.Value = lampWords(t, adj, b.Dx()*2/3)
+		r.tessEntityRow(b, t, pal, card)
 		return
 	}
 	name, value := t.Name, t.Value

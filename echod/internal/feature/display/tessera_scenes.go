@@ -121,52 +121,6 @@ func (r *paint) tessSky(b image.Rectangle, t tessera.Placed, p dashPal, now time
 	r.tessLine(tessBand(a, 71, 100), condition, r.s(27), false, white)
 }
 
-func (r *paint) tessBackdrop(b image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time, adj dashAdjusting) {
-	f := t.Face
-	moving := t.Entity == adj.entity && t.Level != nil && t.Level.Kind == adj.kind
-	if f.Kind == "glow" {
-		if !t.On && !moving {
-			return
-		}
-		light, ok := tessLightColor(t)
-		if !ok {
-			light = p.active
-		}
-		v := 1.
-		if l := t.Level; l != nil && l.Kind == "brightness" {
-			v = tessFrac(l.Value, l.Min, l.Max)
-			if moving {
-				v = tessFrac(adj.value, l.Min, l.Max)
-			}
-		}
-		shade := lerp(card, light, .42)
-		for colorContrast(shade, p.text) < 4.5 && shade != card {
-			next := lerp(shade, card, .25)
-			if next == shade {
-				break
-			}
-			shade = next
-		}
-		edge := b.Min.X + int(v*float64(b.Dx()))
-		rad := r.cardRadius(b, p.rad)
-		r.roundFillClip(b, rad, edge, shade)
-		if edge > b.Min.X && edge < b.Max.X {
-			for x := 0; x < min(20, b.Max.X-edge); x++ {
-				c := lerp(shade, card, 1-math.Exp(-float64(x+1)/5))
-				r.fillRect(image.Rect(edge+x, b.Min.Y, edge+x+1, b.Max.Y), c)
-			}
-			r.roundPicture(b, rad, p.bg)
-		}
-		return
-	}
-	// Put the window over the title, clear of the badge and the buttons.
-	a := tessBand(b, 8, 43)
-	pad := min(a.Dy()/4, b.Dx()/15)
-	a.Max.X -= pad
-	a.Min.X = a.Max.X - min(b.Dx()*42/100, a.Dy()*2)
-	r.tessWindow(a, t, p, card, now, adj)
-}
-
 // Draw only in the reserved window, including while the slats are dragged.
 func (r *paint) tessWindow(a image.Rectangle, t tessera.Placed, p dashPal, card color.RGBA, now time.Time, adj dashAdjusting) {
 	f := t.Face
