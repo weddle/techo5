@@ -1,4 +1,8 @@
-**Experimental `weddle` branch.** [Build the native audio and Crown 6.18 changes](tools/weddle/README.md). The upstream release links and installation instructions below do not install this branch.
+**Unofficial `weddle` branch.** [Build the native audio changes](tools/weddle/README.md) for the first-generation Show 5, first-generation Show 8 or [Dot 2](https://github.com/weddle/techo5-dot/tree/weddle). The upstream installers below do not install this branch. Model weights and firmware are not included.
+
+On my **Show 5 (Checkers)**, listening for “Computer” with two-mic beamforming and Odyssey used **24.49% of one core**, down from **86.67%** with upstream Computer. That's 71.7% less daemon CPU in a short quiet-room test, not a measurement of the beamformer alone. [Checkers comparison and limitations](docs/native-audio-performance.md#show-5-listening-for-computer).
+
+On the **Dot 2 and Show 8**, replacing my C echo canceller with Rust cut [DSP CPU time during synthetic playback](docs/native-audio-performance.md#playback-cpu-with-beamforming-enabled) by **35.0% and 33.3%** respectively, with beamforming enabled in both versions.
 
 <p align="center">
   <img src="logo/TECHO5_logo.png" alt="TECHO5" width="220">
