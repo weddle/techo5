@@ -1,6 +1,6 @@
 # Linked voice processing
 
-For **Biscuit (Echo Dot 2)** and **Crown (Echo Show 8, first generation)** only.
+For **Biscuit (Echo Dot 2)**, **Crown (Echo Show 8, first generation)** and **Checkers (Echo Show 5, first generation)**. Checkers targets 6.18 with two microphones, two software references and upstream wake detection. It links only the DSP archive; no ENE backend or model markers.
 These scripts change a disposable copy of `echod`, not the upstream build.
 Use a separate source copy and output directory per board. Apply any platform
 changes (such as the Dot hotspot) before preparation.
@@ -23,13 +23,13 @@ build**: a stock image can replace the custom daemon and platform changes.
 
 ## Selection and checks
 
-* Before launch, put the exact board name (`biscuit` or `crown`, **no newline**)
+* Before launch, put the exact board name (`biscuit`, `crown` or `checkers`, **no newline**)
   in both `board` and `strict` under `/run/techo5/voice/`. These markers are
   volatile. For DSP alone, `TECHO5_EXCLUSIVE_ASP` and
   `TECHO5_EXCLUSIVE_ASP_STRICT` can supply the same values instead.
 * **External** selects the linked processor, not an `external-asp` process.
   Biscuit follows the saved processor selection; select External explicitly.
-  Crown starts in External when armed for strict mode, without rewriting
+  Both Shows start in External when armed for strict mode, without rewriting
   settings. Selecting Built-in later leaves strict processing.
 * Check the startup message `Biscuit DSP linked in-process` or `Crown DSP
   linked in-process` and advancing sample counts with `strict-exclusive` in

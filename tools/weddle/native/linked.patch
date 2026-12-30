@@ -155,15 +155,15 @@
  }
 --- a/internal/hardware/mic/cancel.go
 +++ b/internal/hardware/mic/cancel.go
-@@ -490,15 +490,19 @@
+@@ -490,10 +490,15 @@
  	if old.Taps() == taps {
  		return
  	}
-+	slog.Info("echo cancellation filter length", "from", old.Taps(), "to", taps)
 +	c.resetFilter(taps)
 +}
 +
 +func (c *canceller) resetFilter(taps int) {
++	old := c.filter.Load()
  	f, err := newFilter(taps)
  	if err != nil {
  		slog.Error("echo cancellation: keeping the filter as it is", "taps", taps, "err", err)
@@ -171,12 +171,7 @@
  	}
  	f.SetAdapting(c.adapting.Load())
  	c.filter.Store(&filterSlot{f})
- 	f.SetAdapting(c.adapting.Load()) // a SetAdapting between the two lines above reached the old filter
--	slog.Info("echo cancellation filter length", "from", old.Taps(), "to", taps)
- }
- 
- // resetStats clears per-run ERLE, convergence, sliding window, leakage, tail-envelope, and
-@@ -573,10 +577,8 @@
+@@ -573,10 +578,8 @@
  	return out, f.ERLE(), nil
  }
  
@@ -189,7 +184,7 @@
  	if cap(c.ref) < n {
  		c.ref = make([]int16, n)
  	}
-@@ -590,6 +592,14 @@
+@@ -590,6 +593,14 @@
  		// Still inside the tail of what just played.
  		c.hold -= n
  	default:

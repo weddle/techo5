@@ -9,16 +9,21 @@ cargo fetch --locked --manifest-path tools/weddle/Cargo.toml
 (cd echod && go mod download)
 sh tools/weddle/check-audio.sh
 sh tools/weddle/build.sh crown /tmp/crown-audio
+sh tools/weddle/build.sh checkers /tmp/checkers-audio
 sh tools/weddle/build.sh biscuit /tmp/dot-audio
 ```
 
 Use new output directories. Each contains `echod` and its checksum. For Dot 2 hotspot support and the matching kernel, build instead from [techo5-dot's weddle branch](https://github.com/weddle/techo5-dot/tree/weddle/tools/weddle). The Dot integration pins this fork by commit. No change to the default release workflow or installer is required.
 
-For a Crown build with the upstream [kernel recipe](../linux/mt8163/kernel/) and its matching modules, supply the normal [rootfs prerequisites](../../docs/building.md), then run:
+Checkers (Echo Show 5 first generation) builds the two-mic DSP with TECHO5's software playback references and **upstream wake detection only**. Its original Computer model is not the Crown ONNX network. No ENE plan is loaded. This is a build target, not a hardware qualification.
+
+For a Show build with the upstream [kernel recipe](../linux/mt8163/kernel/) and its matching modules, supply the normal [rootfs prerequisites](../../docs/building.md), then choose the matching pair:
 
 ```sh
 WEDDLE_NATIVE=1 MODULES_TGZ=/path/to/rootfs-modules-crown.tar.gz KERNEL_IMAGE=/path/to/boot-crown.img \
     bash tools/linux/crown618/build-rootfs.sh /tmp/crown-rootfs.tar.gz
+WEDDLE_NATIVE=1 MODULES_TGZ=/path/to/rootfs-modules-checkers.tar.gz KERNEL_IMAGE=/path/to/boot-checkers.img \
+    bash tools/linux/checkers618/build-rootfs.sh /tmp/checkers-rootfs.tar.gz
 ```
 
 This is a **local source build**, not an attested release. It does not accept `PREBUILT_DAEMON`, change upstream signature checks, or install anything. Do not mix a personal deployment with upstream automatic updates. Keep verified off-device recovery material. A successful build does not qualify a boot or physical camera privacy behavior. These scripts do not change your device settings or provision models.

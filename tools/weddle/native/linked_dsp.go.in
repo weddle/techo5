@@ -32,7 +32,8 @@ func linkedBoard() string {
 		return ""
 	}
 	if (layout.Board == "biscuit" && C.selected.board == C.BISCUIT && Mics == 7) ||
-		(layout.Board == "crown" && C.selected.board == C.CROWN && Mics == 4) {
+		(layout.Board == "crown" && C.selected.board == C.CROWN && Mics == 4) ||
+		(layout.CheckersMainline() && layout.Board == "checkers" && C.selected.board == C.CHECKERS && Mics == 2) {
 		return layout.Board
 	}
 	return ""
@@ -58,8 +59,11 @@ func openLinkedDSP(ctx context.Context, d asp.Descriptor) (aspProcess, error) {
 		return nil, errors.New("invalid linked DSP profile")
 	}
 	label := "Biscuit"
-	if board == "crown" {
+	switch board {
+	case "crown":
 		label = "Crown"
+	case "checkers":
+		label = "Checkers"
 	}
 	slog.Info(label+" DSP linked in-process", "beam", "Rust fractional delay", "aec", "Rust block NLMS", "mics", Mics)
 	return s, nil

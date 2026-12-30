@@ -221,15 +221,16 @@ date=${BUILD_DATE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 mkdir -p "$ROOT/bin" # git-ignored, and missing in a clean checkout of a release tag
 if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then
 	# Local builds only. Do not mix this path with CI's attested daemon.
-	[ "$dboard" = crown618 ] && [ -n "$KEEP" ] && [ -z "${PREBUILT_DAEMON:-}" ] &&
-		[ -z "$INSTALL" ] && [ -z "$BUILD_TAGS" ] ||
-		{ echo "WEDDLE_NATIVE requires a local Crown 6.18 --out build without PREBUILT_DAEMON" >&2; exit 1; }
+	{ [ "$dboard" = crown618 ] || [ "$dboard" = checkers618 ]; } &&
+		[ -n "$KEEP" ] && [ -z "${PREBUILT_DAEMON:-}" ] && [ -z "$INSTALL" ] && [ -z "$BUILD_TAGS" ] ||
+		{ echo "WEDDLE_NATIVE requires a local Crown or Checkers 6.18 --out build without PREBUILT_DAEMON" >&2; exit 1; }
+	native_board=${dboard%618}
 	(
 		unset GOOS GOARCH GOARM CGO_ENABLED
 		work=$(mktemp -d)
 		trap 'rm -rf "$work"' EXIT
 		WEDDLE_VERSION="$VERSION" WEDDLE_REVISION="$commit" \
-			sh "$ROOT/tools/weddle/build.sh" crown "$work/native"
+			sh "$ROOT/tools/weddle/build.sh" "$native_board" "$work/native"
 		install -m 0755 "$work/native/echod" "$ROOT/bin/echod-arm"
 	)
 elif [ -n "${PREBUILT_DAEMON:-}" ]; then
@@ -405,11 +406,7 @@ cp -r "$ROOT/tools/linux/rootfs/." "$STAGE/overlay/"
 [ -n "$DEVICE_OVERLAY" ] && cp -r "$DEVICE_OVERLAY/." "$STAGE/overlay/"
 if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then
 	runner=$STAGE/overlay/usr/local/sbin/techo5-run
-	grep -q '^mkdir -p /run/techo5 && : > /run/techo5/run-started$' "$runner" || { echo "unexpected Crown launcher" >&2; exit 1; }
-	sed '/^mkdir -p \/run\/techo5 && : > \/run\/techo5\/run-started$/i\
-mkdir -p /run/techo5/voice || exit 1\
-export TECHO5_EXCLUSIVE_ASP=crown TECHO5_EXCLUSIVE_ASP_STRICT=crown
-' "$runner" > "$runner.native"
+	sh "$ROOT/tools/weddle/native/launcher.sh" "$native_board" < "$runner" > "$runner.native"
 	cat "$runner.native" > "$runner"
 	rm "$runner.native"
 fi

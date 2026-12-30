@@ -27,15 +27,15 @@ func (s *Source) initExclusive() {
 	board := linkedBoard()
 	s.exclusive = board != "" && voiceBoard("TECHO5_EXCLUSIVE_ASP", "board") == board
 	s.strict = s.exclusive && strings.TrimSpace(voiceBoard("TECHO5_EXCLUSIVE_ASP_STRICT", "strict")) == board
-	if s.strict && board == "crown" {
+	if s.strict && board != "biscuit" {
 		s.SetASP(config.ASPExternal)
 	}
 }
 
-// RestoreASP honors a volatile Crown opt-in without changing saved settings.
+// RestoreASP honors a volatile Show opt-in without changing saved settings.
 // Explicit later commands still use SetASP. Biscuit follows the saved choice.
 func (s *Source) RestoreASP(saved config.ASPMode) config.ASPMode {
-	if s.strict && layout.Board == "crown" {
+	if s.strict && layout.Board != "biscuit" {
 		saved = config.ASPExternal
 	}
 	return s.SetASP(saved)
