@@ -38,7 +38,7 @@
  		}
  		out = append(out, m)
  	}
-+	if layout.Board == "biscuit" && layout.BoardDoubt == "" {
++	if (layout.Board == "biscuit" || layout.CheckersMainline()) && layout.BoardDoubt == "" {
 +		out = append(out, Model{ID: NativeID, Kind: KindNative, Phrase: "Computer (Odyssey)", Languages: []string{"en"}})
 +	}
  	return out

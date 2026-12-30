@@ -231,7 +231,7 @@
 -	if e.Threshold != nil {
 +	if s.model.Kind == wake.KindNative {
 +		// These posteriors are not on the stock sensitivity slider's scale.
-+		cutoff = 0.06
++		cutoff = odysseyCutoff()
 +		if wake.NativeCrown {
 +			cutoff = 0.925
 +			if source != nil && source.Canceling() {

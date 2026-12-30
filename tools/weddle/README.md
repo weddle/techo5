@@ -15,7 +15,7 @@ sh tools/weddle/build.sh biscuit /tmp/dot-audio
 
 Use new output directories. Each contains `echod` and its checksum. For Dot 2 hotspot support and the matching kernel, build instead from [techo5-dot's weddle branch](https://github.com/weddle/techo5-dot/tree/weddle/tools/weddle). The Dot integration pins this fork by commit. No change to the default release workflow or installer is required.
 
-Checkers (Echo Show 5 first generation) builds the two-mic DSP with TECHO5's software playback references and **upstream wake detection only**. Its original Computer model is not the Crown ONNX network. No ENE plan is loaded. This is a build target, not a hardware qualification.
+Checkers (Echo Show 5 first generation) builds the two-mic DSP with TECHO5's software playback references and optional [Computer (Odyssey)](native/README.md#optional-computer-wake-word). This uses the Dot 2 plan format, not the Show 5's original Kaldi network. No plans ship here. Synthetic replay on the device does not qualify the live microphone path.
 
 For a Show build with the upstream [kernel recipe](../linux/mt8163/kernel/) and its matching modules, supply the normal [rootfs prerequisites](../../docs/building.md), then choose the matching pair:
 

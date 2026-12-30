@@ -14,14 +14,13 @@ cd "$src"
     echo "expected a fresh echod module: $src" >&2
     exit 1
 }
-# Checkers has a different wake model format. Keep upstream detection intact.
 export GIT_CEILING_DIRECTORIES=$(cd .. && pwd -P)
-if [ "$board" = checkers ]; then
-    git apply --exclude='internal/feature/detect/*' "$here/linked.patch"
-else
-    git apply "$here/linked.patch" "$here/$board.patch"
-    cp "$here/ene.go.in" internal/feature/detect/ene.go
-fi
+case $board in
+    biscuit|checkers) engine=odyssey ;;
+    crown) engine=crown ;;
+esac
+git apply "$here/linked.patch" "$here/$engine.patch"
+cp "$here/ene.go.in" internal/feature/detect/ene.go
 for unit in linked_dsp exclusive; do
     cp "$here/$unit.go.in" "internal/hardware/mic/$unit.go"
 done
