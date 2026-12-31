@@ -4,6 +4,26 @@ This is the source version of the audio integration I use on my first-generation
 
 **[Build the developer version](tools/weddle/README.md)** · [Show packaging and model requirements](tools/weddle/show-models.md). This is an unofficial source prerelease, not a flashable image. Obtain compatible model assets from devices you own. Native builds use manual updates; keep SSH and a recovery path available. The upstream installers and release links below do not install this fork.
 
+### Where the voice processing runs
+
+```mermaid
+flowchart TD
+    M["Show 5 · 2 mics<br/>Show 8 · 4 mics"] --> DSP
+    subgraph device["On the Echo · one echod process"]
+        DSP["Echo DSP · Rust"] -->|Speech| ENE["Echo Neural Engine · Rust"]
+        DSP -->|Speech| Voice["TECHO5 voice session · Go"]
+        ENE -->|Wake or Stop| Voice
+        Player["Audio playback"] -->|Echo reference| DSP
+        Player -.->|Self-speech reference| ENE
+        Voice -->|Interrupt| Player
+    end
+    Voice -->|Command audio| HA["Home Assistant Assist"]
+    HA -->|Spoken reply| Player
+    Player --> Speaker["Speaker"]
+```
+
+With local wake detection selected, the Echo listens for the wake word itself. Home Assistant handles the conversation. The playback references let the Echo distinguish your voice from its own reply.
+
 ---
 
 <p align="center">
