@@ -1,0 +1,12 @@
+//go:build !dot && !spot && !panel
+
+package mic
+
+// QEMU has no Show board identity. Match the compiled profile for capture tests.
+func init() {
+	if LinkedTarget == "crown" {
+		Mics, Channels, RefFirst = show8Mics, show8Channels, show8RefFirst
+	} else {
+		Mics, Channels, RefFirst = show5Mics, show5Channels, show5RefFirst
+	}
+}

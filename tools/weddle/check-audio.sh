@@ -1,11 +1,10 @@
 #!/bin/sh
-# Host CPU only. No device, network service, recordings or model plans.
+# Host-only verification. No model files or ARM toolchain required.
 set -eu
 cd "$(dirname "$0")"
-sha256sum -c audio.sha256 >/dev/null
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-export CARGO_TARGET_DIR=$work/target
-cargo test --locked --manifest-path ene/Cargo.toml --workspace --lib
-make -C dsp OUT="$work/dsp" check
-cargo build --locked --release --lib
+sh ./verify-sources.sh
+cd ../../..
+cargo test --locked --manifest-path echo-neural-engine-rs/Cargo.toml --workspace
+cargo test --locked --manifest-path echo-dsp/crates/echo-dsp/Cargo.toml
+cargo test --locked --manifest-path echo-dsp/crates/echo-platform/Cargo.toml
+cargo build --locked --release --lib --manifest-path echo-dsp/crates/echo-platform/Cargo.toml --features ene-cabi

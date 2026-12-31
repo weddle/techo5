@@ -1,8 +1,10 @@
-**Unofficial `weddle` branch.** [Build the native audio changes](tools/weddle/README.md) for the first-generation Show 5, first-generation Show 8 or [Dot 2](https://github.com/weddle/techo5-dot/tree/weddle). The upstream installers below do not install this branch. Model weights and firmware are not included.
+## My TECHO5 build · owner v1.0.0-dev.1
 
-On my **Show 5 (Checkers)**, listening for “Computer” with two-mic beamforming and Odyssey used **24.49% of one core**, down from **86.67%** with upstream Computer. That's 71.7% less daemon CPU in a short quiet-room test, not a measurement of the beamformer alone. [Checkers comparison and limitations](docs/native-audio-performance.md#show-5-listening-for-computer).
+This is the source version of the audio integration I use on my first-generation Echo Show 5 and Show 8. The same daemon also builds for [Echo Dot 2 and Echo 2](https://github.com/weddle/techo5-dot/tree/weddle/tools/weddle). It links [Echo DSP](https://github.com/weddle/echo-dsp) and [Echo Neural Engine](https://github.com/weddle/echo-neural-engine-rs) in-process for microphone processing, local wake words and interruption during playback.
 
-On the **Dot 2 and Show 8**, replacing my C echo canceller with Rust cut [DSP CPU time during synthetic playback](docs/native-audio-performance.md#playback-cpu-with-beamforming-enabled) by **35.0% and 33.3%** respectively, with beamforming enabled in both versions.
+**[Build the developer version](tools/weddle/README.md)** · [Show packaging and model requirements](tools/weddle/show-models.md). This is an unofficial source prerelease, not a flashable image. Obtain compatible model assets from devices you own. Native builds use manual updates; keep SSH and a recovery path available. The upstream installers and release links below do not install this fork.
+
+---
 
 <p align="center">
   <img src="logo/TECHO5_logo.png" alt="TECHO5" width="220">

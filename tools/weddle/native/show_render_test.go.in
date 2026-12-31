@@ -1,0 +1,25 @@
+package mic
+
+import "testing"
+
+func TestShowRenderIsolation(t *testing.T) {
+	raw := make([]byte, FrameSamples*Channels*3)
+	for i := range FrameSamples {
+		raw[i*Channels*3+2] = 0x50
+	}
+	var ref [FrameSamples]int16
+	if showRender(raw, &ref) != nil {
+		t.Fatal("mic leaked into silent loopback")
+	}
+	off := RefFirst * 3
+	raw[off+2] = 0x40
+	raw[off+5] = 0x20
+	off += (FrameSamples - 1) * Channels * 3
+	raw[off+2] = 0x80
+	raw[off+5] = 0x80
+	got := showRender(raw, &ref)
+	clear(raw)
+	if got == nil || got[0] != 12288 || got[FrameSamples-1] != -32768 || got[1] != 0 {
+		t.Fatal("wrong signed stereo reference or alias to reused capture")
+	}
+}

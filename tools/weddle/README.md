@@ -1,23 +1,46 @@
-# Native audio — experimental fork builds
+# Native audio developer build · v1.0.0-dev.1
 
-The `weddle` branch carries the Crown 6.18 fixes together. Ordinary upstream daemon builds do not link the optional audio processor. The separate native target links the C array controller, Rust fractional-delay beamforming and two-reference echo canceller, and Rust ENE Computer backend into a single ARMv7 daemon. No daemon download, private checkout, device access or `.ene` file is required to build. No boot image, model, private calibration, or signing key is supplied here.
+This optional build links the TECHO5 daemon with the Rust capture processor and ENE listener. It produces a static ARMv7 Linux executable, not an installer or a boot image. Normal upstream `echod` builds are unchanged. The owner build disables automatic firmware updates and the stock update controls; updates are manual over SSH. Keep a recovery copy off the device.
 
-From the repository root, using Go 1.27, Zig 0.15.2, Rust 1.100 with `rustup target add armv7-unknown-linux-musleabihf`, Python 3, a host C compiler, Git and `sha256sum`:
+## Build from source
+
+Use a Linux host with Git, Python 3.9+, Go 1.27, Zig 0.15.2 (`zig` on `PATH`), Rust/Cargo 1.100 via rustup, a host C toolchain and `sha256sum` or `shasum`. Use matching toolchain versions and clean checkouts when comparing artifacts. Cargo and Go need access to their public dependencies on a cold cache. No device, model, firmware dump, recording or private source is needed.
+
+From an empty parent directory:
 
 ```sh
-cargo fetch --locked --manifest-path tools/weddle/Cargo.toml
-(cd echod && go mod download)
-sh tools/weddle/check-audio.sh
-sh tools/weddle/build.sh crown /tmp/crown-audio
-sh tools/weddle/build.sh checkers /tmp/checkers-audio
-sh tools/weddle/build.sh biscuit /tmp/dot-audio
+tag=owner-v1.0.0-dev.1
+for repo in techo5 echo-dsp echo-neural-engine-rs; do
+    git clone --branch "$tag" --depth 1 "https://github.com/weddle/$repo.git" "$repo"
+done
+rustup target add armv7-unknown-linux-musleabihf
+cd techo5
+sh tools/weddle/build.sh crown ../out-crown
+sh tools/weddle/build.sh checkers ../out-checkers
+sh tools/weddle/build.sh biscuit ../out-biscuit
+sh tools/weddle/build.sh radar ../out-radar
 ```
 
-Use new output directories. Each contains `echod` and its checksum. For Dot 2 hotspot support and the matching kernel, build instead from [techo5-dot's weddle branch](https://github.com/weddle/techo5-dot/tree/weddle/tools/weddle). The Dot integration pins this fork by commit. No change to the default release workflow or installer is required.
+Choose the line for your board. The output directory must not exist. It will contain `echod` and `SHA256SUMS`; run `(cd ../out-crown && sha256sum -c SHA256SUMS)` for example. The script runs [verify-sources.sh](verify-sources.sh) against the two Git siblings pinned in [audio.rev](audio.rev). It patches a disposable copy of `echod` and builds `echo-platform` with `ene-cabi,armv7-neon`, so the DSP and listener share `libecho_platform.a`. `WEDDLE_VERSION` and `WEDDLE_REVISION` override the daemon's version and revision for image builders.
 
-Checkers (Echo Show 5 first generation) builds the two-mic DSP with TECHO5's software playback references and optional [Computer (Odyssey)](native/README.md#optional-computer-wake-word). This uses the Dot 2 plan format, not the Show 5's original Kaldi network. No plans ship here. [Live microphone tests](../../docs/native-audio-performance.md#show-5-listening-for-computer) covered one unit on Linux 6.18.56, not a full Home Assistant conversation.
+For hardware-independent regression tests, install `qemu-arm` (Debian: `qemu-user`) and run `WEDDLE_TEST=1 sh tools/weddle/build.sh crown ../test-crown` or substitute another board. This also runs the linked capture pipeline on synthetic audio, render isolation, Stop ownership and dispatch, and listener preferences. Show builds also exercise the spoken wake label. These checks do not measure on-device performance or wake accuracy.
 
-For a Show build with the upstream [kernel recipe](../linux/mt8163/kernel/) and its matching modules, supply the normal [rootfs prerequisites](../../docs/building.md), then choose the matching pair:
+## Board selection and plans
+
+| Board | Device | Mics | Playback reference | ENE plans |
+| --- | --- | ---: | --- | --- |
+| `crown` | Show 8, first generation | 4 | software | `crown_computer.ene` |
+| `checkers` | Show 5, first generation, mainline | 2 | software | Odyssey pair |
+| `biscuit` | Dot 2 | 7 | hardware loopback | Odyssey pair |
+| `radar` | Echo 2 | 7 | software | Odyssey pair |
+
+The Odyssey pair is `odyssey_encoder.ene` and `odyssey_msww.ene`. Supply compatible plans from devices you own, only where authorized. No model weights are included or downloaded. `TECHO5_ENE_DIR` points to the directory of plans at launch; the Show owner launcher uses `/usr/share/techo5/owner-ene`. Without a launcher override the daemon looks in `/data/techo5-linux/odyssey`. Restart after changing plans. A valid plan adds its supported words to the wake picker, e.g. **Computer (Native)** (`ene_computer`), separate from stock words. Native Stop requires a Stop-capable plan and `TECHO5_ENE_STOP_MODE=native`; the daemon alone defaults to `shadow`, which takes no action.
+
+For a custom launcher set `TECHO5_EXCLUSIVE_ASP` and `TECHO5_EXCLUSIVE_ASP_STRICT` to the exact board name. Select **External** on Biscuit; it follows the saved processor setting. The other boards start in External when strict mode is armed. External then runs in-process. Create `/run/techo5/voice` before startup or set `TECHO5_VOICE_HEALTH` to a writable file. Look for an advancing sample count and `strict-exclusive` in `/run/techo5/voice/health` or the selected file. `strict-silence` means the processor is unavailable and raw audio is not substituted.
+
+## Local images
+
+For Show 6.18, follow the [rootfs prerequisites](../../docs/building.md) and use the matching [kernel and modules](../linux/mt8163/kernel/). For example:
 
 ```sh
 WEDDLE_NATIVE=1 MODULES_TGZ=/path/to/rootfs-modules-crown.tar.gz KERNEL_IMAGE=/path/to/boot-crown.img \
@@ -26,30 +49,11 @@ WEDDLE_NATIVE=1 MODULES_TGZ=/path/to/rootfs-modules-checkers.tar.gz KERNEL_IMAGE
     bash tools/linux/checkers618/build-rootfs.sh /tmp/checkers-rootfs.tar.gz
 ```
 
-This is a **local source build**, not an attested release. It does not accept `PREBUILT_DAEMON`, change upstream signature checks, or install anything. Do not mix a personal deployment with upstream automatic updates. Keep verified off-device recovery material. A successful build does not qualify a boot or physical camera privacy behavior. These scripts do not change your device settings or provision models.
+Optionally set `WEDDLE_PLANS=/absolute/dir` for a local Show image. Do not redistribute an image containing your plans. Do not set `PREBUILT_DAEMON` with `WEDDLE_NATIVE=1`. For Dot packaging, use [techo5-dot](https://github.com/weddle/techo5-dot/tree/owner-v1.0.0-dev.1); its Biscuit build supplies the hotspot integration via `BISCUIT_HOTSPOT` before the native patch is applied.
 
 ## Credits and provenance
 
-* **Platform:** [HuskerMinion and the TECHO5 contributors](https://github.com/HuskerMinion/techo5/tree/c25c30fe3b9a34d2e8ec4139e65a5ddca111212d) maintain the daemon, [External ASP contract](../../docs/external-asp.md), boot stack and [MT8163 kernel port and its provenance](../linux/mt8163/kernel/README.md). The daemon descends from [Yuri Gelfand's EchoLocal](https://github.com/ygelfand/echolocal). See [NOTICE](../../NOTICE) for the retained terms. This fork's camera change builds on TECHO5 patches 0052 and 0057 against [Linux 6.18.56](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tag/?h=v6.18.56). The patch is GPL-2.0-only, not MIT. Binary kernel distribution requires corresponding source.
-* **Array and platform references:** [TECHO5 Dot microphone measurements](https://github.com/HuskerMinion/techo5-dot/blob/e842bda8a340029c4b7929188261961d0bfbe79f/docs/microphones.md) and TECHO5's beam coordinate frame inform the Biscuit profile. [LibreEcho](https://github.com/aslater3/LibreEcho/releases/tag/radar-puffin-v0.14.7), [LibreEcho-UI](https://github.com/aslater3/LibreEcho-UI) and [LibreEcho-Platform](https://github.com/aslater3/LibreEcho-Platform) by aslater3 and contributors provided independent Dot comparison points. The [Dot port](https://github.com/weddle/techo5-dot/tree/weddle/tools/biscuit618) also adapts their Linux work. That is separate from the Crown kernel and the audio algorithms here.
-* **Clean-room work:** Echo Refurb Research examined the behavior of Echo firmware, including capture channel order, playback references, mixer and echo processing, and the streaming Computer wake engines. The Dot work informed the independent C DSP and Rust inference implementation. Echo Refurb OS supplied prior on-device routing and playback experience. On Crown, separate Show 8 firmware analysis informed the model frontend and plan selection. The four-channel beamformer estimates relative delays; it does **not** claim measured microphone bearings or reuse a vendor coefficient table. The research reports and original firmware are not build inputs. The independent implementation is not a claim of equivalence to Amazon's entire audio stack.
-* **Distribution boundary:** This is source, not a binary release. The native code uses the Rust [`libc` crate](https://crates.io/crates/libc/0.2.158) (MIT OR Apache-2.0) and TECHO5's Go dependencies. Keep their applicable notices, the project licenses and corresponding source obligations with any redistributed artifacts. No license to vendor model weights, runtime libraries, recordings or firmware is granted by this fork.
-
-## Source pins and runtime
-
-The upstream components for this fork are [echo-dsp](https://github.com/weddle/echo-dsp) (array controller, beamforming, echo cancellation and acoustic benchmarks) and [echo-neural-engine-rs](https://github.com/weddle/echo-neural-engine-rs) (ENE1 runtime, CLI and Computer inference). Make component changes there, not in the vendored directories. [components.lock](components.lock) pins public Git commits. Complete source snapshots are checked in so `git archive` builds and offline builders with warm dependency caches need no submodule or GitHub access. [Cargo.toml](Cargo.toml) links both into one static library. See [license](../../LICENSE) and [notices](../../NOTICE).
-
-For maintainers with Python 3.11+, Git and Internet access:
-
-```sh
-# Compare both snapshots and their checksum manifest with the pinned Git objects.
-python3 tools/weddle/components.py
-# After editing components.lock to select reviewed commits, refresh clean trees:
-python3 tools/weddle/components.py --refresh
-cargo generate-lockfile --manifest-path tools/weddle/Cargo.toml --offline
-sh tools/weddle/check-audio.sh
-```
-
-`--refresh` refuses edited, untracked or ignored files in either snapshot. Use external build directories. Review dependency changes and commit both locks, `audio.sha256` and the snapshots together. Rebuild both boards and advance `tools/weddle/techo5.rev` in the Dot fork to that integration commit. Do not add firmware, weights or recordings.
-
-Biscuit expects seven microphones and two hardware references. Crown expects four microphones and two software references. Both take packed 24-bit samples at 16 kHz and produce one 320-sample mono block every 20 ms. The strict linked path requires the correct detected board and array. Use only trusted, locally supplied plans under `/data/techo5-linux/odyssey`: `odyssey_encoder.ene` and `odyssey_msww.ene` for Biscuit or `crown_computer.ene` for Crown. No alternative weights are fetched. See [native integration](native/) for activation and checks. The parity replay compares against this project's C implementation, not upstream audio quality.
+* [HuskerMinion and the TECHO5 contributors](https://github.com/HuskerMinion/techo5) maintain the daemon, [External ASP contract](../../docs/external-asp.md), boot stack and [MT8163 kernel port](../linux/mt8163/kernel/README.md). The daemon descends from [Yuri Gelfand's EchoLocal](https://github.com/ygelfand/echolocal). The Crown camera change builds on TECHO5 patches 0052 and 0057 against Linux 6.18.56; it is GPL-2.0-only, not MIT. Binary kernel distribution requires corresponding source.
+* [TECHO5 Dot microphone measurements](https://github.com/HuskerMinion/techo5-dot/blob/e842bda8a340029c4b7929188261961d0bfbe79f/docs/microphones.md) and TECHO5's beam coordinate frame informed Biscuit. [LibreEcho](https://github.com/aslater3/LibreEcho), [LibreEcho-UI](https://github.com/aslater3/LibreEcho-UI) and [LibreEcho-Platform](https://github.com/aslater3/LibreEcho-Platform) by aslater3 and contributors provided independent Dot comparison points and Linux work used by the Dot port.
+* Echo Refurb Research studied device behavior, including channel order, playback references, mixer and echo processing, and streaming wake engines. Echo Refurb OS supplied prior on-device routing and playback experience. Separate Show 8 research informed the Crown frontend and plan selection. The clean-room [DSP](https://github.com/weddle/echo-dsp) and [ENE](https://github.com/weddle/echo-neural-engine-rs) implementations do not require research reports or vendor runtime code and do not claim equivalence to Amazon's audio stack.
+* Retain the [license](../../LICENSE), [notices](../../NOTICE) and applicable dependency licenses with redistributed artifacts. This source grants no license to vendor weights, runtime libraries, recordings or firmware.

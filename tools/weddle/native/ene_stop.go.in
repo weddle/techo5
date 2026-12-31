@@ -1,0 +1,555 @@
+package detect
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/feature/wakeword"
+)
+
+// Runtime control paths (volatile under /run so trials never persist across reboot).
+const (
+	nativeStopModeFile = "/run/techo5/ene-stop-mode"
+	nativeStopDiagFile = "/run/techo5/ene-stop-diag"
+	nativeStopModeEnv  = "TECHO5_ENE_STOP_MODE"
+	nativeStopDiagEnv  = "TECHO5_ENE_STOP_DIAG"
+
+	// Bounded RAM-only diagnostic ring (64 entries, 10-minute session TTL, zero audio/PII).
+	nativeDiagCap = 64
+	nativeDiagTTL = 10 * time.Minute
+)
+
+// nativeStopMode selects whether ENE Stop runs in non-acting shadow mode (default)
+// or as the single active Stop decision owner during an explicit trial.
+type nativeStopMode uint8
+
+const (
+	stopModeShadow nativeStopMode = iota
+	stopModeNative
+)
+
+func (m nativeStopMode) String() string {
+	if m == stopModeNative {
+		return "native"
+	}
+	return "shadow"
+}
+
+// playbackRefStatus distinguishes qualified references from approximate, unavailable,
+// or unqualified playback models rather than collapsing them to a low score.
+type playbackRefStatus uint8
+
+const (
+	playbackRefUnavailable playbackRefStatus = iota
+	playbackRefUnqualified
+	playbackRefApproximate
+	playbackRefQualified
+	playbackRefScoringError
+	playbackRefStaleGen
+)
+
+func (s playbackRefStatus) String() string {
+	switch s {
+	case playbackRefUnqualified:
+		return "unqualified"
+	case playbackRefApproximate:
+		return "approximate"
+	case playbackRefQualified:
+		return "qualified"
+	case playbackRefScoringError:
+		return "scoring_error"
+	case playbackRefStaleGen:
+		return "stale_generation"
+	default:
+		return "unavailable"
+	}
+}
+
+// nativeStopContext carries live daemon playback, alert, media, call, and mute state
+// into ENE and the playback/diagnostic controller on every processed audio frame.
+type nativeStopContext struct {
+	Alarm          bool
+	Media          bool
+	Replying       bool
+	Listening      bool
+	Playing        bool
+	Generation     uint64
+	PrivacyEpoch   uint64
+	StandaloneStop bool
+	Muted          bool
+	InCall         bool
+	TalkBack       bool
+	Canceling      bool
+	DroppedFrames  uint64
+	Now            time.Time
+}
+
+// nativeStopEvidence holds fixed-layout Stop evidence returned from the same single
+// microphone inference pass as the selected wake word.
+type nativeStopEvidence struct {
+	Epoch        uint64
+	Held         bool
+	PlaybackVeto bool
+	RefStatus    playbackRefStatus
+	RefAgeMs     int64
+	Configured   bool
+	Accepted     bool
+	Notified     bool
+	Score        float64
+	Threshold    float64
+	Sample       uint64
+	End          time.Time
+}
+
+// NativeStopStatus reports the live runtime ownership, validation, and reference state.
+type NativeStopStatus struct {
+	RequestedMode     string
+	EffectiveMode     string
+	ActiveOwner       string // "microwakeword", "ene", or "none"
+	EneWakeLoaded     bool
+	EneStopConfigured bool
+	RejectedReason    string
+	PlaybackRefStatus string
+	Epoch             uint64
+	ReplyGeneration   uint64
+	DiagArmed         bool
+	DiagCount         int
+}
+
+// NativeStopDiagEntry is one sanitized, numeric-only RAM diagnostic entry (no audio/PII).
+type NativeStopDiagEntry struct {
+	Seq               uint64
+	SessionID         uint64
+	OffsetMs          int64
+	Mode              string
+	Sample            uint64
+	StopScore         float64
+	StopThreshold     float64
+	Accepted          bool
+	Notified          bool
+	Suppressed        bool
+	Emitted           bool
+	Reason            string
+	PlaybackRefStatus string
+	PlaybackAgeMs     int64 // -1 when no playback detection in current generation
+	Canceling         bool
+	DroppedFrames     uint64
+	ReplyGeneration   uint64
+	Epoch             uint64
+}
+
+// readRequestedNativeStopMode reads the reversible runtime selection without source edits:
+// /run/techo5/ene-stop-mode takes precedence over TECHO5_ENE_STOP_MODE; default is shadow.
+func readRequestedNativeStopMode(filePath, envVal string) (nativeStopMode, string, error) {
+	raw := ""
+	if data, err := os.ReadFile(filePath); err == nil {
+		raw = strings.TrimSpace(string(data))
+	}
+	if raw == "" {
+		raw = strings.TrimSpace(envVal)
+	}
+	switch strings.ToLower(raw) {
+	case "", "shadow":
+		return stopModeShadow, "shadow", nil
+	case "native":
+		return stopModeNative, "native", nil
+	default:
+		return stopModeShadow, raw, fmt.Errorf("unsupported native Stop mode %q (want shadow or native)", raw)
+	}
+}
+
+func readDiagArmedEnv(filePath, envVal string) bool {
+	if data, err := os.ReadFile(filePath); err == nil {
+		v := strings.TrimSpace(string(data))
+		return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "on")
+	}
+	v := strings.TrimSpace(envVal)
+	return v == "1" || strings.EqualFold(v, "true") || strings.EqualFold(v, "on")
+}
+
+// shouldEmitNativeStop enforces single-source ownership: shadow mode (default) never acts;
+// explicit native mode acts only on a configured, accepted, unsuppressed Stop, never on
+// notification alone.
+func shouldEmitNativeStop(mode nativeStopMode, ev nativeStopEvidence) bool {
+	return mode == stopModeNative && ev.Configured && ev.Accepted
+}
+
+// nativeStopController coordinates mode validation, privacy and reply generation
+// tracking and opt-in bounded RAM diagnostics on Engine.
+type nativeStopController struct {
+	mu sync.Mutex
+
+	board         string
+	modeFile      string
+	diagFile      string
+	diagRequested bool
+	overrideMode  *nativeStopMode // non-nil only when set programmatically/in tests
+
+	requestedStr   string
+	effectiveMode  nativeStopMode
+	activeOwner    string
+	eneWakeLoaded  bool
+	eneStopReady   bool
+	rejectedReason string
+
+	refStatus playbackRefStatus
+
+	epoch           uint64
+	replyGen        uint64
+	lastReplying    bool
+	lastMuted       bool
+	lastPrivacy     bool
+
+	// Opt-in bounded RAM-only diagnostic ring.
+	diagArmed     bool
+	diagSessionID uint64
+	diagStartedAt time.Time
+	diagNextSeq   uint64
+	diagBuf       [nativeDiagCap]NativeStopDiagEntry
+	diagHead      int
+	diagLen       int
+}
+
+func newNativeStopController(board string) *nativeStopController {
+	return &nativeStopController{
+		board:        board,
+		modeFile:     nativeStopModeFile,
+		diagFile:     nativeStopDiagFile,
+		requestedStr: "shadow",
+		activeOwner:  "microwakeword",
+		epoch:        1,
+	}
+}
+
+// setModeOverride is used by tests or explicit runtime control to switch mode reversibly.
+func (c *nativeStopController) setModeOverride(m *nativeStopMode) {
+	c.mu.Lock()
+	c.overrideMode = m
+	c.mu.Unlock()
+}
+
+func (c *nativeStopController) resolveOwnership(eneWakeLoaded, eneStopConfigured bool) (bool, string) {
+	return c.resolve(eneWakeLoaded, eneStopConfigured, c.request())
+}
+
+type stopRequest struct {
+	mode nativeStopMode
+	name string
+	err error
+}
+
+func (c *nativeStopController) request() stopRequest {
+	c.mu.Lock()
+	override, file := c.overrideMode, c.modeFile
+	c.mu.Unlock()
+	if override != nil {
+		return stopRequest{*override, override.String(), nil}
+	}
+	m, name, err := readRequestedNativeStopMode(file, os.Getenv(nativeStopModeEnv))
+	return stopRequest{m, name, err}
+}
+
+func (c *nativeStopController) resolve(eneWakeLoaded, eneStopConfigured bool, selection stopRequest) (bool, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.eneWakeLoaded = eneWakeLoaded
+	c.eneStopReady = eneStopConfigured
+	req, reqStr, err := selection.mode, selection.name, selection.err
+	c.requestedStr = reqStr
+	if err != nil {
+		c.effectiveMode = stopModeShadow
+		c.activeOwner = "microwakeword"
+		c.rejectedReason = err.Error()
+		slog.Error("native ENE Stop selection rejected", "reason", c.rejectedReason)
+		return false, c.rejectedReason
+	}
+	if req == stopModeShadow {
+		c.effectiveMode = stopModeShadow
+		c.activeOwner = "microwakeword"
+		c.rejectedReason = ""
+		return false, ""
+	}
+	if !eneStopConfigured {
+		c.effectiveMode = stopModeShadow
+		c.activeOwner = "microwakeword"
+		c.rejectedReason = "loaded ENE plan does not include a validated native Stop spotter"
+		slog.Error("native ENE Stop rejected before activation", "reason", c.rejectedReason)
+		return false, c.rejectedReason
+	}
+
+	c.effectiveMode = stopModeNative
+	c.activeOwner = "ene"
+	c.rejectedReason = ""
+	return true, ""
+}
+
+// syncContext updates reply generation, mute/privacy epoch, and opt-in diagnostic arming.
+func (c *nativeStopController) syncContext(ctx nativeStopContext) (uint64, uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	now := ctx.Now
+	if now.IsZero() {
+		now = time.Now()
+	}
+
+	// Track reply start/end generations so stale playback detections cannot veto later turns.
+	if ctx.Replying != c.lastReplying {
+		c.replyGen++
+		c.lastReplying = ctx.Replying
+	}
+
+	// Privacy transitions (mute, call, intercom/talkback) advance epoch and wipe RAM diagnostics.
+	privacy := ctx.Muted || ctx.InCall || ctx.TalkBack
+	if privacy && !c.lastPrivacy {
+		c.advanceEpochLocked()
+		c.clearDiagLocked()
+	} else if !ctx.Muted && c.lastMuted {
+		// Coming back from mute starts a fresh audio epoch.
+		c.advanceEpochLocked()
+	}
+	c.lastMuted = ctx.Muted
+	c.lastPrivacy = privacy
+
+	if c.diagArmed && now.Sub(c.diagStartedAt) >= nativeDiagTTL {
+		c.clearDiagLocked()
+	}
+	return c.replyGen, c.epoch
+}
+
+// Poll volatile diagnostics outside scoring, never under the audio mutex.
+func (c *nativeStopController) pollDiagnostics(now time.Time) {
+	request := readDiagArmedEnv(c.diagFile, os.Getenv(nativeStopDiagEnv))
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if request != c.diagRequested {
+		c.diagRequested = request
+		if request && !c.lastPrivacy && !c.lastMuted {
+			c.armDiagLocked(now)
+		} else {
+			c.clearDiagLocked()
+		}
+	}
+}
+
+// onMute is called by Engine.Quiet(on) on physical mute/unmute transitions.
+func (c *nativeStopController) onMute(muted bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.advanceEpochLocked()
+	if muted {
+		c.clearDiagLocked()
+	}
+	c.lastMuted = muted
+}
+
+// onPrivacyTransition wipes diagnostics and advances epoch on call/intercom/talkback.
+func (c *nativeStopController) onPrivacyTransition() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.advanceEpochLocked()
+	c.clearDiagLocked()
+}
+
+func (c *nativeStopController) advanceEpochLocked() {
+	c.epoch++
+	c.refStatus = playbackRefUnavailable
+}
+
+// armDiag enables the bounded 64-entry RAM diagnostic ring for 10 minutes.
+func (c *nativeStopController) armDiag(now time.Time) uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.armDiagLocked(now)
+}
+
+func (c *nativeStopController) armDiagLocked(now time.Time) uint64 {
+	c.clearDiagLocked()
+	c.diagArmed = true
+	c.diagSessionID++
+	c.diagStartedAt = now
+	c.diagNextSeq = 0
+	return c.diagSessionID
+}
+
+// clearDiag disables and wipes all RAM diagnostic entries immediately.
+func (c *nativeStopController) clearDiag() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.clearDiagLocked()
+}
+
+func (c *nativeStopController) clearDiagLocked() {
+	c.diagArmed = false
+	c.diagBuf = [nativeDiagCap]NativeStopDiagEntry{}
+	c.diagHead = 0
+	c.diagLen = 0
+}
+
+// status returns a snapshot of current ownership, rejection, and reference state.
+func (c *nativeStopController) status() NativeStopStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return NativeStopStatus{
+		RequestedMode:     c.requestedStr,
+		EffectiveMode:     c.effectiveMode.String(),
+		ActiveOwner:       c.activeOwner,
+		EneWakeLoaded:     c.eneWakeLoaded,
+		EneStopConfigured: c.eneStopReady,
+		RejectedReason:    c.rejectedReason,
+		PlaybackRefStatus: c.refStatus.String(),
+		Epoch:             c.epoch,
+		ReplyGeneration:   c.replyGen,
+		DiagArmed:         c.diagArmed,
+		DiagCount:         c.diagLen,
+	}
+}
+
+// diagSnapshot returns chronological copies of the RAM-only diagnostic ring.
+func (c *nativeStopController) diagSnapshot() []NativeStopDiagEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.diagArmed || c.diagLen == 0 {
+		return nil
+	}
+	out := make([]NativeStopDiagEntry, 0, c.diagLen)
+	for i := 0; i < c.diagLen; i++ {
+		out = append(out, c.diagBuf[(c.diagHead+i)%nativeDiagCap])
+	}
+	return out
+}
+
+// evaluate routes the Rust verdict; no Go deadline, hop ordering or alarm bypass.
+func (c *nativeStopController) evaluate(
+	ev nativeStopEvidence,
+	ctx nativeStopContext,
+	now time.Time,
+	b *board,
+) (emit bool, reason string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if !ev.Configured {
+		return false, "not_configured"
+	}
+	c.refStatus = ev.RefStatus
+
+	if ctx.Muted || ctx.InCall || ctx.TalkBack || (ctx.PrivacyEpoch != 0 && ctx.PrivacyEpoch != c.epoch) {
+		return false, "inhibited"
+	}
+	if ev.Held {
+		c.recordDiagLocked(now, ev, ctx, false, false, "held", ev.RefAgeMs)
+		return false, "held"
+	}
+
+	// Notification-only never triggers interruption or speculative ducking.
+	if !ev.Accepted && !ev.PlaybackVeto {
+		if ev.Notified {
+			c.recordDiagLocked(now, ev, ctx, false, false, "notify_only", -1)
+			if b != nil {
+				b.event(wakeword.ScoreEvent{
+					At: now, Slot: StopSlot + 1, What: "ene stop notify",
+					ID: "ene_stop", Peak: ev.Score, Cutoff: ev.Threshold,
+				})
+			}
+			return false, "notify_only"
+		}
+		if ctx.Replying && !ev.Notified {
+			c.recordDiagLocked(now, ev, ctx, false, false, "below_threshold", ev.RefAgeMs)
+		}
+		return false, "below_threshold"
+	}
+
+	ageMs := ev.RefAgeMs
+	if ev.PlaybackVeto {
+		c.recordDiagLocked(now, ev, ctx, true, false, "playback_suppressed", ageMs)
+		if b != nil {
+			b.event(wakeword.ScoreEvent{
+				At: now, Slot: StopSlot + 1, What: "ene stop suppressed",
+				ID: "ene_stop", Peak: ev.Score, Cutoff: ev.Threshold,
+			})
+		}
+		slog.Info("native ENE Stop suppressed by playback reference",
+			"mode", c.effectiveMode.String(), "score", ev.Score, "cutoff", ev.Threshold,
+			"age_ms", ageMs, "ref_status", c.refStatus.String())
+		return false, "playback_suppressed"
+	}
+
+	// Default shadow mode: observe and expose without acting or affecting playback.
+	if !shouldEmitNativeStop(c.effectiveMode, ev) {
+		c.recordDiagLocked(now, ev, ctx, false, false, "shadow_observed", ageMs)
+		if b != nil {
+			b.event(wakeword.ScoreEvent{
+				At: now, Slot: StopSlot + 1, What: "ene stop shadow",
+				ID: "ene_stop", Peak: ev.Score, Cutoff: ev.Threshold,
+			})
+		}
+		slog.Info("native ENE Stop shadow observation (no action)",
+			"score", ev.Score, "cutoff", ev.Threshold, "sample", ev.Sample,
+			"standalone", ctx.StandaloneStop, "ref_status", c.refStatus.String())
+		return false, "shadow_observed"
+	}
+
+	// Explicit single-source native mode: emit Stop action exactly once!
+	c.recordDiagLocked(now, ev, ctx, false, true, "native_accepted", ageMs)
+	if b != nil {
+		b.event(wakeword.ScoreEvent{
+			At: now, Slot: StopSlot + 1, What: "ene stop",
+			ID: "ene_stop", Peak: ev.Score, Cutoff: ev.Threshold,
+		})
+	}
+	slog.Info("native ENE Stop accepted",
+		"score", ev.Score, "cutoff", ev.Threshold, "sample", ev.Sample,
+		"standalone", ctx.StandaloneStop, "ref_status", c.refStatus.String())
+	return true, "native_accepted"
+}
+
+func (c *nativeStopController) recordDiagLocked(
+	now time.Time,
+	ev nativeStopEvidence,
+	ctx nativeStopContext,
+	suppressed, emitted bool,
+	reason string,
+	ageMs int64,
+) {
+	if !c.diagArmed {
+		return
+	}
+	if now.Sub(c.diagStartedAt) >= nativeDiagTTL {
+		c.clearDiagLocked()
+		return
+	}
+	c.diagNextSeq++
+	entry := NativeStopDiagEntry{
+		Seq:               c.diagNextSeq,
+		SessionID:         c.diagSessionID,
+		OffsetMs:          now.Sub(c.diagStartedAt).Milliseconds(),
+		Mode:              c.effectiveMode.String(),
+		Sample:            ev.Sample,
+		StopScore:         ev.Score,
+		StopThreshold:     ev.Threshold,
+		Accepted:          ev.Accepted,
+		Notified:          ev.Notified,
+		Suppressed:        suppressed,
+		Emitted:           emitted,
+		Reason:            reason,
+		PlaybackRefStatus: c.refStatus.String(),
+		PlaybackAgeMs:     ageMs,
+		Canceling:         ctx.Canceling,
+		DroppedFrames:     ctx.DroppedFrames,
+		ReplyGeneration:   c.replyGen,
+		Epoch:             ev.Epoch,
+	}
+	slot := (c.diagHead + c.diagLen) % nativeDiagCap
+	if c.diagLen == nativeDiagCap {
+		c.diagBuf[c.diagHead] = entry
+		c.diagHead = (c.diagHead + 1) % nativeDiagCap
+	} else {
+		c.diagBuf[slot] = entry
+		c.diagLen++
+	}
+}

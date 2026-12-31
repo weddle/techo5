@@ -1,0 +1,53 @@
+package detect
+
+import (
+	"math"
+	"testing"
+
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
+)
+
+func TestListenerV2Thresholds(t *testing.T) {
+	for _, base := range []float64{0.06, 0.60, 0.925} {
+		quiet := nativeCutoff(base, 0.85, 0.85)
+		if math.Abs(float64(quiet)-base) > 1e-6 ||
+			nativeCutoff(base, 0.60, 0.85) >= quiet ||
+			nativeCutoff(base, 0.95, 0.85) <= quiet ||
+			nativeCutoff(base, 0.75, 0.75) != quiet {
+			t.Fatalf("slider lost native operating point or direction for %f", base)
+		}
+	}
+	for _, anchor := range []float64{0.70, 0.60} {
+		for _, base := range []float64{0.573, 0.81} {
+			if stopCutoff(base, anchor-0.10, anchor) != stopCutoff(base, anchor, anchor) ||
+				float64(stopCutoff(base, anchor+0.10, anchor)) <= base {
+				t.Fatalf("Stop preference violated the plan floor or lost stricter settings: %g", base)
+			}
+		}
+	}
+	if nativeCutoff(-3, 0.9, 0.7) != -3 {
+		t.Fatal("uncalibrated Stop scale treated as a probability")
+	}
+}
+
+func TestListenerV2ActiveSilence(t *testing.T) {
+	e := New(1, nil)
+	b := &eneBackend{paired: true, stopOnly: true}
+	for _, tc := range []struct {
+		name string
+		ctx nativeStopContext
+		valid, wantPCM bool
+	}{
+		{"reply", nativeStopContext{Replying: true}, true, true},
+		{"playing", nativeStopContext{Playing: true}, true, true},
+		{"media", nativeStopContext{Media: true}, true, true},
+		{"idle", nativeStopContext{}, true, false},
+		{"alarm", nativeStopContext{Replying: true, Alarm: true}, true, false},
+		{"invalid", nativeStopContext{Playing: true}, false, false},
+	} {
+		b.prepareFrame(e, mic.StampedFrame{RenderValid: tc.valid}, tc.ctx)
+		if (b.stamp.Render != nil) != tc.wantPCM || tc.wantPCM && *b.stamp.Render != [mic.FrameSamples]int16{} {
+			t.Errorf("%s: want explicit silence=%t", tc.name, tc.wantPCM)
+		}
+	}
+}

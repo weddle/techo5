@@ -207,6 +207,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 # whenever it differs from a release's, without asking which is newer. So the default has to rank:
 # 0.0.0-dev.<commit>.<time> sits below every release, where "dev-<commit>-<time>" ranked nowhere at
 # all and left the update card on for good (update.ValidVersion).
+if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then VERSION=${VERSION:-v1.0.0-dev.1}; fi
 [ -n "$VERSION" ] || VERSION="0.0.0-dev.$(git -C "$ROOT" rev-parse --short HEAD).$(date +%Y%m%d%H%M)"
 STAGE=$ROOT/bin/rootfs-stage
 SSH=(ssh -i "$KEY" -o StrictHostKeyChecking=no "root@$HOST")
@@ -405,10 +406,7 @@ cp "$ROOT/tools/linux/slotctl" "$ROOT/tools/linux/bootctl" "$ROOT/tools/linux/te
 cp -r "$ROOT/tools/linux/rootfs/." "$STAGE/overlay/"
 [ -n "$DEVICE_OVERLAY" ] && cp -r "$DEVICE_OVERLAY/." "$STAGE/overlay/"
 if [ "${WEDDLE_NATIVE:-0}" = 1 ]; then
-	runner=$STAGE/overlay/usr/local/sbin/techo5-run
-	sh "$ROOT/tools/weddle/native/launcher.sh" "$native_board" < "$runner" > "$runner.native"
-	cat "$runner.native" > "$runner"
-	rm "$runner.native"
+	sh "$ROOT/tools/weddle/stage-show.sh" "$native_board" "$STAGE/overlay"
 fi
 mkdir -p "$STAGE/overlay/usr/share/licenses/tailscale" && cp "$TS.LICENSE" "$STAGE/overlay/usr/share/licenses/tailscale/LICENSE"
 # The licenses of the other programs built from others' sources above (tools/linux/licenses: Shairport Sync,

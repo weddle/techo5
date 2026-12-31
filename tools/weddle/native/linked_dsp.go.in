@@ -1,42 +1,228 @@
 package mic
 
 /*
-#include "dsp.h"
+#include "echo_platform.h"
 */
 import "C"
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
+	"runtime"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"github.com/HuskerMinion/techo5/echod/internal/asp"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
+	"golang.org/x/sys/unix"
 )
 
-// Capture alone runs ExchangeState. Publication consumes the borrowed output
-// before the next read. Cancel may race it, but never frees the Go-owned state.
+//go:embed capture_profile.json
+var embeddedCaptureProfile []byte
+
+const (
+	linkedCaptureRate    = 16000
+	linkedCaptureSamples = 320
+	linkedCaptureRefs    = 2
+	linkedCaptureMaxIn   = linkedCaptureSamples * (7 + linkedCaptureRefs) * 3
+	perfBudgetNs         = uint64(20_000_000) // 20 ms frame budget
+	perfReportEvery      = uint64(500)        // log every 10 s when TECHO5_PERF_DIAG=1
+)
+
+// linkedDSP owns the single production echo-dsp capture pipeline inside echod
+// via the unified libecho_platform.a (--features ene-cabi,armv7-neon) archive.
+//
+// Capture alone runs ExchangeState; Close/Cancel synchronize on mu so the
+// Rust-owned EchoCaptureHandle can never be freed while a frame is in flight.
 type linkedDSP struct {
-	state    *C.Dsp
-	previous time.Time
-	stopped  atomic.Bool
-	output   [asp.OutputBytes]byte
+	mu         sync.Mutex
+	handle     *C.EchoCaptureHandle
+	mics       int
+	refs       int
+	inputBytes int
+	previous   time.Time
+	stopped    atomic.Bool
+	output     [linkedCaptureSamples]int16
+
+	// Opt-in zero-alloc 20 ms callback timing diagnostics (TECHO5_PERF_DIAG=1).
+	perfEnabled  bool
+	perfFrames   uint64
+	perfTotalNs  uint64
+	perfMinNs    uint64
+	perfMaxNs    uint64
+	perfOver20ms uint64
+	dspBackend   string
+	eneBackend   string
+}
+
+// ActiveDSPBackendName returns the runtime-active echo-dsp backend name from C ABI.
+func ActiveDSPBackendName() string {
+	return C.GoString(C.echo_platform_dsp_backend_name())
+}
+
+// ActivePlatformENEBackendName returns the runtime-active ENE backend name from echo-platform C ABI.
+func ActivePlatformENEBackendName() string {
+	return C.GoString(C.echo_platform_backend_name())
+}
+
+// PerfDiagEnabled reports whether opt-in 20 ms callback timing diagnostics are enabled
+// via TECHO5_PERF_DIAG=1 or volatile /run/techo5/perf-diag (default false).
+func PerfDiagEnabled() bool {
+	if v := os.Getenv("TECHO5_PERF_DIAG"); v != "" {
+		return v == "1" || v == "true"
+	}
+	b, err := os.ReadFile("/run/techo5/perf-diag")
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		s = s[:len(s)-1]
+	}
+	return s == "1" || s == "true"
+}
+
+// checkersMainlineCheck defaults to layout.CheckersMainline in production;
+// overridden only inside unit tests running outside a Checkers kernel.
+var checkersMainlineCheck = layout.CheckersMainline
+
+const linkedCaptureFormat = "s24_3le_packed"
+
+type captureProfileHeader struct {
+	Capture *struct {
+		Format        string `json:"format"`
+		ReferenceMode string `json:"reference_mode"`
+		SampleRateHz  int    `json:"sample_rate_hz"`
+		FrameSamples  int    `json:"frame_samples"`
+		MicChannels   int    `json:"mic_channels"`
+		RefChannels   int    `json:"ref_channels"`
+	} `json:"capture"`
+}
+
+func loadCaptureProfileBytes() ([]byte, error) {
+	if overridePath := os.Getenv("TECHO5_CAPTURE_PROFILE"); overridePath != "" {
+		data, err := os.ReadFile(overridePath)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) == 0 {
+			return nil, fmt.Errorf("TECHO5_CAPTURE_PROFILE %q is empty", overridePath)
+		}
+		return data, nil
+	}
+	if len(embeddedCaptureProfile) == 0 {
+		return nil, errors.New("embedded capture_profile.json is empty")
+	}
+	return embeddedCaptureProfile, nil
+}
+
+func loadOptionalLayerBytes(envName string) ([]byte, error) {
+	p := os.Getenv(envName)
+	if p == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, fmt.Errorf("read %s %q: %w", envName, p, err)
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("%s %q is empty", envName, p)
+	}
+	return data, nil
+}
+
+
+// captureProfileMatchesBoard verifies that the configured/embedded factory profile
+// matches this runtime board's format, reference mode, sample rate, frame size, Mics,
+// and Refs before arming strict-exclusive mode, preventing cross-deployed binaries
+// (e.g., Checkers 2+2 on Crown 4+2, or Biscuit hardware_loopback on Radar software_ref)
+// or format-mismatched overrides (e.g., s32le_paired_s16le) from entering strict-silence.
+func captureProfileMatchesBoard() bool {
+	data, err := loadCaptureProfileBytes()
+	if err != nil {
+		return false
+	}
+	var hdr captureProfileHeader
+	if err := json.Unmarshal(data, &hdr); err != nil || hdr.Capture == nil {
+		return false
+	}
+	return hdr.Capture.Format == linkedCaptureFormat &&
+		hdr.Capture.ReferenceMode == linkedReferenceMode &&
+		hdr.Capture.SampleRateHz == linkedCaptureRate &&
+		hdr.Capture.FrameSamples == linkedCaptureSamples &&
+		hdr.Capture.MicChannels == Mics &&
+		hdr.Capture.RefChannels == Refs
+}
+
+// RadarPairedRenderOptIn reports whether the operator explicitly enabled the
+// local opt-in Radar Odyssey paired 240/-80/80 render filter (via env
+// TECHO5_RADAR_ODYSSEY_PAIRED=1 or volatile /run/techo5/radar-odyssey-paired).
+// Defaults to false so factory radar.standalone.json (playback_window_ms = null)
+// behavior is 100% untouched unless explicitly opted in.
+func RadarPairedRenderOptIn() bool {
+	if v := os.Getenv("TECHO5_RADAR_ODYSSEY_PAIRED"); v != "" {
+		return v == "1" || v == "true" || v == "240,-80,80"
+	}
+	b, err := os.ReadFile("/run/techo5/radar-odyssey-paired")
+	if err != nil {
+		return false
+	}
+	s := string(b)
+	for len(s) > 0 && (s[len(s)-1] == '\n' || s[len(s)-1] == '\r' || s[len(s)-1] == ' ' || s[len(s)-1] == '\t') {
+		s = s[:len(s)-1]
+	}
+	return s == "1" || s == "true" || s == "240,-80,80"
+}
+
+// PrioritizeAudioLoop applies the speaker's scoped Linux nice policy below
+// the writer (-10). Never return an elevated thread to the Go scheduler.
+func PrioritizeAudioLoop() func() {
+	if voiceBoard("TECHO5_EXCLUSIVE_ASP", "board") != LinkedTarget {
+		return func() {}
+	}
+	runtime.LockOSThread()
+	const nice = -5
+	raw, err := unix.Getpriority(unix.PRIO_PROCESS, 0)
+	if err == nil && 20-raw > nice {
+		if err = unix.Setpriority(unix.PRIO_PROCESS, 0, nice); err == nil {
+			return func() {
+				if unix.Setpriority(unix.PRIO_PROCESS, 0, 20-raw) == nil {
+					runtime.UnlockOSThread()
+				}
+			}
+		}
+	}
+	runtime.UnlockOSThread()
+	if err != nil {
+		slog.Warn("cannot prioritize audio thread", "err", err)
+	}
+	return func() {}
 }
 
 func linkedBoard() string {
-	if layout.BoardDoubt != "" || Mics != int(C.selected.mics) || Refs != C.REFS || Channels != Mics+Refs {
+	if layout.BoardDoubt != "" || Refs != linkedCaptureRefs || Channels != Mics+Refs {
 		return ""
 	}
-	if (layout.Board == "biscuit" && C.selected.board == C.BISCUIT && Mics == 7) ||
-		(layout.Board == "crown" && C.selected.board == C.CROWN && Mics == 4) ||
-		(layout.CheckersMainline() && layout.Board == "checkers" && C.selected.board == C.CHECKERS && Mics == 2) {
-		return layout.Board
+	if layout.Board != LinkedTarget || Mics != linkedTargetMics ||
+		(linkedNeedsMainline && !checkersMainlineCheck()) || !captureProfileMatchesBoard() {
+		return ""
 	}
-	return ""
+	return layout.Board
+}
+
+func cBytesPtr(b []byte) (*C.uint8_t, C.size_t) {
+	if len(b) == 0 {
+		return nil, 0
+	}
+	return (*C.uint8_t)(unsafe.Pointer(&b[0])), C.size_t(len(b))
 }
 
 func openLinkedDSP(ctx context.Context, d asp.Descriptor) (aspProcess, error) {
@@ -45,34 +231,115 @@ func openLinkedDSP(ctx context.Context, d asp.Descriptor) (aspProcess, error) {
 	}
 	board := linkedBoard()
 	if board == "" {
-		return nil, errors.New("linked DSP requires the matching confirmed board and array")
+		return nil, errors.New("linked DSP requires the matching confirmed board, array, and capture profile")
 	}
 	// Check the complete layout, including channel order and sample offsets,
-	// before giving C a pointer to a borrowed capture buffer.
-	var block [C.MAX_INPUT]byte
-	want := nativeInterleaved(block[:C.SAMPLES*Channels*3], C.RATE, asp.FormatS24_3, 24, 0, Mics, C.REFS).Geometry
-	if !slices.Equal(want.Buffers, d.Buffers) || !slices.Equal(want.Channels, d.Channels) || asp.OutputBytes != C.OUTPUT {
+	// before giving Rust/C a pointer to a borrowed capture buffer.
+	var block [linkedCaptureMaxIn]byte
+	want := nativeInterleaved(block[:linkedCaptureSamples*Channels*3], linkedCaptureRate, asp.FormatS24_3, 24, 0, Mics, linkedCaptureRefs).Geometry
+	if !slices.Equal(want.Buffers, d.Buffers) || !slices.Equal(want.Channels, d.Channels) || asp.OutputBytes != linkedCaptureSamples*2 {
 		return nil, errors.New("linked DSP requires 320 packed S24_3LE frames with two trailing references")
 	}
-	s := &linkedDSP{state: new(C.Dsp)}
-	if !C.dsp_init(s.state, &C.selected) {
-		return nil, errors.New("invalid linked DSP profile")
+
+	profileBytes, err := loadCaptureProfileBytes()
+	if err != nil {
+		return nil, fmt.Errorf("read capture profile: %w", err)
 	}
-	label := "Biscuit"
-	switch board {
-	case "crown":
-		label = "Crown"
-	case "checkers":
-		label = "Checkers"
+	calibBytes, err := loadOptionalLayerBytes("TECHO5_CALIBRATION_PROFILE")
+	if err != nil {
+		return nil, err
 	}
-	slog.Info(label+" DSP linked in-process", "beam", "Rust fractional delay", "aec", "Rust block NLMS", "mics", Mics)
-	return s, nil
+	overrideBytes, err := loadOptionalLayerBytes("TECHO5_OVERRIDE_PROFILE")
+	if err != nil {
+		return nil, err
+	}
+
+	var assetBytes []byte
+	if root := os.Getenv("TECHO5_ASSET_ROOT"); root != "" {
+		assetBytes = []byte(root)
+	}
+
+	profPtr, profLen := cBytesPtr(profileBytes)
+	calibPtr, calibLen := cBytesPtr(calibBytes)
+	overPtr, overLen := cBytesPtr(overrideBytes)
+	assetPtr, assetLen := cBytesPtr(assetBytes)
+
+	var errBuf [512]byte
+	h := C.echo_platform_capture_open_json(
+		profPtr, profLen,
+		calibPtr, calibLen,
+		overPtr, overLen,
+		assetPtr, assetLen,
+		(*C.uint8_t)(unsafe.Pointer(&errBuf[0])), C.size_t(len(errBuf)),
+	)
+	if h == nil {
+		msg := C.GoString((*C.char)(unsafe.Pointer(&errBuf[0])))
+		return nil, fmt.Errorf("open echo-platform capture DSP: %s", msg)
+	}
+
+	var profMics, profRefs C.uint32_t
+	var profInBytes C.size_t
+	if rc := C.echo_platform_capture_layout(h, &profMics, &profRefs, &profInBytes); rc != C.ECHO_PLATFORM_OK {
+		C.echo_platform_capture_close(h)
+		return nil, fmt.Errorf("query capture layout failed: rc=%d", int(rc))
+	}
+	wantInBytes := linkedCaptureSamples * Channels * 3
+	if int(profMics) != Mics || int(profRefs) != Refs || int(profInBytes) != wantInBytes {
+		C.echo_platform_capture_close(h)
+		return nil, fmt.Errorf("capture profile layout mismatch: profile=%d+%d (%d B), board=%d+%d (%d B)",
+			int(profMics), int(profRefs), int(profInBytes), Mics, Refs, wantInBytes)
+	}
+
+	dspBE := ActiveDSPBackendName()
+	eneBE := ActivePlatformENEBackendName()
+	perfOn := PerfDiagEnabled()
+	slog.Info("DSP linked in-process", "board", board, "engine", "echo-dsp", "archive", "libecho_platform.a",
+		"dsp_backend", dspBE, "ene_backend", eneBE, "perf_diag", perfOn,
+		"mics", Mics, "refs", Refs, "calib_layer", len(calibBytes) > 0, "override_layer", len(overrideBytes) > 0)
+	return &linkedDSP{
+		handle:      h,
+		mics:        int(profMics),
+		refs:        int(profRefs),
+		inputBytes:  int(profInBytes),
+		perfEnabled: perfOn,
+		dspBackend:  dspBE,
+		eneBackend:  eneBE,
+	}, nil
+}
+
+func (s *linkedDSP) perfSnapshot() (frames, totalNs, minNs, maxNs, over20ms uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.perfFrames, s.perfTotalNs, s.perfMinNs, s.perfMaxNs, s.perfOver20ms
+}
+
+func (s *linkedDSP) logPerfLocked(reason string) {
+	if !s.perfEnabled || s.perfFrames == 0 {
+		return
+	}
+	slog.Info("linked DSP 20ms frame timing",
+		"reason", reason,
+		"frames", s.perfFrames,
+		"mean_us", (s.perfTotalNs/s.perfFrames)/1000,
+		"min_us", s.perfMinNs/1000,
+		"max_us", s.perfMaxNs/1000,
+		"over_20ms", s.perfOver20ms,
+		"dsp_backend", s.dspBackend,
+		"ene_backend", s.eneBackend,
+	)
 }
 
 func (s *linkedDSP) Cancel() { s.stopped.Store(true) }
 
 func (s *linkedDSP) Close() error {
 	s.Cancel()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.logPerfLocked("close")
+	if s.handle != nil {
+		C.echo_platform_capture_close(s.handle)
+		s.handle = nil
+	}
 	return nil
 }
 
@@ -87,16 +354,62 @@ func (s *linkedDSP) ExchangeState(ctx context.Context, flags uint16, b [][]byte)
 	if s.stopped.Load() {
 		return nil, context.Canceled
 	}
-	if len(b) != 1 || len(b[0]) != C.SAMPLES*(int(C.selected.mics)+C.REFS)*3 {
+	if len(b) != 1 || len(b[0]) != s.inputBytes {
 		return nil, errors.New("invalid linked DSP block size")
 	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped.Load() || s.handle == nil {
+		return nil, context.Canceled
+	}
+
 	now := time.Now()
 	if !s.previous.IsZero() && now.Sub(s.previous) > 200*time.Millisecond {
-		C.dsp_reset(s.state)
+		C.echo_platform_capture_reset(s.handle)
 	}
 	s.previous = now
-	if !C.dsp_process(s.state, (*C.uint8_t)(unsafe.Pointer(&b[0][0])), C.uint(flags), (*C.uint8_t)(unsafe.Pointer(&s.output[0]))) {
-		return nil, errors.New("linked DSP rejected frame")
+
+	var cFlags C.uint32_t
+	if flags&asp.StateSpeakerPlaying != 0 {
+		cFlags |= C.ECHO_CAPTURE_FLAG_PLAYING
 	}
-	return s.output[:], nil
+	if flags&asp.StateReplying != 0 {
+		cFlags |= C.ECHO_CAPTURE_FLAG_REPLYING
+	}
+	if flags&asp.StateListening != 0 {
+		cFlags |= C.ECHO_CAPTURE_FLAG_LISTENING
+	}
+
+	rc := C.echo_platform_capture_process(
+		s.handle,
+		(*C.uint8_t)(unsafe.Pointer(&b[0][0])), C.size_t(len(b[0])),
+		nil, 0,
+		cFlags,
+		(*C.int16_t)(unsafe.Pointer(&s.output[0])), C.size_t(linkedCaptureSamples),
+		nil, 0,
+		nil, 0,
+		nil,
+	)
+	if rc != C.ECHO_PLATFORM_OK {
+		return nil, fmt.Errorf("echo-dsp capture rejected frame: rc=%d", int(rc))
+	}
+	if s.perfEnabled {
+		elapsed := uint64(time.Since(now).Nanoseconds())
+		if s.perfFrames == 0 || elapsed < s.perfMinNs {
+			s.perfMinNs = elapsed
+		}
+		if elapsed > s.perfMaxNs {
+			s.perfMaxNs = elapsed
+		}
+		s.perfTotalNs += elapsed
+		s.perfFrames++
+		if elapsed > perfBudgetNs {
+			s.perfOver20ms++
+		}
+		if s.perfFrames%perfReportEvery == 0 {
+			s.logPerfLocked("periodic")
+		}
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(&s.output[0])), asp.OutputBytes), nil
 }

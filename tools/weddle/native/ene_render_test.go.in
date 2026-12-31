@@ -1,0 +1,98 @@
+package detect
+
+import (
+	"encoding/binary"
+	"os"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
+)
+
+// A mono signed little-endian 16 kHz Stop utterance, without long leading silence.
+// Exercise the actual ARM decoder twice, never substitute canned posterior scores.
+func TestShowRenderPCM(t *testing.T) {
+	path := os.Getenv("TECHO5_TEST_STOP_PCM")
+	if path == "" {
+		t.Skip("set TECHO5_TEST_STOP_PCM and TECHO5_ENE_FIXTURE_DIR for Show replay")
+	}
+	pcm, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TECHO5_ENE_DIR", os.Getenv("TECHO5_ENE_FIXTURE_DIR"))
+	for _, tc := range []struct {
+		name                  string
+		micStart, renderStart int
+		want, veto, alert     bool
+	}{
+		{"render alone", -1, 150, false, false, false},
+		{"external", 150, -1, true, false, false},
+		{"own Stop", 150, 150, false, true, false},
+		{"late echo", 158, 150, false, true, false},
+		{"new user after window", 250, 150, true, false, false},
+		{"alarm", 150, 150, true, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := New(lastCommandSlot+1, nil)
+			defer e.Clear(0)
+			if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer"}); err != nil {
+				t.Fatal(err)
+			}
+			b := e.backends[wake.KindNative].(*eneBackend)
+			if !b.paired {
+				t.Fatal("Show decoder missing")
+			}
+			active := stopModeNative
+			e.nativeStop.setModeOverride(&active)
+			if owns, why := e.nativeStop.resolveOwnership(e.nativeStopCapability()); !owns {
+				t.Fatal(why)
+			}
+			var actions atomic.Int32
+			e.OnNativeStop = func(nativeStopEvidence) { actions.Add(1) }
+			now := time.Unix(1700000000, 0)
+			e.NativeContext = func() nativeStopContext {
+				return nativeStopContext{Now: now, Replying: true, StandaloneStop: true, Muted: e.Quieted(), Alarm: tc.alert}
+			}
+			fill := func(block int, start int, d *[320]int16) bool {
+				if start < 0 || block < start {
+					return false
+				}
+				k := (block - start) * 640
+				if k >= len(pcm) {
+					return false
+				}
+				for i := 0; i < 320 && k+2*i+1 < len(pcm); i++ {
+					d[i] = int16(binary.LittleEndian.Uint16(pcm[k+i*2:]))
+				}
+				return true
+			}
+			veto := false
+			hits := 0
+			for i := 0; i < 350; i++ {
+				var in, render [320]int16
+				fill(i, tc.micStart, &in)
+				stamp := mic.StampedFrame{Samples: in[:], SamplePos: uint64(i * 320), At: now, RenderValid: true}
+				if fill(i, tc.renderStart, &render) {
+					stamp.Render = &render
+				}
+				e.scoreStamped(stamp, nil)
+				now = now.Add(20 * time.Millisecond)
+				if b.pendingStop.PlaybackVeto {
+					veto = true
+				}
+				if b.pendingStop.Accepted || b.pendingStop.PlaybackVeto {
+					hits++
+				}
+			}
+			if tc.want {
+				waitUntil(t, func() bool { return actions.Load() > 0 })
+			}
+			if (actions.Load() != 0) != tc.want || actions.Load() > 1 || veto != tc.veto || (tc.micStart >= 0 && hits == 0) {
+				t.Fatalf("actions=%d veto=%t accepted frames=%d", actions.Load(), veto, hits)
+			}
+		})
+	}
+}

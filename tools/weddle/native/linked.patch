@@ -1,16 +1,669 @@
+diff --git a/internal/feature/detect/backends.go b/internal/feature/detect/backends.go
+index 04d0ce3..7a776c2 100644
+--- a/internal/feature/detect/backends.go
++++ b/internal/feature/detect/backends.go
+@@ -54,8 +54,23 @@ type endBackend interface {
+ 	endedAt(id string) time.Time
+ }
+ 
++// nativeContextBackend receives live daemon reply/alert/media/mute context before each frame.
++type nativeContextBackend interface {
++	updateNativeContext(ctx nativeStopContext)
++}
++
++// nativeStopBackend exposes dual Stop evidence from the same microphone inference pass,
++// consumed at most once per step, and reports whether the loaded plan declares native Stop.
++type nativeStopBackend interface {
++	consumeNativeStop() (nativeStopEvidence, bool)
++	stopConfigured() bool
++}
++
+ // newBackend builds the engine for one of them.
+ func newBackend(k wake.Kind) (backend, error) {
++	if k == wake.KindNative {
++		return newEneBackend(), nil
++	}
+ 	if k == wake.KindVendor {
+ 		return newVendorBackend(), nil
+ 	}
+diff --git a/internal/feature/detect/command.go b/internal/feature/detect/command.go
+index bd77487..2f8ed1a 100644
+--- a/internal/feature/detect/command.go
++++ b/internal/feature/detect/command.go
+@@ -188,7 +188,7 @@ func newCommand(d *Detect, k *commandKind) *command {
+ 	c := &command{
+ 		kind:      k,
+ 		d:         d,
+-		models:    func() []wake.Model { return d.library().Ours() },
++		models:    func() []wake.Model { return d.library().Auxiliary() },
+ 		wakeWords: d.wakeWordIDs,
+ 		playing: func() bool {
+ 			p := media.Get()
+diff --git a/internal/feature/detect/detect.go b/internal/feature/detect/detect.go
+index a0d4ab3..5221909 100644
+--- a/internal/feature/detect/detect.go
++++ b/internal/feature/detect/detect.go
+@@ -502,6 +502,38 @@ func newDetect() *Detect {
+ 			slog.Debug("vendor stop ignored", "id", id, "reason", reason)
+ 		}
+ 	}
++	e.NativeContext = func() nativeStopContext {
++		alarm := ring.IsSounding()
++		reply := speaker.Get().VoiceSounding()
++		media := speaker.Sound().Backgrounds().Playing() != nil
++		turnOpen := voice.Get().Busy()
++		return nativeStopContext{
++			Alarm:          alarm,
++			Media:          media,
++			Replying:       reply,
++			Listening:      voice.Get().Listening(),
++			Playing:        speaker.Get().Sounding() || media || alarm,
++			StandaloneStop: alarm || reply || media || turnOpen,
++			Muted:          e.Quieted(),
++			InCall:         phone.Get().Busy(),
++			TalkBack:       talkback.Get().Busy(),
++			Canceling:      mic.Get().Canceling(),
++			DroppedFrames:  mic.Get().DroppedBy("wake"),
++			Now:            time.Now(),
++		}
++	}
++	e.OnNativeStop = func(nativeStopEvidence) {
++		// Route accepted, unsuppressed ENE Stop through the exact production StopSlot
++		// dispatch path (routeFor -> Interrupt/EndRing/CancelTurn/HangUp with ownStop dedup).
++		if e.OnDetect != nil {
++			e.OnDetect(StopSlot)
++		}
++	}
++	phone.Get().Changed.Listen(func(st phone.State) {
++		if st.Phase != phone.Idle && e.nativeStop != nil {
++			e.nativeStop.onPrivacyTransition()
++		}
++	})
+ 
+ 	// Re-adopt and restart Amazon's wake-word engine when the device's configured language or
+ 	// region changes and resolves to a different keyword model set.
+@@ -886,6 +918,7 @@ func (d *Detect) loadFrom(ids []string, resolve func([]string) []wake.Model) []s
+ 	models := resolve(ids)
+ 	ids, problems := withoutNotSetUp(ids, models)
+ 	d.asked = ids
++	d.engine.moveNative(ids)
+ 
+ 	var accepted []string
+ 	var loaded []int
+@@ -922,7 +955,11 @@ func (d *Detect) loadFrom(ids []string, resolve func([]string) []wake.Model) []s
+ 		if err := d.engine.Use(slot, m); err != nil {
+ 			slog.Error("loading the selected wake word failed", "slot", slot+1, "id", m.ID, "err", err)
+ 			problems = append(problems, fmt.Sprintf("Wake word %d (%s): %s", slot+1, m.ID, wakeProblemText(err)))
+-			d.engine.Clear(slot)
++			// A failed replacement must not retire a working listener.
++			if old, ok := d.engine.Loaded(slot); ok {
++				accepted = append(accepted, old.ID)
++				loaded = append(loaded, slot)
++			}
+ 			continue
+ 		}
+ 		accepted = append(accepted, m.ID)
+diff --git a/internal/feature/detect/engine.go b/internal/feature/detect/engine.go
+index 626e676..0765deb 100644
+--- a/internal/feature/detect/engine.go
++++ b/internal/feature/detect/engine.go
+@@ -13,11 +13,13 @@ import (
+ 	"maps"
+ 	"slices"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ 
+ 	"github.com/HuskerMinion/techo5/echod/internal/config"
+ 	"github.com/HuskerMinion/techo5/echod/internal/feature/wakeword"
+ 	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
++	"github.com/HuskerMinion/techo5/echod/internal/layout"
+ 	"github.com/HuskerMinion/techo5/echod/internal/lib/hook"
+ 	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
+ 	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
+@@ -56,6 +58,10 @@ type Engine struct {
+ 	// when the last slot using it goes. Both can be up at once, a slot each, and each costs a front
+ 	// end per frame — so which are running follows what is loaded rather than a setting.
+ 	backends map[wake.Kind]backend
++	heard    map[wake.Kind]map[string]float64
++	render   atomic.Bool
++	stopOnly bool
++	stopOff, mutedStop bool
+ 
+ 	// spent is how long each kind of model has taken since the last report, which is what says where
+ 	// a frame's thirty milliseconds go.
+@@ -83,6 +89,16 @@ type Engine struct {
+ 	// accepted wake word.
+ 	OnVendorStop func(id string)
+ 
++	// NativeContext supplies live reply/alert/media/mute/call state to ENE before each frame.
++	NativeContext func() nativeStopContext
++
++	// OnNativeStop runs, off the audio path, when ENE produces an accepted, unsuppressed Stop
++	// in explicit single-source native mode (never in default shadow mode, never on notify-only).
++	OnNativeStop func(nativeStopEvidence)
++
++	// nativeStop routes listener events to the selected owner and RAM diagnostics.
++	nativeStop *nativeStopController
++
+ 	// OnNearMiss runs when an utterance peaked over NearMiss and fell away without firing, with the peak
+ 	// it reached, off the audio path. A near miss is the only sign the device gets that somebody tried
+ 	// and was not heard, which is the one moment when getting out of their way is worth something.
+@@ -210,10 +226,11 @@ const CandidateFor = mic.CandidateFor
+ // New describes an engine. Nothing is built until Start.
+ func New(slots int, source *mic.Source) *Engine {
+ 	return &Engine{
+-		backends: map[wake.Kind]backend{},
+-		spent:    map[wake.Kind]time.Duration{},
+-		slots:    make([]slot, slots),
+-		source:   source,
++		backends:   map[wake.Kind]backend{},
++		spent:      map[wake.Kind]time.Duration{},
++		slots:      make([]slot, slots),
++		source:     source,
++		nativeStop: newNativeStopController(layout.Board),
+ 	}
+ }
+ 
+@@ -244,6 +261,8 @@ func (e *Engine) Close() error {
+ 
+ // reset closes every engine and empties every slot. Held with mu.
+ func (e *Engine) reset() {
++	e.forgetNative("listener reset")
++	e.stopOff = false
+ 	for k, b := range e.backends {
+ 		b.close()
+ 		delete(e.backends, k)
+@@ -282,13 +301,16 @@ func (e *Engine) engineFor(k wake.Kind) (backend, error) {
+ 
+ // Use loads a wake word into a slot, in whichever engine runs that model.
+ func (e *Engine) Use(n int, m wake.Model) error {
++	if m.Kind == wake.KindNative {
++		return e.useNative(n, m)
++	}
+ 	e.mu.Lock()
+ 	defer e.mu.Unlock()
+ 
+ 	if n < 0 || n >= len(e.slots) {
+ 		return fmt.Errorf("wake: slot %d out of range", n)
+ 	}
+-	if s := e.slots[n]; s.loaded && s.model.ID == m.ID {
++	if s := e.slots[n]; s.loaded && s.model.ID == m.ID && s.model.Kind == m.Kind {
+ 		return nil
+ 	}
+ 
+@@ -338,6 +360,9 @@ func (e *Engine) drop(was slot) {
+ 	if !was.loaded {
+ 		return
+ 	}
++	if was.model.Kind == wake.KindNative && !e.runs(wake.KindNative) {
++		e.forgetNative("native wake dropped")
++	}
+ 	b := e.backends[was.model.Kind]
+ 	if b == nil {
+ 		return
+@@ -487,8 +512,11 @@ func (e *Engine) Listening() bool {
+ // Run scores frames until ctx is canceled. The microphones going away is reported rather than
+ // returned quietly: detection stopping is the device going deaf, which should not be silent.
+ func (e *Engine) Run(ctx context.Context) error {
+-	frames, unlisten := e.source.Listen("wake")
++	defer mic.PrioritizeAudioLoop()()
++	frames, unlisten := e.source.ListenWake(&e.render)
+ 	defer unlisten()
++	diag := time.NewTicker(time.Second)
++	defer diag.Stop()
+ 
+ 	// The microphones produce fifty frames a second. Counting what arrives against what scoring costs
+ 	// says whether frames are being lost because this loop is slow or because it never sees them.
+@@ -517,13 +545,17 @@ func (e *Engine) Run(ctx context.Context) error {
+ 		select {
+ 		case <-ctx.Done():
+ 			return nil
++		case now := <-diag.C:
++			if e.nativeStop != nil {
++				e.nativeStop.pollDiagnostics(now)
++			}
+ 		case frame, ok := <-frames:
+ 			if !ok {
+ 				return errors.New("wake: the microphones stopped")
+ 			}
+ 
+ 			began := time.Now()
+-			e.score(frame, e.source)
++			e.scoreStamped(frame, e.source)
+ 			spent := time.Since(began)
+ 
+ 			got++
+@@ -618,6 +650,17 @@ type Frames struct {
+ // engine is shared with whatever Use installs next, and it is not safe to swap a wake word out from
+ // under an inference.
+ func (e *Engine) score(frame []int16, source *mic.Source) {
++	e.scoreStamped(mic.StampedFrame{Samples: frame}, source)
++}
++
++func (e *Engine) scoreStamped(stamp mic.StampedFrame, source *mic.Source) {
++	frame := stamp.Samples
++	// NativeContext calls Quieted and other independently locked services.
++	// Sample before locking; the authoritative mute check remains below.
++	var nctx nativeStopContext
++	if e.NativeContext != nil {
++		nctx = e.NativeContext()
++	}
+ 	e.mu.Lock()
+ 	defer e.mu.Unlock()
+ 
+@@ -644,7 +687,26 @@ func (e *Engine) score(frame []int16, source *mic.Source) {
+ 	// Only what came back fresh is kept, so a slot whose engine has not scored this frame finds
+ 	// nothing rather than reading a stale number. openWakeWord scores every 80 ms, so for it most
+ 	// frames only advance the front end.
+-	heard := make(map[wake.Kind]map[string]float64, len(e.backends))
++	if nctx.Now.IsZero() {
++		nctx.Now = time.Now()
++	}
++	if e.nativeStop != nil && e.backends[wake.KindNative] != nil {
++		nctx.Generation, nctx.PrivacyEpoch = e.nativeStop.syncContext(nctx)
++	}
++	if b, ok := e.backends[wake.KindNative].(*eneBackend); ok {
++		b.prepareFrame(e, stamp, nctx)
++	}
++	for _, b := range e.backends {
++		if cb, ok := b.(nativeContextBackend); ok {
++			cb.updateNativeContext(nctx)
++		}
++	}
++
++	if e.heard == nil {
++		e.heard = make(map[wake.Kind]map[string]float64)
++	}
++	heard := e.heard
++	clear(heard)
+ 	for k, b := range e.backends {
+ 		began := time.Now()
+ 		scores, fresh := b.feed(frame)
+@@ -655,7 +717,7 @@ func (e *Engine) score(frame []int16, source *mic.Source) {
+ 	}
+ 	e.dropFailed()
+ 
+-	now := time.Now()
++	now := nctx.Now
+ 	for i := range e.slots {
+ 		s := &e.slots[i]
+ 		if !s.loaded {
+@@ -674,6 +736,12 @@ func (e *Engine) score(frame []int16, source *mic.Source) {
+ 				safe.Go("wake word ready", func() { e.OnReady(n) })
+ 			}
+ 		}
++		if s.model.Kind == wake.KindNative {
++			if b, ok := e.backends[wake.KindNative].(*eneBackend); ok {
++				b.reportWake(e, i, s, score, now)
++			}
++			continue
++		}
+ 		e.judge(i, s, score, now, source)
+ 	}
+ 	for _, b := range e.backends {
+@@ -688,6 +756,23 @@ func (e *Engine) score(frame []int16, source *mic.Source) {
+ 			}
+ 		}
+ 	}
++	if e.nativeStop != nil {
++		for _, b := range e.backends {
++			nb, ok := b.(nativeStopBackend)
++			if !ok {
++				continue
++			}
++			for {
++				ev, fresh := nb.consumeNativeStop()
++				if !fresh {
++					break
++				}
++				if emit, _ := e.nativeStop.evaluate(ev, nctx, now, &e.board); emit && e.OnNativeStop != nil {
++					safe.Go("native ENE stop", func() { e.OnNativeStop(ev) })
++				}
++			}
++		}
++	}
+ }
+ 
+ // dropFailed takes the wake words a backend gave up on during feed out of their slots, so a slot does
+@@ -695,6 +780,13 @@ func (e *Engine) score(frame []int16, source *mic.Source) {
+ func (e *Engine) dropFailed() {
+ 	for k, b := range e.backends {
+ 		for _, id := range b.failed() {
++			if k == wake.KindNative && e.stopOnly {
++				delete(e.backends, k)
++				e.forgetNative("independent Stop failed")
++				slog.Error("independent Stop failed; reselect Stop to reload")
++				continue
++			}
++
+ 			for i := range e.slots {
+ 				if s := e.slots[i]; s.loaded && s.model.Kind == k && s.model.ID == id {
+ 					slog.Error("wake word taken out of its slot: its model failed", "slot", i+1, "id", id)
+@@ -946,8 +1038,13 @@ func (e *Engine) Quiet(on bool) {
+ 		return
+ 	}
+ 	e.quiet = on
++	if e.nativeStop != nil {
++		e.nativeStop.onMute(on)
++	}
+ 
+ 	if on {
++		e.render.Store(false)
++		e.mutedStop = !e.stopOnly && e.nativeStopReadyLocked()
+ 		for k, b := range e.backends {
+ 			b.close()
+ 			delete(e.backends, k)
+@@ -961,6 +1058,17 @@ func (e *Engine) Quiet(on bool) {
+ 		return
+ 	}
+ 
++	e.mutedStop = false
++	if e.stopOnly {
++		b := newEneBackend()
++		if err := b.open("", true); err != nil {
++			e.forgetNative("independent Stop unavailable after unmute")
++			slog.Error("Stop unavailable after unmute", "err", err)
++		} else {
++			e.backends[wake.KindNative] = b
++			e.render.Store(b.paired)
++		}
++	}
+ 	var back []string
+ 	for i := range e.slots {
+ 		s := e.slots[i]
+@@ -973,9 +1081,16 @@ func (e *Engine) Quiet(on bool) {
+ 			continue
+ 		}
+ 		if err := b.load(s.model); err != nil {
++			if s.model.Kind == wake.KindNative {
++				delete(e.backends, wake.KindNative)
++				e.forgetNative("native wake unavailable after unmute")
++			}
+ 			slog.Error("reloading a wake word after unmute failed", "id", s.model.ID, "err", err)
+ 			continue
+ 		}
++		if listener, ok := b.(*eneBackend); ok {
++			e.render.Store(listener.paired)
++		}
+ 		back = append(back, s.model.ID)
+ 	}
+ 	slog.Info("wake words listening again", "active", back)
+@@ -991,6 +1106,21 @@ type NearMissLine struct {
+ 	Cutoff float64
+ }
+ 
++// nativeStopCapability reports whether a wake slot runs ENE and whether its loaded plan
++// declares a validated native Stop spotter.
++func (e *Engine) nativeStopCapability() (wakeLoaded, stopConfigured bool) {
++	e.mu.Lock()
++	defer e.mu.Unlock()
++	for i := 0; i < wakeword.Slots && i < len(e.slots); i++ {
++		if e.slots[i].loaded && e.slots[i].model.Kind == wake.KindNative {
++			wakeLoaded = true
++			break
++		}
++	}
++	stopConfigured = e.nativeStopReadyLocked()
++	return wakeLoaded, stopConfigured
++}
++
+ // NearMissed is told each wake word near miss the log has a line for, off the audio path. The stop word's
+ // and the command words' are left out.
+ var NearMissed hook.Hook[NearMissLine]
+diff --git a/internal/feature/detect/hangup.go b/internal/feature/detect/hangup.go
+index d373afa..fc44048 100644
+--- a/internal/feature/detect/hangup.go
++++ b/internal/feature/detect/hangup.go
+@@ -118,7 +118,7 @@ type hangup struct {
+ }
+ 
+ func newHangup(d *Detect) *hangup {
+-	h := &hangup{d: d, models: wake.Lib().Ours, wakeWords: chosenWakeWords}
++	h := &hangup{d: d, models: wake.Lib().Auxiliary, wakeWords: chosenWakeWords}
+ 	h.word = &esphome.Select{
+ 		Base: esphome.Base{
+ 			ObjectID: "hangup_word",
+diff --git a/internal/feature/detect/stop.go b/internal/feature/detect/stop.go
+index b1eeca5..e72b03d 100644
+--- a/internal/feature/detect/stop.go
++++ b/internal/feature/detect/stop.go
+@@ -118,6 +118,19 @@ func (d *Detect) putStop(quiet bool) {
+ 	d.stopMu.Lock()
+ 	defer d.stopMu.Unlock()
+ 
++	if d.engine != nil && d.engine.nativeStop != nil {
++		stop := config.Get().Wake.Stop
++		if d.engine.configureNativeStop(stop.Listening() && stop.ModelID() == "") {
++			if _, loaded := d.engine.Loaded(StopSlot); loaded {
++				d.engine.Clear(StopSlot)
++			}
++			if !quiet {
++				slog.Info("native ENE Stop owns interruption; separate StopSlot unloaded")
++			}
++			return
++		}
++	}
++
+ 	if !config.Get().Wake.Stop.Listening() {
+ 		if _, loaded := d.engine.Loaded(StopSlot); quiet && !loaded {
+ 			return
+diff --git a/internal/feature/detect/stopword.go b/internal/feature/detect/stopword.go
+index 9920498..f93a1ee 100644
+--- a/internal/feature/detect/stopword.go
++++ b/internal/feature/detect/stopword.go
+@@ -30,7 +30,7 @@ type stopWord struct {
+ }
+ 
+ func newStopWord(d *Detect) *stopWord {
+-	s := &stopWord{d: d, models: wake.Lib().Ours, wakeWords: chosenWakeWords}
++	s := &stopWord{d: d, models: wake.Lib().Auxiliary, wakeWords: chosenWakeWords}
+ 	s.word = &esphome.Select{
+ 		Base: esphome.Base{
+ 			ObjectID: "stop_word",
+diff --git a/internal/feature/display/render_welcome.go b/internal/feature/display/render_welcome.go
+index 1a25f9d..7efd705 100644
+--- a/internal/feature/display/render_welcome.go
++++ b/internal/feature/display/render_welcome.go
+@@ -5,12 +5,12 @@ package display
+ import (
+ 	"fmt"
+ 	"image"
+-	"strings"
+ 
+ 	"golang.org/x/image/font"
+ 
+ 	"github.com/HuskerMinion/techo5/echod/internal/config"
+ 	"github.com/HuskerMinion/techo5/echod/internal/layout"
++	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
+ )
+ 
+ // hasMicrophone is whether this screen has anyone to speak to: every Show but the Skylight Calendar,
+@@ -48,7 +48,7 @@ func welcomeLines() []string {
+ 			tr("firstrun_welcome_home"),
+ 		}
+ 	}
+-	word := strings.ReplaceAll(config.Get().Wake.Slot(0).ID, "_", " ")
++	word := wake.SpokenPhrase(config.Get().Wake.Slot(0).ID)
+ 	if word == "" {
+ 		word = tr("firstrun_the_wake_word")
+ 	} else {
+diff --git a/internal/feature/microphone/microphone.go b/internal/feature/microphone/microphone.go
+index 191c601..a079969 100644
+--- a/internal/feature/microphone/microphone.go
++++ b/internal/feature/microphone/microphone.go
+@@ -260,7 +260,7 @@ func setEngine(e config.CancelEngine) config.CancelEngine {
+ // it when it opens the device, which is the only moment it can be set.
+ func (m *Microphone) Restore(c config.Config) {
+ 	source := mic.Get()
+-	m.aspSelected.Set(source.SetASP(c.Microphone.ASP).Label())
++	m.aspSelected.Set(source.RestoreASP(c.Microphone.ASP).Label())
+ 	component.Restore(m.mixing, c.Microphone.Mixing, source.SetMixing)
+ 
+ 	m.leveling.Set(c.Microphone.Leveling)
+diff --git a/internal/hardware/mic/asp_control.go b/internal/hardware/mic/asp_control.go
+index b0db562..2e1e2ba 100644
+--- a/internal/hardware/mic/asp_control.go
++++ b/internal/hardware/mic/asp_control.go
+@@ -24,8 +24,7 @@ var defaultASPBackoffs = []time.Duration{
+ 
+ const defaultASPHealthyReset = 10 * time.Minute
+ 
+-// Only the PCM-only ASP session is used in production. Tests substitute
+-// this narrow interface without ever invoking a privileged device launcher.
++// The linked processor exchanges a block synchronously with the capture loop.
+ type aspProcess interface {
+ 	Exchange(context.Context, [][]byte) ([]byte, error)
+ 	Cancel()
+@@ -57,7 +56,7 @@ type aspAttempt struct {
+ }
+ type aspResponse struct {
+ 	attempt *aspAttempt
+-	pcm     []byte // independently owned by Session.Exchange
++	pcm     []byte // borrowed until the next capture read
+ }
+ 
+ // BindASP is for the resident echod lifetime, never a capture Run/Close lifetime.
+@@ -65,6 +64,9 @@ func (s *Source) BindASP(ctx context.Context) {
+ 	s.mu.Lock()
+ 	s.aspParent = ctx
+ 	s.mu.Unlock()
++	if s.exclusive {
++		go s.voiceHealth(ctx)
++	}
+ }
+ 
+ func (s *Source) SelectedASP() config.ASPMode {
+@@ -147,7 +149,7 @@ func (s *Source) SetASP(v config.ASPMode) config.ASPMode {
+ 	s.aspSelected = v
+ 	s.aspRetries = 0
+ 	s.aspRetryAfter = time.Time{}
+-	provider := providerOps.installed() // used instead of the PCM helper
++	provider := !s.exclusive && providerOps.installed()
+ 	s.askProviderLocked(provider && v == config.ASPExternal)
+ 	s.aspLaunchWanted = !provider && v == config.ASPExternal
+ 	s.activeASPLocked(config.ASPBuiltin)
+@@ -183,10 +185,15 @@ func (s *Source) failASPLocked(a *aspAttempt, err error, retryable bool) {
+ 	}
+ 	s.aspCurrent = nil
+ 	now := s.aspClock()
+-	if retryable {
++	if retryable || s.strict {
+ 		if !a.healthySince.IsZero() && now.Sub(a.healthySince) >= defaultASPHealthyReset {
+ 			s.aspRetries = 0
+ 		}
++		if s.strict {
++			s.retryStrictLocked(err, now)
++			s.endASPLocked(a)
++			return
++		}
+ 		if s.aspRetries < len(defaultASPBackoffs) {
+ 			delay := defaultASPBackoffs[s.aspRetries]
+ 			s.aspRetries++
+@@ -296,7 +303,7 @@ func (s *Source) captureNative(block NativeBlock) *aspResponse {
+ 	return &aspResponse{attempt: a, pcm: pcm}
+ }
+ 
+-// aspFrameLocked is called AFTER stock DSP/sensors and under the SAME lock as
++// aspFrameLocked is called under the same lock as
+ // mode changes and history/spectrum/listener publication. No blocking IPC or
+ // reaper wait holds this lock; stale results can never pass final publication.
+ func (s *Source) aspFrameLocked(r *aspResponse, stock []int16) []int16 {
+@@ -351,8 +358,12 @@ func (s *Source) failNative(err error) {
+ 			s.aspCurrent = nil
+ 			s.endASPLocked(a)
+ 		}
+-		s.activeASPLocked(config.ASPBuiltin)
+-		slog.Warn("external ASP fallback", "reason", err)
++		if s.strict {
++			s.retryStrictLocked(err, s.aspClock())
++		} else {
++			s.activeASPLocked(config.ASPBuiltin)
++			slog.Warn("external ASP fallback", "reason", err)
++		}
+ 	}
+ 	s.mu.Unlock()
+ }
+diff --git a/internal/hardware/mic/cancel.go b/internal/hardware/mic/cancel.go
+index 666ed43..cea6ea3 100644
+--- a/internal/hardware/mic/cancel.go
++++ b/internal/hardware/mic/cancel.go
+@@ -490,6 +490,11 @@ func (c *canceller) fitTaps(taps int) {
+ 	if old.Taps() == taps {
+ 		return
+ 	}
++	c.resetFilter(taps)
++}
++
++func (c *canceller) resetFilter(taps int) {
++	old := c.filter.Load()
+ 	f, err := newFilter(taps)
+ 	if err != nil {
+ 		slog.Error("echo cancellation: keeping the filter as it is", "taps", taps, "err", err)
+@@ -573,10 +578,8 @@ func (c *canceller) process(mic, ref []int16) ([]int16, float64, error) {
+ 	return out, f.ERLE(), nil
+ }
+ 
+-// apply returns mic, one fixed path (see cancelInput), with the echo removed, or nil when there is
+-// nothing playing and the caller should use the mix it already has.
+-func (c *canceller) apply(raw []byte, mic []int16) []int16 {
+-	n := len(mic)
++// Reference activity also drives wake sensitivity while stock AEC is idle.
++func (c *canceller) referenceActive(raw []byte, n int) bool {
+ 	if cap(c.ref) < n {
+ 		c.ref = make([]int16, n)
+ 	}
+@@ -590,6 +593,14 @@ func (c *canceller) apply(raw []byte, mic []int16) []int16 {
+ 		// Still inside the tail of what just played.
+ 		c.hold -= n
+ 	default:
++		return false
++	}
++	return true
++}
++
++// apply returns a fixed path with echo removed, or nil while idle.
++func (c *canceller) apply(raw []byte, mic []int16) []int16 {
++	if !c.referenceActive(raw, len(mic)) {
+ 		// Nothing to cancel. The filter keeps what it learned: the room has not changed just because
+ 		// the reply ended, so the next one starts converged rather than from nothing. Track the idle
+ 		// local room noise floor on the same fixed microphone path.
+diff --git a/internal/hardware/mic/history.go b/internal/hardware/mic/history.go
+index e13a58f..ab7db62 100644
+--- a/internal/hardware/mic/history.go
++++ b/internal/hardware/mic/history.go
+@@ -146,9 +146,13 @@ func (h *history) recent(d time.Duration) []int16 {
+ // sample in the history ring and the wall-clock time it was published. Add-on wake word detection
+ // maps mic.sock sequence numbers onto these positions so a reported wake slices the exact PCM boundary.
+ type StampedFrame struct {
+-	Samples   []int16
+-	SamplePos uint64
+-	At        time.Time
++	Samples []int16
++	// Only the local wake subscription receives the aligned Show loopback.
++	// Nil with RenderValid means silence. Never part of history or an add-on stream.
++	Render      *[FrameSamples]int16
++	RenderValid bool
++	SamplePos   uint64
++	At          time.Time
+ }
+ 
+ func (s *Source) remember(frame []int16) uint64 { return s.history.add(frame) }
+diff --git a/internal/hardware/mic/mic.go b/internal/hardware/mic/mic.go
+index f81891f..e8ec9d1 100644
 --- a/internal/hardware/mic/mic.go
 +++ b/internal/hardware/mic/mic.go
-@@ -62,6 +62,9 @@
- 	pcm   capture
+@@ -64,6 +64,9 @@ type Source struct {
  
  	mu sync.Mutex
-+
+ 
 +	// The first two are fixed at startup. skipping tracks the stock DSP gap.
 +	exclusive, strict, skipping bool
- 
++
  	// Resident External session: synchronized with final shared mono publish.
  	aspParent        context.Context
-@@ -168,17 +171,15 @@
+ 	aspCurrent       *aspAttempt
+@@ -168,17 +171,15 @@ func New() *Source {
  		stamped:     map[int]*stampedListener{},
  		aspSelected: config.ASPBuiltin,
  		aspActive:   config.ASPBuiltin,
@@ -37,7 +690,7 @@
  	}
  	s.finder.hold = 1
  	s.facing.Store(-1)
-@@ -186,7 +187,8 @@
+@@ -187,7 +188,8 @@ func New() *Source {
  	if commandCenter {
  		s.command = newCommandMic()
  	}
@@ -47,7 +700,51 @@
  		// Before the first open: a DSP may not get the microphones once echod has read them.
  		s.aspSelected = config.ASPExternal
  		s.askProviderLocked(true)
-@@ -576,6 +578,12 @@
+@@ -337,6 +339,9 @@ type listener struct {
+ 
+ type stampedListener struct {
+ 	name    string
++	render  *atomic.Bool
++	refs    [][FrameSamples]int16
++	nextRef int
+ 	ch      chan StampedFrame
+ 	dropped uint64
+ 	told    uint64
+@@ -345,9 +350,22 @@ type stampedListener struct {
+ // ListenStamped returns a channel of mono frames tagged with their monotonic history sample position
+ // and capture time, plus a function that stops the subscription.
+ func (s *Source) ListenStamped(name string) (<-chan StampedFrame, func()) {
++	return s.listenStamped(name, nil)
++}
++
++// ListenWake has one synchronous reader. Render storage is borrowed until
++// that reader advances; two extra blocks cover producer and in-flight reader.
++func (s *Source) ListenWake(render *atomic.Bool) (<-chan StampedFrame, func()) {
++	return s.listenStamped("wake", render)
++}
++
++func (s *Source) listenStamped(name string, render *atomic.Bool) (<-chan StampedFrame, func()) {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+-	l := &stampedListener{name: name, ch: make(chan StampedFrame, 8)}
++	l := &stampedListener{name: name, render: render, ch: make(chan StampedFrame, 8)}
++	if render != nil {
++		l.refs = make([][FrameSamples]int16, cap(l.ch)+2)
++	}
+ 	id := s.next
+ 	s.next++
+ 	if s.stamped == nil {
+@@ -454,6 +472,9 @@ func (s *Source) Run(ctx context.Context) error {
+ 		}
+ 		return errors.New("mic: the capture device is not held")
+ 	}
++	if s.exclusive {
++		defer PrioritizeAudioLoop()()
++	}
+ 	raw := make([]byte, FrameSamples*Channels*Bits/8)
+ 
+ 	var overruns uint64
+@@ -577,6 +598,12 @@ func (s *Source) broadcastSelected(raw []byte, cut bool, external *aspResponse)
  	//
  	// The recent history is kept whether or not anyone is listening: a wake word is only recognized
  	// once it has been said, so by the time a turn starts, the words after it are already past.
@@ -60,7 +757,7 @@
  	mics := Decode(raw)
  	frame := mixFrame(s.mixer, raw, mics)
  
-@@ -657,6 +665,13 @@
+@@ -662,6 +689,13 @@ func (s *Source) broadcastSelected(raw []byte, cut bool, external *aspResponse)
  	// synchronized selection governs all history, wake, STT and mono listeners.
  	stock := frame
  	frame = s.aspFrameLocked(external, frame)
@@ -74,171 +771,134 @@
  	pos := s.remember(frame)
  	spectrum.Mic.Push(frame)
  
---- a/internal/hardware/mic/asp_control.go
-+++ b/internal/hardware/mic/asp_control.go
-@@ -25,7 +25,6 @@
- const defaultASPHealthyReset = 10 * time.Minute
- 
--// Only the PCM-only ASP session is used in production. Tests substitute
--// this narrow interface without ever invoking a privileged device launcher.
-+// The linked processor exchanges a block synchronously with the capture loop.
- type aspProcess interface {
- 	Exchange(context.Context, [][]byte) ([]byte, error)
- 	Cancel()
-@@ -59,13 +58,16 @@
- type aspResponse struct {
- 	attempt *aspAttempt
--	pcm     []byte // independently owned by Session.Exchange
-+	pcm     []byte // borrowed until the next capture read
- }
- 
- // BindASP is for the resident echod lifetime, never a capture Run/Close lifetime.
- func (s *Source) BindASP(ctx context.Context) {
- 	s.mu.Lock()
- 	s.aspParent = ctx
- 	s.mu.Unlock()
-+	if s.exclusive {
-+		go s.voiceHealth(ctx)
-+	}
- }
- 
- func (s *Source) SelectedASP() config.ASPMode {
-@@ -147,7 +149,7 @@
- 	s.aspSelected = v
- 	s.aspRetries = 0
- 	s.aspRetryAfter = time.Time{}
--	provider := providerOps.installed() // used instead of the PCM helper
-+	provider := !s.exclusive && providerOps.installed()
- 	s.askProviderLocked(provider && v == config.ASPExternal)
- 	s.aspLaunchWanted = !provider && v == config.ASPExternal
- 	s.activeASPLocked(config.ASPBuiltin)
-@@ -184,10 +186,15 @@
- 	}
- 	s.aspCurrent = nil
- 	now := s.aspClock()
--	if retryable {
-+	if retryable || s.strict {
- 		if !a.healthySince.IsZero() && now.Sub(a.healthySince) >= defaultASPHealthyReset {
- 			s.aspRetries = 0
- 		}
-+		if s.strict {
-+			s.retryStrictLocked(err, now)
-+			s.endASPLocked(a)
-+			return
-+		}
- 		if s.aspRetries < len(defaultASPBackoffs) {
- 			delay := defaultASPBackoffs[s.aspRetries]
- 			s.aspRetries++
-@@ -296,7 +303,7 @@
- 	return &aspResponse{attempt: a, pcm: pcm}
- }
- 
--// aspFrameLocked is called AFTER stock DSP/sensors and under the SAME lock as
-+// aspFrameLocked is called under the same lock as
- // mode changes and history/spectrum/listener publication. No blocking IPC or
- // reaper wait holds this lock; stale results can never pass final publication.
- func (s *Source) aspFrameLocked(r *aspResponse, stock []int16) []int16 {
-@@ -351,8 +358,12 @@
- 			s.aspCurrent = nil
- 			s.endASPLocked(a)
- 		}
--		s.activeASPLocked(config.ASPBuiltin)
--		slog.Warn("external ASP fallback", "reason", err)
-+		if s.strict {
-+			s.retryStrictLocked(err, s.aspClock())
-+		} else {
-+			s.activeASPLocked(config.ASPBuiltin)
-+			slog.Warn("external ASP fallback", "reason", err)
-+		}
- 	}
- 	s.mu.Unlock()
- }
---- a/internal/hardware/mic/cancel.go
-+++ b/internal/hardware/mic/cancel.go
-@@ -490,10 +490,15 @@
- 	if old.Taps() == taps {
- 		return
- 	}
-+	c.resetFilter(taps)
-+}
-+
-+func (c *canceller) resetFilter(taps int) {
-+	old := c.filter.Load()
- 	f, err := newFilter(taps)
- 	if err != nil {
- 		slog.Error("echo cancellation: keeping the filter as it is", "taps", taps, "err", err)
- 		return
- 	}
- 	f.SetAdapting(c.adapting.Load())
- 	c.filter.Store(&filterSlot{f})
-@@ -573,10 +578,8 @@
- 	return out, f.ERLE(), nil
- }
- 
--// apply returns mic, one fixed path (see cancelInput), with the echo removed, or nil when there is
--// nothing playing and the caller should use the mix it already has.
--func (c *canceller) apply(raw []byte, mic []int16) []int16 {
--	n := len(mic)
-+// Reference activity also drives wake sensitivity while stock AEC is idle.
-+func (c *canceller) referenceActive(raw []byte, n int) bool {
- 	if cap(c.ref) < n {
- 		c.ref = make([]int16, n)
- 	}
-@@ -590,6 +593,14 @@
- 		// Still inside the tail of what just played.
- 		c.hold -= n
- 	default:
-+		return false
-+	}
-+	return true
-+}
-+
-+// apply returns a fixed path with echo removed, or nil while idle.
-+func (c *canceller) apply(raw []byte, mic []int16) []int16 {
-+	if !c.referenceActive(raw, len(mic)) {
- 		// Nothing to cancel. The filter keeps what it learned: the room has not changed just because
- 		// the reply ended, so the next one starts converged rather than from nothing. Track the idle
- 		// local room noise floor on the same fixed microphone path.
---- a/internal/feature/microphone/microphone.go
-+++ b/internal/feature/microphone/microphone.go
-@@ -260,7 +260,7 @@
- // it when it opens the device, which is the only moment it can be set.
- func (m *Microphone) Restore(c config.Config) {
- 	source := mic.Get()
--	m.aspSelected.Set(source.SetASP(c.Microphone.ASP).Label())
-+	m.aspSelected.Set(source.RestoreASP(c.Microphone.ASP).Label())
- 	component.Restore(m.mixing, c.Microphone.Mixing, source.SetMixing)
- 
- 	m.leveling.Set(c.Microphone.Leveling)
---- a/internal/feature/detect/backends.go
-+++ b/internal/feature/detect/backends.go
-@@ -56,6 +56,9 @@
- 
- // newBackend builds the engine for one of them.
- func newBackend(k wake.Kind) (backend, error) {
-+	if k == wake.KindNative {
-+		return &eneBackend{}, nil
-+	}
- 	if k == wake.KindVendor {
- 		return newVendorBackend(), nil
- 	}
---- a/internal/feature/detect/engine.go
-+++ b/internal/feature/detect/engine.go
-@@ -716,7 +716,16 @@
- // judge turns one slot's score into a detection, a near miss, or nothing. Held with mu.
- func (e *Engine) judge(n int, s *slot, score float64, now time.Time, source *mic.Source) {
- 	cutoff := config.DefaultThreshold
--	if e.Threshold != nil {
-+	if s.model.Kind == wake.KindNative {
-+		// These posteriors are not on the stock sensitivity slider's scale.
-+		cutoff = odysseyCutoff()
-+		if wake.NativeCrown {
-+			cutoff = 0.925
-+			if source != nil && source.Canceling() {
-+				cutoff = 0.915
+@@ -676,8 +710,16 @@ func (s *Source) broadcastSelected(raw []byte, cut bool, external *aspResponse)
+ 	if len(s.stamped) > 0 {
+ 		sf := StampedFrame{Samples: frame, SamplePos: pos, At: time.Now()}
+ 		for _, l := range s.stamped {
++			deliver := sf
++			if l.render != nil && l.render.Load() && !cut && s.strict && s.aspActive == config.ASPExternal && len(raw) == FrameSamples*Channels*3 {
++				deliver.RenderValid = true
++				deliver.Render = showRender(raw, &l.refs[l.nextRef])
 +			}
-+		}
-+	} else if e.Threshold != nil {
- 		cutoff = e.Threshold(n)
+ 			select {
+-			case l.ch <- sf:
++			case l.ch <- deliver:
++				if deliver.Render != nil {
++					l.nextRef = (l.nextRef + 1) % len(l.refs)
++				}
+ 			default:
+ 				l.dropped++
+ 				s.dropped.Add(1)
+@@ -706,6 +748,22 @@ func (s *Source) broadcastSelected(raw []byte, cut bool, external *aspResponse)
  	}
- 	// Every score, the held back ones too, for somebody watching on the setup page, and for whoever is
+ }
+ 
++// softRefCapture places the speaker's clock-aligned stereo output in the two
++// trailing S24_3LE channels. Capture owns raw only until the next read.
++func showRender(raw []byte, dst *[FrameSamples]int16) *[FrameSamples]int16 {
++	var signal int16
++	for i := range FrameSamples {
++		at := (i*Channels + RefFirst) * 3
++		sum := audio.DecodeS24LE3(raw[at:at+3]) + audio.DecodeS24LE3(raw[at+3:at+6])
++		dst[i] = int16(sum / 512)
++		signal |= dst[i]
++	}
++	if signal == 0 {
++		return nil
++	}
++	return dst
++}
++
+ // Dropped is how many frames a listener has missed.
+ func (s *Source) Dropped() uint64 {
+ 	if s == nil {
+diff --git a/internal/lib/wake/library.go b/internal/lib/wake/library.go
+index 6009507..b9448ce 100644
+--- a/internal/lib/wake/library.go
++++ b/internal/lib/wake/library.go
+@@ -103,15 +103,23 @@ func (l *Library) Dir() string { return l.dir }
+ 
+ // Ours is what the device has, leaving out a retired image word unless this device already has it
+ // chosen: a device using one keeps it until somebody picks another, and no other device is offered it.
+-func (l *Library) Ours() []Model {
++func (l *Library) Ours() []Model { return l.localModels(true) }
++
++// Auxiliary excludes wake-only plans from Stop, hang-up and media selectors.
++func (l *Library) Auxiliary() []Model { return l.localModels(false) }
++
++func (l *Library) localModels(includeListener bool) []Model {
+ 	l.muOurs.Lock()
+ 	ours := l.ours
+ 	l.muOurs.Unlock()
+ 
+ 	var wakeCfg config.Wake
+ 	var haveCfg bool
+-	out := make([]Model, 0, len(ours))
++	out := make([]Model, 0, len(ours)+1)
+ 	for _, m := range ours {
++		if m.ID == NativeID {
++			continue
++		}
+ 		if m.Retired {
+ 			if !haveCfg {
+ 				wakeCfg, haveCfg = config.Get().Wake, true
+@@ -122,6 +130,9 @@ func (l *Library) Ours() []Model {
+ 		}
+ 		out = append(out, m)
+ 	}
++	if includeListener && l.dir == layout.ModelDir && NativeCatalog != nil {
++		out = append(out, NativeCatalog()...)
++	}
+ 	return out
+ }
+ 
+@@ -508,3 +519,6 @@ func (l *Library) fetch(o esphome.ExternalWakeWord) {
+ 	}
+ 	slog.Info("wake word adopted", "id", m.ID, "phrase", m.Phrase, "engine", m.Kind)
+ }
++
++// NativeCatalog is installed by the linked detector to avoid a package cycle.
++var NativeCatalog func() []Model
+diff --git a/internal/lib/wake/models.go b/internal/lib/wake/models.go
+index 47c2314..cddfc21 100644
+--- a/internal/lib/wake/models.go
++++ b/internal/lib/wake/models.go
+@@ -38,15 +38,36 @@ const AddonPrefix = "addon_"
+ // Nothing uploaded or offered by Home Assistant may use it, so no model can pose as that engine.
+ const VendorPrefix = "vendor_"
+ 
+-// reservedID is whether an id belongs to an add-on or to the vendor engine, never to a model file.
++// The linked model, add-ons and vendor engine do not take offers or uploads.
+ func reservedID(id string) bool {
+-	return strings.HasPrefix(id, AddonPrefix) || strings.HasPrefix(id, VendorPrefix)
++	_, native := NativeWords[id]
++	return native || strings.HasPrefix(id, AddonPrefix) || strings.HasPrefix(id, VendorPrefix)
++}
++
++// SpokenPhrase keeps the model ID and picker label out of spoken instructions.
++func SpokenPhrase(id string) string {
++	if phrase, ok := NativeWords[id]; ok {
++		return phrase
++	}
++	return strings.ReplaceAll(id, "_", " ")
++}
++
++// NativeWords limits plan labels to phrases with known spoken names.
++var NativeWords = map[string]string{
++	NativeID: nativePhrase,
++	"ene_alexa": "Alexa",
++	"ene_amazon": "Amazon",
++	"ene_echo": "Echo",
++	"ene_ziggy": "Ziggy",
+ }
+ 
+ // Kind is which engine runs a wake word.
+ type Kind string
+ 
+ const (
++	NativeID               = "ene_computer"
++	nativePhrase           = "Computer"
++	KindNative        Kind = "ene"
+ 	KindOpenWakeWord  Kind = "openwakeword"
+ 	KindMicroWakeWord Kind = "microwakeword"
+ 	// KindAddon is a wake word detected by a running add-on over the mic1 stream rather than by

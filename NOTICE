@@ -2,11 +2,12 @@ TECHO5 includes code derived from other open-source projects.
 
 Optional native audio (tools/weddle)
   Copyright (c) 2026 EchoRefurb Contributors
-  The DSP, Echo Neural Engine library snapshots and native adapter are provided
-  under the terms of the MIT License in LICENSE, with the above copyright
-  notice. The board profiles follow TECHO5's channel layout. The imported
-  TECHO5 and EchoLocal code retains its existing notices. Model plans and
-  device firmware are not included in these snapshots.
+  The native adapter is provided under the MIT terms in LICENSE, with
+  the above copyright notice. The separately built Echo DSP and Echo Neural
+  Engine libraries retain their own MIT licenses and copyright notices.
+  Board profiles follow TECHO5's channel layout. TECHO5 and EchoLocal code
+  retains its existing notices. No license to device models, calibration
+  banks or firmware is granted.
 
 Crown kernel patch 0150 (tools/linux/mt8163/kernel/patches)
   Modified 2026-12-28 by weddle; GPL-2.0-only, not the userspace MIT license.

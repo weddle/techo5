@@ -1,0 +1,336 @@
+package detect
+
+import (
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
+)
+
+// fakeNativeBackend exercises the real Engine.score() -> updateNativeContext -> feed ->
+// consumeNativeStop -> nativeStopController -> OnNativeStop production pipeline without
+// needing audio hardware.
+type fakeNativeBackend struct {
+	stopReady bool
+	lastCtx   nativeStopContext
+	ctxCalls  int
+	nextEv    *nativeStopEvidence
+}
+
+func (f *fakeNativeBackend) load(wake.Model) error { return nil }
+func (f *fakeNativeBackend) unload(string)         {}
+func (f *fakeNativeBackend) close()                {}
+func (f *fakeNativeBackend) failed() []string      { return nil }
+func (f *fakeNativeBackend) stopConfigured() bool  { return f.stopReady }
+func (f *fakeNativeBackend) updateNativeContext(c nativeStopContext) {
+	f.lastCtx = c
+	f.ctxCalls++
+}
+func (f *fakeNativeBackend) feed([]int16) (map[string]float64, bool) {
+	return map[string]float64{wake.NativeID: 0.05}, true
+}
+func (f *fakeNativeBackend) consumeNativeStop() (nativeStopEvidence, bool) {
+	if f.nextEv == nil {
+		return nativeStopEvidence{}, false
+	}
+	ev := *f.nextEv
+	f.nextEv = nil
+	return ev, true
+}
+
+func waitUntil(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+// TestNativeStopProductionDispatchAndRegression exercises the real Engine.score() ->
+func TestNativeStopProductionDispatchAndRegression(t *testing.T) {
+	fb := &fakeNativeBackend{stopReady: true}
+	origBuild := build
+	build = func(k wake.Kind) (backend, error) {
+		if k == wake.KindNative {
+			return fb, nil
+		}
+		return origBuild(k)
+	}
+	defer func() { build = origBuild }()
+
+	e := New(lastCommandSlot+1, nil)
+	e.nativeStop = newNativeStopController("checkers")
+	now := time.Unix(1_700_000_000, 0)
+	liveCtx := nativeStopContext{
+		Replying:       true,
+		StandaloneStop: true,
+		Canceling:      true,
+		Now:            now,
+	}
+	e.NativeContext = func() nativeStopContext {
+		liveCtx.Muted = e.Quieted()
+		return liveCtx
+	}
+
+	var canceled atomic.Int32
+	e.OnNativeStop = func(nativeStopEvidence) {
+		canceled.Add(1)
+	}
+
+	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Odyssey)"}); err != nil {
+		t.Fatalf("Use ENE wake: %v", err)
+	}
+
+	frame := make([]int16, 320)
+	// Arm opt-in RAM diagnostics so we can verify recorded shadow/native decisions.
+	e.nativeStop.armDiag(now)
+
+	// 1. Default mode MUST be non-acting shadow: observes accepted Stop without canceling.
+	if st := e.nativeStop.status(); st.EffectiveMode != "shadow" || st.ActiveOwner != "microwakeword" {
+		t.Fatalf("default status = %+v, want shadow/microwakeword", st)
+	}
+	fb.nextEv = &nativeStopEvidence{
+		Configured: true, Accepted: true, Score: 0.88, Threshold: 0.573, Sample: 4500,
+	}
+	e.score(frame, nil)
+	time.Sleep(15 * time.Millisecond)
+	if fb.ctxCalls == 0 || !fb.lastCtx.StandaloneStop || !fb.lastCtx.Replying {
+		t.Fatalf("production Engine.score did not push live context to ENE: calls=%d ctx=%+v", fb.ctxCalls, fb.lastCtx)
+	}
+	if got := canceled.Load(); got != 0 {
+		t.Fatalf("shadow mode must not cancel playback, got canceled=%d", got)
+	}
+	if diag := e.nativeStop.diagSnapshot(); len(diag) != 1 || diag[0].Reason != "shadow_observed" || diag[0].Emitted {
+		t.Fatalf("unexpected shadow diag: %+v", diag)
+	}
+
+	// 2. Switch to explicit single-source native mode and verify late Stop >1.75s (hop 4520 = 45.2s)
+	// dispatches observable cancellation through Engine.score -> OnNativeStop.
+	mNative := stopModeNative
+	e.nativeStop.setModeOverride(&mNative)
+	if owns, reason := e.nativeStop.resolveOwnership(true, true); !owns || reason != "" {
+		t.Fatalf("resolveOwnership(native) = %v, %q; want true, empty", owns, reason)
+	}
+	fb.nextEv = &nativeStopEvidence{
+		Configured: true, Accepted: true, Score: 0.91, Threshold: 0.573, Sample: 4520,
+	}
+	liveCtx.Now = now.Add(200 * time.Millisecond)
+	e.score(frame, nil)
+	waitUntil(t, func() bool { return canceled.Load() == 1 })
+	if got := canceled.Load(); got != 1 {
+		t.Fatalf("native mode failed to dispatch cancellation: got %d, want 1", got)
+	}
+
+	// An already consumed event must not be dispatched on the next frame.
+	e.score(frame, nil)
+	time.Sleep(15 * time.Millisecond)
+	if got := canceled.Load(); got != 1 {
+		t.Fatalf("event consumed twice: got %d, want 1", got)
+	}
+
+	// 4. Notification-only MUST NEVER cancel or duck.
+	fb.nextEv = &nativeStopEvidence{
+		Configured: true, Accepted: false, Notified: true, Score: 0.30, Threshold: 0.573, Sample: 4540,
+	}
+	liveCtx.Now = now.Add(400 * time.Millisecond)
+	e.score(frame, nil)
+	time.Sleep(15 * time.Millisecond)
+	if got := canceled.Load(); got != 1 {
+		t.Fatalf("notify-only must not cancel: got %d, want 1", got)
+	}
+
+	// The Rust tracker tests the exact cutoff; the dispatcher must consume its verdict.
+	pbAt := now.Add(time.Second)
+	liveCtx.Now = pbAt.Add(1099 * time.Millisecond)
+	fb.nextEv = &nativeStopEvidence{
+		PlaybackVeto: true, RefAgeMs: 1099, RefStatus: playbackRefApproximate,
+		Configured: true, Accepted: true, Score: 0.85, Threshold: 0.573, Sample: 4650,
+	}
+	e.score(frame, nil)
+	time.Sleep(15 * time.Millisecond)
+	if got := canceled.Load(); got != 1 {
+		t.Fatalf("StrictShow 1099ms should suppress Stop, got canceled=%d", got)
+	}
+
+	// 1100 ms after playback detection (strict <) -> allowed!
+	liveCtx.Now = pbAt.Add(1100 * time.Millisecond)
+	fb.nextEv = &nativeStopEvidence{
+		Configured: true, Accepted: true, Score: 0.85, Threshold: 0.573, Sample: 4660,
+	}
+	e.score(frame, nil)
+	waitUntil(t, func() bool { return canceled.Load() == 2 })
+	if got := canceled.Load(); got != 2 {
+		t.Fatalf("StrictShow 1100ms boundary should allow Stop, got canceled=%d", got)
+	}
+
+	// ForkSafety during active playback & ringing alarm preserves full interruption!
+	liveCtx.Alarm = true
+	liveCtx.Now = pbAt.Add(300 * time.Millisecond)
+	fb.nextEv = &nativeStopEvidence{
+		RefAgeMs: -1, RefStatus: playbackRefUnavailable,
+		Configured: true, Accepted: true, Score: 0.86, Threshold: 0.573, Sample: 4670,
+	}
+	e.score(frame, nil)
+	waitUntil(t, func() bool { return canceled.Load() == 3 })
+	if got := canceled.Load(); got != 3 {
+		t.Fatalf("ForkSafety must preserve genuine full Stop/alarm, got canceled=%d", got)
+	}
+
+	// 6. Mute wipes RAM diagnostics immediately and advances epoch; unmute starts fresh.
+	epBefore := e.nativeStop.status().Epoch
+	e.Quiet(true)
+	if stMute := e.nativeStop.status(); stMute.DiagArmed || stMute.DiagCount != 0 || stMute.Epoch <= epBefore {
+		t.Fatalf("Quiet(true) must wipe diag and advance epoch: %+v", stMute)
+	}
+	e.Quiet(false)
+	if stUnmute := e.nativeStop.status(); stUnmute.Epoch <= epBefore+1 {
+		t.Fatalf("Quiet(false) must advance epoch: %+v", stUnmute)
+	}
+}
+
+// TestNativeStopOwnershipGatingAndUnsupportedRejection verifies that Detect.putStop()
+// unloads the separate microWakeWord StopSlot in valid native mode, keeps it in shadow mode,
+// and rejects unsupported native selections clearly before activation without silent fallback.
+func TestNativeStopOwnershipGatingAndUnsupportedRejection(t *testing.T) {
+	fb := &fakeNativeBackend{stopReady: false}
+	fakeMicro := &fakeNativeBackend{stopReady: false}
+	origBuild := build
+	build = func(k wake.Kind) (backend, error) {
+		switch k {
+		case wake.KindNative:
+			return fb, nil
+		case wake.KindMicroWakeWord:
+			return fakeMicro, nil
+		default:
+			return origBuild(k)
+		}
+	}
+	defer func() { build = origBuild }()
+
+	dir := t.TempDir()
+	modeFile := filepath.Join(dir, "ene-stop-mode")
+	e := New(lastCommandSlot+1, nil)
+	e.nativeStop = newNativeStopController("biscuit")
+	e.nativeStop.modeFile = modeFile
+
+	// Verify Biscuit does not invent a Show playback window.
+	if st := e.nativeStop.status(); st.PlaybackRefStatus != "unavailable" {
+		t.Fatalf("biscuit playback ref status = %q, want unavailable", st.PlaybackRefStatus)
+	}
+
+	d := &Detect{engine: e}
+	// Preload StopSlot as baseline microWakeWord listener.
+	stopModel := wake.Model{ID: "stop", Kind: wake.KindMicroWakeWord, Phrase: "Stop"}
+	if err := e.Use(StopSlot, stopModel); err != nil {
+		t.Fatalf("Use StopSlot: %v", err)
+	}
+
+	// 1. Request native mode via runtime file WITHOUT ENE wake loaded -> REJECTED!
+	if err := os.WriteFile(modeFile, []byte("native\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if owns, reason := e.nativeStop.resolveOwnership(false, false); owns || reason == "" {
+		t.Fatalf("expected rejection without ENE wake, got owns=%v reason=%q", owns, reason)
+	}
+	if st := e.nativeStop.status(); st.EffectiveMode != "shadow" || st.ActiveOwner != "microwakeword" {
+		t.Fatalf("rejected native mode must not silently activate: %+v", st)
+	}
+
+	// 2. Load ENE wake word with unbundled plan (stopConfigured == false) -> REJECTED!
+	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Odyssey)"}); err != nil {
+		t.Fatal(err)
+	}
+	wLoaded, sReady := e.nativeStopCapability()
+	if !wLoaded || sReady {
+		t.Fatalf("capability = (%v, %v), want (true, false)", wLoaded, sReady)
+	}
+	if owns, reason := e.nativeStop.resolveOwnership(wLoaded, sReady); owns || reason == "" {
+		t.Fatalf("expected rejection without Stop spotter, got owns=%v reason=%q", owns, reason)
+	}
+
+	// 3. Now mark loaded ENE plan as having validated native Stop -> putStop unloads StopSlot!
+	fb.stopReady = true
+	if err := config.Set().Stop().Threshold(0.6); err == nil {
+		// ignore if config store not initialized in unit test
+	}
+	d.putStop(true)
+	if _, loaded := e.Loaded(StopSlot); loaded {
+		t.Fatalf("native ENE Stop active: separate StopSlot must be unloaded (single owner)")
+	}
+	if st := e.nativeStop.status(); st.EffectiveMode != "native" || st.ActiveOwner != "ene" {
+		t.Fatalf("expected active native/ene ownership, got %+v", st)
+	}
+
+	// 4. Reversible disable back to shadow via runtime file -> ownership returns cleanly.
+	if err := os.WriteFile(modeFile, []byte("shadow\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if owns, reason := e.nativeStop.resolveOwnership(true, true); owns || reason != "" {
+		t.Fatalf("shadow revert failed: owns=%v reason=%q", owns, reason)
+	}
+	if st := e.nativeStop.status(); st.EffectiveMode != "shadow" || st.ActiveOwner != "microwakeword" {
+		t.Fatalf("expected shadow/microwakeword after revert, got %+v", st)
+	}
+}
+
+// TestLinkedFixturePCMToENEReplay runs an actual linked cgo PCM -> Rust LFBE -> ENE neural
+// inference -> WakeReducer -> EchoListenerEventV2 -> Engine.score -> nativeStopController replay
+// when TECHO5_ENE_FIXTURE_DIR points to a packed plan directory with spotter_bundle.
+// This verifies the live Rust/C/Go binary path (distinct from physical room acoustic proof).
+func TestLinkedFixturePCMToENEReplay(t *testing.T) {
+	planDir := os.Getenv("TECHO5_ENE_FIXTURE_DIR")
+	if planDir == "" {
+		t.Skip("set TECHO5_ENE_FIXTURE_DIR to run linked PCM-to-ENE fixture replay")
+	}
+	t.Setenv("TECHO5_ENE_DIR", planDir)
+
+	e := New(lastCommandSlot+1, nil)
+	e.nativeStop = newNativeStopController("checkers")
+	mNative := stopModeNative
+	e.nativeStop.setModeOverride(&mNative)
+	now := time.Unix(1_700_000_000, 0)
+	e.NativeContext = func() nativeStopContext {
+		return nativeStopContext{
+			Replying:       true,
+			StandaloneStop: true,
+			Canceling:      true,
+			Now:            now,
+		}
+	}
+
+	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Odyssey)"}); err != nil {
+		t.Fatalf("loading real ENE plan from %s: %v", planDir, err)
+	}
+	wLoaded, sReady := e.nativeStopCapability()
+	if !wLoaded || !sReady {
+		t.Fatalf("real packed ENE plan must report wakeLoaded=true, stopConfigured=true; got (%v, %v)", wLoaded, sReady)
+	}
+	if owns, reason := e.nativeStop.resolveOwnership(wLoaded, sReady); !owns || reason != "" {
+		t.Fatalf("resolveOwnership on real ENE plan failed: %v, %q", owns, reason)
+	}
+
+	// Feed 1.0 s (50 x 320-sample 20 ms blocks) of deterministic PCM through Engine.score.
+	frame := make([]int16, 320)
+	for blk := 0; blk < 50; blk++ {
+		for i := range frame {
+			v := (blk*320 + i) % 100
+			frame[i] = int16((v - 50) * 60)
+		}
+		now = now.Add(20 * time.Millisecond)
+		e.scoreStamped(mic.StampedFrame{Samples: frame, SamplePos: uint64(blk*320), At: now}, nil)
+	}
+	if !e.Ready(0) {
+		t.Fatalf("ENE wake slot did not become ready after 1.0 s of PCM")
+	}
+	if st := e.nativeStop.status(); st.EffectiveMode != "native" || st.ActiveOwner != "ene" {
+		t.Fatalf("unexpected status after live PCM replay: %+v", st)
+	}
+}

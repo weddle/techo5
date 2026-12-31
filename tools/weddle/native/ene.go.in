@@ -1,91 +1,508 @@
 package detect
 
 /*
-#include <stdint.h>
 #include <stdlib.h>
-#include <stdbool.h>
-extern void *ene_open(const char *directory, bool crown);
-extern float ene_feed(void *handle, const int16_t *samples, int32_t *lag);
-extern void ene_close(void *handle);
-typedef struct { float score; int32_t lag; } prediction;
-static prediction score_block(void *handle, const int16_t *samples) {
-    prediction p;
-    p.score = ene_feed(handle, samples, &p.lag);
-    return p;
+#include "echo_listener_v2.h"
+
+// One cgo transition per callback. Build the borrowed-pointer frame on the
+// C stack; the Go output block contains only plain values.
+typedef struct {
+    EchoListenerEventV2 events[32];
+    size_t count;
+} ListenerBatch;
+static int32_t listen_block(EchoListenerV2 *listener, uint64_t start,
+        uint64_t generation, uint32_t flags, const int16_t *speech,
+        const int16_t *render, ListenerBatch *out) {
+    EchoListenerFrameV2 frame = {
+        .start_sample = start, .samples = 320, .asr = speech, .render = render,
+        .context = {.flags = flags, .reply_generation = generation},
+    };
+    out->count = 0;
+    int32_t rc = echo_listener_v2_process(listener, &frame);
+    if (rc != ECHO_LISTENER_OK) return rc;
+    return echo_listener_v2_drain(listener, out->events, 32, &out->count);
 }
 */
 import "C"
 
 import (
 	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/wakeword"
+	"github.com/HuskerMinion/techo5/echod/internal/hardware/mic"
 	"github.com/HuskerMinion/techo5/echod/internal/layout"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/safe"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
 )
 
-func odysseyCutoff() float64 {
-	if layout.CheckersMainline() {
-		// Provisional synthetic replay setting, not a room calibration.
-		return 0.60
+// One image may expose several phrases from the same plan. Advertise only
+// declared, selectable wake words with an explicit spoken label. Cache plan
+// identity for the daemon lifetime, never a second running encoder.
+func init() { wake.NativeCatalog = sync.OnceValue(discoverNative) }
+
+func discoverNative() []wake.Model {
+	if layout.BoardDoubt != "" || layout.Board != mic.LinkedTarget {
+		return nil
 	}
-	return 0.06
+	b := newEneBackend()
+	if err := b.open("", false); err != nil {
+		slog.Warn("native wake unavailable", "err", err)
+		return nil
+	}
+	defer b.close()
+	var out []wake.Model
+	for i := C.uint32_t(0); i < b.wordCount; i++ {
+		var w C.EchoListenerWordV2
+		if C.echo_listener_v2_word(b.handle, i, &w) != 0 || w.is_stop != 0 {
+			continue
+		}
+		label := C.GoString(&w.name[0])
+		for id, phrase := range wake.NativeWords {
+			if strings.EqualFold(label, phrase) {
+				out = append(out, wake.Model{ID: id, Kind: wake.KindNative, Phrase: phrase + " (Native)", Languages: []string{"en"}})
+				break
+			}
+		}
+	}
+	return out
 }
 
-// The engine serializes load, feed and close, including physical mute teardown.
+type listenerWord struct {
+	id            C.uint32_t
+	base, applied C.float
+}
+
 type eneBackend struct {
-	handle unsafe.Pointer
-	scores map[string]float64
-	end    time.Time
-	fault  bool
+	handle                                                      *C.EchoListenerV2
+	id                                                          string
+	wordCount                                                   C.uint32_t
+	paired, stopOnly, hasStopPlan, stopEnabled                  bool
+	wakeWord, stopWord                                          listenerWord
+	update                                                      C.EchoListenerSlotV2
+	batch                                                       C.ListenerBatch
+	nextEvent                                                   int
+	pendingStop                                                 nativeStopEvidence
+	wakeEvent                                                   C.EchoListenerEventV2
+	scores                                                      map[string]float64
+	stamp                                                       mic.StampedFrame
+	flags                                                       C.uint32_t
+	generation, privacyEpoch, nextSample                        uint64
+	primed, fault                                               bool
+	perfEnabled                                                 bool
+	perfFrames, perfTotalNs, perfMinNs, perfMaxNs, perfOver20ms uint64
+	eneBackend                                                  string
+}
+
+func newEneBackend() *eneBackend { return &eneBackend{} }
+
+func bit(v bool) C.uint32_t {
+	if v {
+		return 1
+	}
+	return 0
 }
 
 func (b *eneBackend) load(m wake.Model) error {
-	if m.ID != wake.NativeID || m.Kind != wake.KindNative {
-		return errors.New("ENE: invalid word")
+	if _, ok := wake.NativeWords[m.ID]; !ok || m.Kind != wake.KindNative {
+		return errors.New("listener: unsupported wake word")
 	}
 	if b.handle != nil {
 		return nil
 	}
-	path := C.CString("/data/techo5-linux/odyssey")
-	defer C.free(unsafe.Pointer(path))
-	b.handle = C.ene_open(path, C.bool(wake.NativeCrown))
-	if b.handle == nil {
-		return errors.New("ENE: missing or invalid Computer plans")
+	return b.open(m.ID, false)
+}
+
+func (b *eneBackend) open(id string, stopOnly bool) (err error) {
+	dir := os.Getenv("TECHO5_ENE_DIR")
+	if dir == "" {
+		dir = "/data/techo5-linux/odyssey"
 	}
-	b.scores = make(map[string]float64, 1)
-	b.fault = false
+	path := C.CString(dir)
+	defer C.free(unsafe.Pointer(path))
+	var word *C.char
+	if id != "" {
+		name := strings.ToLower(wake.NativeWords[id])
+		if id == wake.NativeID {
+			name = mic.LinkedDefaultWord
+		}
+		word = C.CString(name)
+		defer C.free(unsafe.Pointer(word))
+	}
+	optIn := mic.LinkedPairedOptIn && mic.RadarPairedRenderOptIn()
+	var h *C.EchoListenerV2
+	if rc := C.echo_listener_v2_open_directory(path, bit(mic.LinkedPlanFamily == "crown"), word, bit(stopOnly), bit(mic.LinkedPaired || optIn), &h); rc != 0 {
+		return fmt.Errorf("listener: open plans: rc=%d", rc)
+	}
+	defer func() {
+		if err != nil {
+			C.echo_listener_v2_close(h)
+		}
+	}()
+	var caps C.EchoListenerCapsV2
+	if rc := C.echo_listener_v2_caps(h, &caps); rc != 0 {
+		return fmt.Errorf("listener: capabilities: rc=%d", rc)
+	}
+	if optIn {
+		p := C.EchoListenerPolicyV2{mask: C.ECHO_POLICY_WINDOW | C.ECHO_POLICY_DELTA | C.ECHO_POLICY_HOLD,
+			window_ms: 240, min_delta_ms: -80, hold_ms: 80}
+		if rc := C.echo_listener_v2_set_policy(h, &p); rc != 0 {
+			return fmt.Errorf("listener: paired policy: rc=%d", rc)
+		}
+	}
+	b.id, b.wordCount = id, caps.words
+	var model C.uint32_t
+	if !stopOnly {
+		var w C.EchoListenerWordV2
+		if caps.max_active_wakes == 0 || caps.wake_enabled == 0 || C.echo_listener_v2_word(h, caps.selected_word, &w) != 0 || w.is_stop != 0 {
+			return errors.New("listener: no active wake plan")
+		}
+		model = w.model
+		b.wakeWord = listenerWord{caps.selected_word, w.accept, w.effective_accept}
+		b.scores = make(map[string]float64, 1)
+	}
+	if caps.stop_mode != C.ECHO_STOP_NONE {
+		var w C.EchoListenerWordV2
+		for i := C.uint32_t(0); i < caps.words; i++ {
+			if rc := C.echo_listener_v2_word(h, i, &w); rc != 0 {
+				return fmt.Errorf("listener: word %d: rc=%d", i, rc)
+			}
+			if w.is_stop != 0 && (stopOnly || w.model == model) {
+				b.stopWord = listenerWord{i, w.accept, w.effective_accept}
+				b.hasStopPlan = true
+				break
+			}
+		}
+		if !b.hasStopPlan {
+			return errors.New("listener: Stop metadata missing")
+		}
+	}
+	if stopOnly && caps.stop_mode != C.ECHO_STOP_INDEPENDENT {
+		return errors.New("listener: independent Stop unavailable")
+	}
+	b.handle, b.paired, b.stopOnly = h, caps.render != 0, stopOnly
+	b.stopEnabled = caps.stop_enabled != 0
+	b.eneBackend = mic.ActivePlatformENEBackendName()
+	b.perfEnabled = mic.PerfDiagEnabled()
 	return nil
 }
 
+func (b *eneBackend) stopConfigured() bool { return b.handle != nil && b.hasStopPlan }
+
+// The directory opener exposes one plan. Switching a word in it is a sparse
+// transaction, not an encoder reload. Rust validates the selection before
+// committing it and clears the previous word's streaming state.
+func (b *eneBackend) selectWake(id string) error {
+	for i := C.uint32_t(0); i < b.wordCount; i++ {
+		var word C.EchoListenerWordV2
+		if rc := C.echo_listener_v2_word(b.handle, i, &word); rc != 0 {
+			return fmt.Errorf("listener: word %d: rc=%d", i, rc)
+		}
+		if word.is_stop != 0 || !strings.EqualFold(C.GoString(&word.name[0]), wake.NativeWords[id]) {
+			continue
+		}
+		update := C.EchoListenerSlotV2{mask: C.ECHO_SLOT_SELECT | C.ECHO_SLOT_DEFAULT, word: i}
+		if rc := C.echo_listener_v2_set_slot(b.handle, &update); rc != 0 {
+			return fmt.Errorf("listener: select wake: rc=%d", rc)
+		}
+		clear(b.scores)
+		b.id = id
+		b.wakeWord = listenerWord{i, word.accept, word.accept}
+		return nil
+	}
+	return errors.New("listener: wake phrase absent from loaded plan")
+}
+
+// A slider is a preference relative to its own default, not a posterior.
+// Scale within each known plan's operating point, with the existing quiet and
+// playback defaults as anchors. Leave uncalibrated Stop scales at model default.
+func nativeCutoff(base, setting, anchor float64) C.float {
+	if base <= 0 || base >= 1 || setting == anchor {
+		return C.float(base)
+	}
+	if setting < anchor {
+		return C.float(base * setting / anchor)
+	}
+	return C.float(base + (1-base)*(setting-anchor)/(1-anchor))
+}
+
+// A shared TECHO5 slider can carry over from a different Stop engine. Never
+// let it (or playback slack) relax the loaded plan's calibrated minimum.
+func stopCutoff(base, setting, anchor float64) C.float {
+	return nativeCutoff(base, max(setting, anchor), anchor)
+}
+
+func (b *eneBackend) tune(w *listenerWord, value C.float, stop, enabled bool) {
+	if (!enabled || value == w.applied) && (!stop || enabled == b.stopEnabled) {
+		return
+	}
+	u := &b.update
+	*u = C.EchoListenerSlotV2{word: w.id}
+	if enabled && value != w.applied {
+		u.mask, u.accept = C.ECHO_SLOT_ACCEPT, value
+	}
+	if stop && enabled != b.stopEnabled {
+		u.mask |= C.ECHO_SLOT_STOP
+		u.stop_enabled = bit(enabled)
+	}
+	if rc := C.echo_listener_v2_set_slot(b.handle, u); rc != 0 {
+		slog.Error("listener rejected slot update", "word", uint32(w.id), "rc", int(rc))
+		return
+	}
+	if enabled {
+		w.applied = value
+	}
+	if stop {
+		b.stopEnabled = enabled
+	}
+}
+
+// The mic subscription elides all-zero blocks. During playback they still
+// advance the paired decoder; NULL with a valid tap instead signals idle.
+var zeroRender [mic.FrameSamples]int16
+
+func (b *eneBackend) prepareFrame(e *Engine, stamp mic.StampedFrame, ctx nativeStopContext) {
+	if !b.stopOnly {
+		base, anchor := float64(mic.LinkedWakeQuiet), config.DefaultThreshold
+		if ctx.Canceling {
+			base, anchor = mic.LinkedWakePlaying, anchor-config.DefaultPlayingSlack
+		}
+		if b.id != wake.NativeID {
+			base = float64(b.wakeWord.base)
+		}
+		setting := anchor
+		if e.Threshold != nil {
+			for i := 0; i < min(wakeword.Slots, len(e.slots)); i++ {
+				if e.slots[i].loaded && e.slots[i].model.Kind == wake.KindNative {
+					setting = e.Threshold(i)
+					break
+				}
+			}
+		}
+		b.tune(&b.wakeWord, nativeCutoff(base, setting, anchor), false, true)
+	}
+	if b.hasStopPlan {
+		anchor := config.DefaultStopThreshold
+		if ctx.Canceling {
+			anchor -= config.DefaultPlayingSlack
+		}
+		setting := anchor
+		if !e.stopOff && e.Threshold != nil {
+			setting = e.Threshold(StopSlot)
+		}
+		b.tune(&b.stopWord, stopCutoff(float64(b.stopWord.base), setting, anchor), true, !e.stopOff)
+	}
+	var flags C.uint32_t
+	if ctx.Alarm {
+		flags |= C.ECHO_PLATFORM_CTX_ALARM_ACTIVE
+	}
+	if ctx.Media {
+		flags |= C.ECHO_PLATFORM_CTX_AUDIO_PLAYER | C.ECHO_PLATFORM_CTX_AUDIO_PLAYBACK
+	}
+	if ctx.Playing || ctx.Replying || ctx.Media || ctx.Alarm {
+		flags |= C.ECHO_PLATFORM_CTX_PLAYING
+	}
+	if ctx.Replying {
+		flags |= C.ECHO_PLATFORM_CTX_REPLYING
+	}
+	if ctx.Listening {
+		flags |= C.ECHO_PLATFORM_CTX_LISTENING
+	}
+	if ctx.StandaloneStop {
+		flags |= C.ECHO_PLATFORM_CTX_STANDALONE_STOP
+	}
+	if ctx.Muted {
+		flags |= C.ECHO_PLATFORM_CTX_MUTED
+	}
+	if ctx.InCall {
+		flags |= C.ECHO_PLATFORM_CTX_IN_CALL
+	}
+	if ctx.TalkBack {
+		flags |= C.ECHO_PLATFORM_CTX_TALKBACK
+	}
+	if b.primed && (stamp.SamplePos != b.nextSample || ctx.PrivacyEpoch != b.privacyEpoch ||
+		(!stamp.At.IsZero() && !b.stamp.At.IsZero() && stamp.At.Sub(b.stamp.At) > 200*time.Millisecond)) {
+		flags |= C.ECHO_PLATFORM_CTX_DISCONTINUITY
+	}
+	if b.paired && stamp.RenderValid {
+		flags |= C.ECHO_PLATFORM_CTX_RENDER_VALID
+		if stamp.Render == nil && flags&C.ECHO_PLATFORM_CTX_PLAYING != 0 && !ctx.Alarm {
+			stamp.Render = &zeroRender
+		}
+	} else {
+		stamp.Render = nil
+	}
+	b.stamp, b.flags, b.generation = stamp, flags, ctx.Generation
+	b.primed, b.nextSample, b.privacyEpoch = true, stamp.SamplePos+mic.FrameSamples, ctx.PrivacyEpoch
+}
+
+func (b *eneBackend) recordPerf(start time.Time) {
+	if !b.perfEnabled {
+		return
+	}
+	elapsed := uint64(time.Since(start).Nanoseconds())
+	if b.perfFrames == 0 || elapsed < b.perfMinNs {
+		b.perfMinNs = elapsed
+	}
+	if elapsed > b.perfMaxNs {
+		b.perfMaxNs = elapsed
+	}
+	b.perfTotalNs += elapsed
+	b.perfFrames++
+	if elapsed > 20_000_000 {
+		b.perfOver20ms++
+	}
+	if b.perfFrames%500 == 0 {
+		b.logPerf("periodic")
+	}
+}
+
+func (b *eneBackend) logPerf(reason string) {
+	if !b.perfEnabled || b.perfFrames == 0 {
+		return
+	}
+	slog.Info("linked ENE 20ms frame timing",
+		"reason", reason,
+		"frames", b.perfFrames,
+		"mean_us", (b.perfTotalNs/b.perfFrames)/1000,
+		"min_us", b.perfMinNs/1000,
+		"max_us", b.perfMaxNs/1000,
+		"over_20ms", b.perfOver20ms,
+		"ene_backend", b.eneBackend,
+	)
+}
+
 func (b *eneBackend) feed(frame []int16) (map[string]float64, bool) {
-	if len(frame) != 320 || b.handle == nil {
+	b.nextEvent, b.batch.count = 0, 0
+	b.pendingStop = nativeStopEvidence{}
+	b.wakeEvent = C.EchoListenerEventV2{}
+	if len(frame) != mic.FrameSamples || b.handle == nil {
 		b.fault = true
 		return nil, false
 	}
-	at := time.Now()
-	p := C.score_block(b.handle, (*C.int16_t)(unsafe.Pointer(&frame[0])))
-	if p.score < 0 {
-		// -1 means the streaming model needs more audio, -2 is terminal.
-		b.fault = p.score != -1
+	var at time.Time
+	if b.perfEnabled {
+		at = time.Now()
+	}
+	rc := C.listen_block(b.handle, C.uint64_t(b.stamp.SamplePos), C.uint64_t(b.generation), b.flags,
+		(*C.int16_t)(unsafe.Pointer(&frame[0])), (*C.int16_t)(unsafe.Pointer(b.stamp.Render)), &b.batch)
+	b.stamp.Render, b.stamp.Samples = nil, nil
+	if b.perfEnabled {
+		b.recordPerf(at)
+	}
+	if rc != 0 {
+		slog.Error("listener frame rejected", "rc", int(rc), "sample", b.stamp.SamplePos)
+		b.batch.count = 0
+		C.echo_listener_v2_reset(b.handle)
+		b.primed = false
+		b.fault = rc != C.ECHO_LISTENER_TIME && rc != C.ECHO_LISTENER_OVERFLOW
 		return nil, false
 	}
-	b.end = time.Time{}
-	if p.lag >= 0 {
-		b.end = at.Add(-time.Duration(p.lag) * time.Second / 16000)
+	fresh := false
+	for i := 0; i < int(b.batch.count); i++ {
+		ev := &b.batch.events[i]
+		switch ev.kind {
+		case C.ECHO_EVENT_WAKE_SCORE:
+			b.scores[b.id], fresh = float64(ev.score), true
+		case C.ECHO_EVENT_WAKE, C.ECHO_EVENT_WAKE_VETO:
+			b.wakeEvent = *ev
+		}
 	}
-	b.scores[wake.NativeID] = float64(p.score)
-	return b.scores, true
+	return b.scores, fresh
 }
 
-func (b *eneBackend) endedAt(string) time.Time { return b.end }
-func (b *eneBackend) unload(string)            { b.close() }
+func (b *eneBackend) wordEnd(ev *C.EchoListenerEventV2) time.Time {
+	end := uint64(ev.word_end_sample)
+	if end > b.nextSample || b.stamp.At.IsZero() {
+		return time.Time{}
+	}
+	return b.stamp.At.Add(-time.Duration(b.nextSample-end) * time.Second / mic.Rate)
+}
+
+// Keep HA slot telemetry, but never put a native score through the Go judge.
+func (b *eneBackend) reportWake(e *Engine, n int, s *slot, score float64, now time.Time) {
+	ev := &b.wakeEvent
+	inhibited := now.Before(s.quiet) || ev.kind == C.ECHO_EVENT_WAKE_VETO
+	e.board.heard(n, score, now, inhibited)
+	for _, k := range e.keepers {
+		k.note(n, s.model.ID, score, float64(b.wakeWord.applied), inhibited, now)
+	}
+	if inhibited || ev.kind != C.ECHO_EVENT_WAKE {
+		return
+	}
+	s.crossing, s.crossCutoff = float64(ev.score), float64(ev.threshold)
+	s.wordEnded = b.wordEnd(ev)
+	for _, k := range e.keepers {
+		k.fired(n)
+	}
+	e.board.event(wakeword.ScoreEvent{At: now, Slot: n + 1, What: "detected", ID: s.model.ID,
+		Peak: s.crossing, Crossing: s.crossing, Cutoff: s.crossCutoff})
+	if e.OnDetect != nil {
+		safe.Go("wake detected", func() { e.OnDetect(n) })
+	}
+	if e.OnScored != nil {
+		peak, cutoff := s.crossing, s.crossCutoff
+		safe.Go("wake scored", func() { e.OnScored(n, peak, cutoff) })
+	}
+}
+
+// Drain all decisions, including a release or veto between neural steps. No
+// synthetic hop, Go deduplication, or repeated decision on the following frame.
+func (b *eneBackend) consumeNativeStop() (nativeStopEvidence, bool) {
+	for b.nextEvent < int(b.batch.count) {
+		ev := &b.batch.events[b.nextEvent]
+		b.nextEvent++
+		switch ev.kind {
+		case C.ECHO_EVENT_STOP_SCORE:
+			// The reducer publishes a step's score immediately before its
+			// verdict. Only a score without a verdict is a diagnostic step.
+			if b.nextEvent < int(b.batch.count) {
+				next := &b.batch.events[b.nextEvent]
+				if next.sample == ev.sample && next.epoch == ev.epoch {
+					switch next.kind {
+					case C.ECHO_EVENT_STOP, C.ECHO_EVENT_STOP_HELD, C.ECHO_EVENT_STOP_VETO:
+						continue
+					}
+				}
+			}
+		case C.ECHO_EVENT_STOP, C.ECHO_EVENT_STOP_HELD, C.ECHO_EVENT_STOP_VETO:
+		default:
+			continue
+		}
+		v := nativeStopEvidence{
+			Epoch: uint64(ev.epoch), Sample: uint64(ev.sample), End: b.wordEnd(ev),
+			Configured: true, Accepted: ev.kind == C.ECHO_EVENT_STOP,
+			Held: ev.kind == C.ECHO_EVENT_STOP_HELD, PlaybackVeto: ev.kind == C.ECHO_EVENT_STOP_VETO,
+			Score: float64(ev.score), Threshold: float64(ev.threshold), RefAgeMs: -1,
+		}
+		if b.flags&C.ECHO_PLATFORM_CTX_RENDER_VALID != 0 {
+			v.RefStatus = playbackRefApproximate
+		}
+		if ev.render_age_ms != -1<<31 {
+			v.RefAgeMs = int64(ev.render_age_ms)
+		}
+		if ev.kind != C.ECHO_EVENT_STOP_SCORE || !b.pendingStop.Configured {
+			b.pendingStop = v
+		}
+		return v, true
+	}
+	return nativeStopEvidence{}, false
+}
+
+func (b *eneBackend) unload(string) { b.close() }
 
 func (b *eneBackend) close() {
 	if b.handle != nil {
-		C.ene_close(b.handle)
-		b.handle = nil
+		b.logPerf("close")
+		C.echo_listener_v2_close(b.handle)
+		*b = eneBackend{}
 	}
 }
 
@@ -93,7 +510,170 @@ func (b *eneBackend) failed() []string {
 	if !b.fault {
 		return nil
 	}
-	b.fault = false
+	id := b.id
 	b.close()
-	return []string{wake.NativeID}
+	return []string{id}
+}
+
+// A selection can move Computer from slot 2 to slot 1 in one HA update.
+// Move its existing decoder rather than temporarily opening a second copy.
+func (e *Engine) moveNative(ids []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i := 0; i < min(wakeword.Slots, len(ids), len(e.slots)); i++ {
+		if _, ok := wake.NativeWords[ids[i]]; !ok {
+			continue
+		}
+		for j := 0; j < min(wakeword.Slots, len(e.slots)); j++ {
+			if i != j && e.slots[j].loaded && e.slots[j].model.Kind == wake.KindNative {
+				// A second selected native word cannot evict a retained slot.
+				if j < len(ids) && ids[j] == e.slots[j].model.ID {
+					return
+				}
+				old := e.slots[i]
+				e.slots[i], e.slots[j] = slot{model: e.slots[j].model, loaded: true}, slot{}
+				e.drop(old)
+				e.board.forget(i)
+				e.board.forget(j)
+				e.slotsChanged()
+			}
+		}
+		return
+	}
+}
+
+// Prepare structural changes outside the frame lock. A failed open leaves
+// the previous decoder, slot and ownership intact.
+func (e *Engine) useNative(n int, m wake.Model) error {
+	if _, ok := wake.NativeWords[m.ID]; !ok || n < 0 || n >= min(wakeword.Slots, len(e.slots)) {
+		return errors.New("listener: unsupported phrase or slot")
+	}
+	e.mu.Lock()
+	if s := e.slots[n]; s.loaded && s.model.Kind == wake.KindNative && s.model.ID == m.ID && e.backends[wake.KindNative] != nil {
+		e.mu.Unlock()
+		return nil
+	}
+	if e.runs(wake.KindNative) && e.slots[n].model.Kind != wake.KindNative {
+		e.mu.Unlock()
+		return errors.New("listener: only one native wake slot is supported")
+	}
+	if b, ok := e.backends[wake.KindNative].(*eneBackend); ok && !b.stopOnly {
+		defer e.mu.Unlock()
+		if err := b.selectWake(m.ID); err != nil {
+			return err
+		}
+		e.slots[n] = slot{model: m, loaded: true}
+		e.board.forget(n)
+		e.slotsChanged()
+		return nil
+	}
+	e.mu.Unlock()
+	candidate, err := build(wake.KindNative)
+	if err != nil {
+		return err
+	}
+	if err := candidate.load(m); err != nil {
+		candidate.close()
+		return err
+	}
+	e.mu.Lock()
+	if e.runs(wake.KindNative) && e.slots[n].model.Kind != wake.KindNative {
+		e.mu.Unlock()
+		candidate.close()
+		return errors.New("listener: wake selection changed")
+	}
+	old := e.backends[wake.KindNative]
+	if !e.quiet {
+		e.backends[wake.KindNative] = candidate
+		if b, ok := candidate.(*eneBackend); ok {
+			e.render.Store(b.paired)
+		}
+	}
+	e.stopOnly = false
+	if e.quiet {
+		b, ok := candidate.(nativeStopBackend)
+		e.mutedStop = ok && b.stopConfigured()
+	}
+	was := e.slots[n]
+	e.slots[n] = slot{model: m, loaded: true}
+	if was.model.Kind != wake.KindNative {
+		e.drop(was)
+	}
+	e.board.forget(n)
+	e.slotsChanged()
+	quiet := e.quiet
+	e.mu.Unlock()
+	if old != nil {
+		old.close()
+	}
+	if quiet {
+		candidate.close()
+	}
+	return nil
+}
+
+// Held under Engine.mu. Remember capability, never the decoder, while muted.
+func (e *Engine) nativeStopReadyLocked() bool {
+	if b, ok := e.backends[wake.KindNative].(nativeStopBackend); ok {
+		return b.stopConfigured()
+	}
+	return e.quiet && (e.stopOnly || e.mutedStop)
+}
+
+// A missing listener does not imply that the host Stop slot was loaded.
+// Leave no active owner until putStop actually installs a replacement.
+func (e *Engine) forgetNative(reason string) {
+	e.render.Store(false)
+	e.stopOnly, e.mutedStop = false, false
+	if c := e.nativeStop; c != nil {
+		c.mu.Lock()
+		c.eneStopReady, c.eneWakeLoaded = false, false
+		c.refStatus = playbackRefUnavailable
+		if c.effectiveMode == stopModeNative {
+			c.effectiveMode, c.activeOwner, c.rejectedReason = stopModeShadow, "none", reason
+		}
+		c.mu.Unlock()
+	}
+}
+
+// An explicit native Stop request can coexist with an unrelated HA wake
+// engine. Never start a dummy wake or a second encoder for integrated Stop.
+func (e *Engine) configureNativeStop(enabled bool) bool {
+	req := e.nativeStop.request()
+	want := enabled && req.mode == stopModeNative && req.err == nil
+	e.mu.Lock()
+	var retire backend
+	if want && e.backends[wake.KindNative] == nil && !e.runs(wake.KindNative) && !(e.quiet && e.stopOnly) {
+		e.mu.Unlock()
+		prepared := newEneBackend()
+		err := prepared.open("", true)
+		e.mu.Lock()
+		if err != nil {
+			slog.Warn("independent Stop unavailable", "err", err)
+		} else if e.backends[wake.KindNative] != nil || e.runs(wake.KindNative) {
+			retire = prepared
+		} else {
+			e.stopOnly = true
+			if e.quiet {
+				retire = prepared
+			} else {
+				e.backends[wake.KindNative] = prepared
+				e.render.Store(prepared.paired)
+			}
+		}
+	}
+	if !want && e.stopOnly {
+		retire = e.backends[wake.KindNative]
+		delete(e.backends, wake.KindNative)
+		e.stopOnly = false
+		e.render.Store(false)
+	}
+	e.stopOff = !enabled
+	ready := e.nativeStopReadyLocked()
+	owns, _ := e.nativeStop.resolve(e.runs(wake.KindNative), enabled && ready, req)
+	e.mu.Unlock()
+	if retire != nil {
+		retire.close()
+	}
+	return owns
 }

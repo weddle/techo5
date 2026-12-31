@@ -1,0 +1,28 @@
+//go:build !dot && !spot
+
+package display
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+)
+
+func TestOdysseyWelcome(t *testing.T) {
+	useConfig(t, filepath.Join(t.TempDir(), "state.json"))
+	line := func(id string) string {
+		t.Helper()
+		if err := config.Set().Wake(0).ID(id); err != nil {
+			t.Fatal(err)
+		}
+		return welcomeLines()[0]
+	}
+	want := line("computer")
+	if got := line("ene_computer"); got != want {
+		t.Errorf("Odyssey prompt %q, want %q", got, want)
+	}
+	if got := line("hey_jarvis"); got == want {
+		t.Errorf("different wake word showed Computer: %q", got)
+	}
+}

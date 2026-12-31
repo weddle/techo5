@@ -1,9 +1,0 @@
-[package]
-name = "ene-kernels"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-authors.workspace = true
-description = "Pluggable zero-dependency inference kernels (ScalarRef, ARMv7 NEON Cortex-A53, AArch64 NEON) for CPUNK HybridGemm and Pryon dnnrt pryon_i8."
-
-[dependencies]
