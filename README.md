@@ -10,6 +10,8 @@ This is the source version of the audio integration I use on my first-generation
 
 With local wake detection selected, the Echo listens for the wake word itself. Home Assistant handles the conversation. The playback references let the Echo distinguish your voice from its own reply.
 
+The native listener reuses compatible trained models, not Amazon's executable libraries. The Show 5 build uses an Odyssey encoder and detection head; the Show 8 uses a single plan. Both expose the same wake and Stop interface to TECHO5. [Why ENE1 instead of vendor binaries, ONNX or TFLite?](https://github.com/weddle/echo-neural-engine-rs#why-ene1)
+
 ---
 
 <p align="center">
