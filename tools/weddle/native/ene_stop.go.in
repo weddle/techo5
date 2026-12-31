@@ -276,7 +276,7 @@ func (c *nativeStopController) resolve(eneWakeLoaded, eneStopConfigured bool, se
 	if !eneStopConfigured {
 		c.effectiveMode = stopModeShadow
 		c.activeOwner = "microwakeword"
-		c.rejectedReason = "loaded ENE plan does not include a validated native Stop spotter"
+		c.rejectedReason = "loaded model does not include a validated native Stop spotter"
 		slog.Error("native ENE Stop rejected before activation", "reason", c.rejectedReason)
 		return false, c.rejectedReason
 	}

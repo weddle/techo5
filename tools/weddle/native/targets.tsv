@@ -1,4 +1,4 @@
-# target	profile	plan	mics	ref_mode	mainline	paired	opt_in	quiet	playing
+# target	profile	model	mics	ref_mode	mainline	paired	opt_in	quiet	playing
 checkers	checkers.odyssey.json	odyssey	2	software_ref	true	true	false	0.60	0.60
 biscuit	biscuit.odyssey.json	odyssey	7	hardware_loopback	false	false	false	0.06	0.06
 crown	crown.standalone.json	crown	4	software_ref	false	true	false	0.925	0.915

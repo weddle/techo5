@@ -43,9 +43,9 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/wake"
 )
 
-// One image may expose several phrases from the same plan. Advertise only
-// declared, selectable wake words with an explicit spoken label. Cache plan
-// identity for the daemon lifetime, never a second running encoder.
+// One bundle may expose several phrases. Advertise only declared, selectable
+// wake words with an explicit spoken label. Cache model identity for the
+// daemon lifetime, never a second running encoder.
 func init() { wake.NativeCatalog = sync.OnceValue(discoverNative) }
 
 func discoverNative() []wake.Model {
@@ -84,7 +84,7 @@ type eneBackend struct {
 	handle                                                      *C.EchoListenerV2
 	id                                                          string
 	wordCount                                                   C.uint32_t
-	paired, stopOnly, hasStopPlan, stopEnabled                  bool
+	paired, stopOnly, hasStop, stopEnabled                      bool
 	wakeWord, stopWord                                          listenerWord
 	update                                                      C.EchoListenerSlotV2
 	batch                                                       C.ListenerBatch
@@ -138,8 +138,8 @@ func (b *eneBackend) open(id string, stopOnly bool) (err error) {
 	}
 	optIn := mic.LinkedPairedOptIn && mic.RadarPairedRenderOptIn()
 	var h *C.EchoListenerV2
-	if rc := C.echo_listener_v2_open_directory(path, bit(mic.LinkedPlanFamily == "crown"), word, bit(stopOnly), bit(mic.LinkedPaired || optIn), &h); rc != 0 {
-		return fmt.Errorf("listener: open plans: rc=%d", rc)
+	if rc := C.echo_listener_v2_open_directory(path, bit(mic.LinkedModelFamily == "crown"), word, bit(stopOnly), bit(mic.LinkedPaired || optIn), &h); rc != 0 {
+		return fmt.Errorf("listener: open model directory: rc=%d", rc)
 	}
 	defer func() {
 		if err != nil {
@@ -162,7 +162,7 @@ func (b *eneBackend) open(id string, stopOnly bool) (err error) {
 	if !stopOnly {
 		var w C.EchoListenerWordV2
 		if caps.max_active_wakes == 0 || caps.wake_enabled == 0 || C.echo_listener_v2_word(h, caps.selected_word, &w) != 0 || w.is_stop != 0 {
-			return errors.New("listener: no active wake plan")
+			return errors.New("listener: no active wake model")
 		}
 		model = w.model
 		b.wakeWord = listenerWord{caps.selected_word, w.accept, w.effective_accept}
@@ -176,11 +176,11 @@ func (b *eneBackend) open(id string, stopOnly bool) (err error) {
 			}
 			if w.is_stop != 0 && (stopOnly || w.model == model) {
 				b.stopWord = listenerWord{i, w.accept, w.effective_accept}
-				b.hasStopPlan = true
+				b.hasStop = true
 				break
 			}
 		}
-		if !b.hasStopPlan {
+		if !b.hasStop {
 			return errors.New("listener: Stop metadata missing")
 		}
 	}
@@ -194,9 +194,9 @@ func (b *eneBackend) open(id string, stopOnly bool) (err error) {
 	return nil
 }
 
-func (b *eneBackend) stopConfigured() bool { return b.handle != nil && b.hasStopPlan }
+func (b *eneBackend) stopConfigured() bool { return b.handle != nil && b.hasStop }
 
-// The directory opener exposes one plan. Switching a word in it is a sparse
+// The directory opener exposes one bundle. Switching a word in it is a sparse
 // transaction, not an encoder reload. Rust validates the selection before
 // committing it and clears the previous word's streaming state.
 func (b *eneBackend) selectWake(id string) error {
@@ -217,11 +217,11 @@ func (b *eneBackend) selectWake(id string) error {
 		b.wakeWord = listenerWord{i, word.accept, word.accept}
 		return nil
 	}
-	return errors.New("listener: wake phrase absent from loaded plan")
+	return errors.New("listener: wake phrase absent from loaded model")
 }
 
 // A slider is a preference relative to its own default, not a posterior.
-// Scale within each known plan's operating point, with the existing quiet and
+// Scale within each known model's operating point, with the existing quiet and
 // playback defaults as anchors. Leave uncalibrated Stop scales at model default.
 func nativeCutoff(base, setting, anchor float64) C.float {
 	if base <= 0 || base >= 1 || setting == anchor {
@@ -234,7 +234,7 @@ func nativeCutoff(base, setting, anchor float64) C.float {
 }
 
 // A shared TECHO5 slider can carry over from a different Stop engine. Never
-// let it (or playback slack) relax the loaded plan's calibrated minimum.
+// let it (or playback slack) relax the loaded model's calibrated minimum.
 func stopCutoff(base, setting, anchor float64) C.float {
 	return nativeCutoff(base, max(setting, anchor), anchor)
 }
@@ -288,7 +288,7 @@ func (b *eneBackend) prepareFrame(e *Engine, stamp mic.StampedFrame, ctx nativeS
 		}
 		b.tune(&b.wakeWord, nativeCutoff(base, setting, anchor), false, true)
 	}
-	if b.hasStopPlan {
+	if b.hasStop {
 		anchor := config.DefaultStopThreshold
 		if ctx.Canceling {
 			anchor -= config.DefaultPlayingSlack

@@ -25,16 +25,20 @@ Choose the line for your board. The output directory must not exist. It will con
 
 For hardware-independent regression tests, install `qemu-arm` (Debian: `qemu-user`) and run `WEDDLE_TEST=1 sh tools/weddle/build.sh crown ../test-crown` or substitute another board. This also runs the linked capture pipeline on synthetic audio, render isolation, Stop ownership and dispatch, and listener preferences. Show builds also exercise the spoken wake label. These checks do not measure on-device performance or wake accuracy.
 
-## Board selection and plans
+To include a linked PCM replay, set `TECHO5_ENE_FIXTURE_DIR` to the absolute path of an original model directory for the target board with Computer and Stop support when running `WEDDLE_TEST=1`.
 
-| Board | Device | Mics | Playback reference | ENE plans |
+## Board selection and models
+
+| Board | Device | Mics | Playback reference | Wake model |
 | --- | --- | ---: | --- | --- |
-| `crown` | Show 8, first generation | 4 | software | `crown_computer.ene` |
+| `crown` | Show 8, first generation | 4 | software | `int16_streaming.onnx` |
 | `checkers` | Show 5, first generation, mainline | 2 | software | Odyssey pair |
 | `biscuit` | Dot 2 | 7 | hardware loopback | Odyssey pair |
 | `radar` | Echo 2 | 7 | software | Odyssey pair |
 
-The Odyssey pair is `odyssey_encoder.ene` and `odyssey_msww.ene`. Supply compatible plans from devices you own, only where authorized. No model weights are included or downloaded. `TECHO5_ENE_DIR` points to the directory of plans at launch; the Show owner launcher uses `/usr/share/techo5/owner-ene`. Without a launcher override the daemon looks in `/data/techo5-linux/odyssey`. Restart after changing plans. A valid plan adds its supported words to the wake picker, e.g. **Computer (Native)** (`ene_computer`), separate from stock words. Native Stop requires a Stop-capable plan and `TECHO5_ENE_STOP_MODE=native`; the daemon alone defaults to `shadow`, which takes no action.
+Supply a complete [original model directory](show-models.md) from hardware you own, only where authorized. The Odyssey pair is `encoder/primed_encoder.int8-streaming.onnx` and `multi-wakeword-wakeworddecoder/odyssey_msww.streaming.fixed.int8.onnx`. Both model families need the matching `pryon.manifest`, configuration and sidecars. No weights are included or downloaded.
+
+`TECHO5_ENE_DIR` points to that directory at launch; the Show owner launcher uses `/usr/share/techo5/owner-ene`. Without a launcher override the daemon looks in `/data/techo5-linux/odyssey`. Restart after changing models. Supported words appear in the wake picker, e.g. **Computer (Native)** (`ene_computer`), separate from stock words. Native Stop requires a Stop-capable model and `TECHO5_ENE_STOP_MODE=native`; the daemon alone defaults to `shadow`, which takes no action.
 
 For a custom launcher set `TECHO5_EXCLUSIVE_ASP` and `TECHO5_EXCLUSIVE_ASP_STRICT` to the exact board name. Select **External** on Biscuit; it follows the saved processor setting. The other boards start in External when strict mode is armed. External then runs in-process. Create `/run/techo5/voice` before startup or set `TECHO5_VOICE_HEALTH` to a writable file. Look for an advancing sample count and `strict-exclusive` in `/run/techo5/voice/health` or the selected file. `strict-silence` means the processor is unavailable and raw audio is not substituted.
 
@@ -49,11 +53,11 @@ WEDDLE_NATIVE=1 MODULES_TGZ=/path/to/rootfs-modules-checkers.tar.gz KERNEL_IMAGE
     bash tools/linux/checkers618/build-rootfs.sh /tmp/checkers-rootfs.tar.gz
 ```
 
-Optionally set `WEDDLE_PLANS=/absolute/dir` for a local Show image. Do not redistribute an image containing your plans. Do not set `PREBUILT_DAEMON` with `WEDDLE_NATIVE=1`. For Dot packaging, use [techo5-dot](https://github.com/weddle/techo5-dot/tree/owner-v1.0.0-dev.1); its Biscuit build supplies the hotspot integration via `BISCUIT_HOTSPOT` before the native patch is applied.
+Optionally set `WEDDLE_MODELS=/absolute/dir` for a local Show image. The entire directory is copied into the slot. Do not redistribute an image containing your models. Do not set `PREBUILT_DAEMON` with `WEDDLE_NATIVE=1`. For Dot packaging, use [techo5-dot](https://github.com/weddle/techo5-dot/tree/owner-v1.0.0-dev.1); its Biscuit build supplies the hotspot integration via `BISCUIT_HOTSPOT` before the native patch is applied.
 
 ## Credits and provenance
 
 * [HuskerMinion and the TECHO5 contributors](https://github.com/HuskerMinion/techo5) maintain the daemon, [External ASP contract](../../docs/external-asp.md), boot stack and [MT8163 kernel port](../linux/mt8163/kernel/README.md). The daemon descends from [Yuri Gelfand's EchoLocal](https://github.com/ygelfand/echolocal). The Crown camera change builds on TECHO5 patches 0052 and 0057 against Linux 6.18.56; it is GPL-2.0-only, not MIT. Binary kernel distribution requires corresponding source.
 * [TECHO5 Dot microphone measurements](https://github.com/HuskerMinion/techo5-dot/blob/e842bda8a340029c4b7929188261961d0bfbe79f/docs/microphones.md) and TECHO5's beam coordinate frame informed Biscuit. [LibreEcho](https://github.com/aslater3/LibreEcho), [LibreEcho-UI](https://github.com/aslater3/LibreEcho-UI) and [LibreEcho-Platform](https://github.com/aslater3/LibreEcho-Platform) by aslater3 and contributors provided independent Dot comparison points and Linux work used by the Dot port.
-* Echo Refurb Research studied device behavior, including channel order, playback references, mixer and echo processing, and streaming wake engines. Echo Refurb OS supplied prior on-device routing and playback experience. Separate Show 8 research informed the Crown frontend and plan selection. The clean-room [DSP](https://github.com/weddle/echo-dsp) and [ENE](https://github.com/weddle/echo-neural-engine-rs) implementations do not require research reports or vendor runtime code and do not claim equivalence to Amazon's audio stack.
+* Echo Refurb Research studied device behavior, including channel order, playback references, mixer and echo processing, and streaming wake engines. Echo Refurb OS supplied prior on-device routing and playback experience. Separate Show 8 research informed the Crown frontend and model selection. The clean-room [DSP](https://github.com/weddle/echo-dsp) and [ENE](https://github.com/weddle/echo-neural-engine-rs) implementations do not require research reports or vendor runtime code and do not claim equivalence to Amazon's audio stack.
 * Retain the [license](../../LICENSE), [notices](../../NOTICE) and applicable dependency licenses with redistributed artifacts. This source grants no license to vendor weights, runtime libraries, recordings or firmware.

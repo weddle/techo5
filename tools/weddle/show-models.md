@@ -1,17 +1,17 @@
 # Using local wake models on the first-generation Shows
 
-The [developer build](README.md) separates the microphone processor from the wake detector. No model is needed to build the daemon. A build without plans does not offer native recognition. The normal TECHO5 wake choices are separate.
+The [developer build](README.md) separates the microphone processor from the wake detector. No model is needed to build the daemon. Without compatible models, native recognition is unavailable. The normal TECHO5 wake choices are separate.
 
-To include **Computer (Native)**, obtain compatible assets from hardware you own and are authorized to use. Supply **converted ENE1 plans**, not a raw firmware file, vendor library or TFLite model. This release does not include those assets or a conversion guide.
+To include **Computer (Native)**, use an original model directory from hardware you own and are authorized to use. No conversion is needed. Keep `pryon.manifest` and `pryon.config` at the root, with **all** original sidecars and subdirectories in place. The graphs below are relative to that root.
 
-| Target | Put these files in a private directory |
+| Target | Required ONNX graphs |
 | --- | --- |
-| `crown` (Show 8) | `crown_computer.ene` |
-| `checkers` (Show 5) | `odyssey_encoder.ene` and `odyssey_msww.ene` from the same model family |
+| `crown` (Show 8) | `int16_streaming.onnx` |
+| `checkers` (Show 5) | `encoder/primed_encoder.int8-streaming.onnx` and `multi-wakeword-wakeworddecoder/odyssey_msww.streaming.fixed.int8.onnx` |
 
-Checkers uses Odyssey in this build, not the original Show 5 Kaldi graph. The Crown and Odyssey layouts are not interchangeable. For interruption during a reply, the plans must also contain a supported Stop detector.
+Checkers uses Odyssey in this build, not the original Show 5 Kaldi graph. The Crown and Odyssey layouts are not interchangeable. For interruption during a reply, the model must also support Stop.
 
-Set `WEDDLE_PLANS` to that directory's absolute path alongside `WEDDLE_NATIVE=1` in the [local image commands](README.md#local-images). The build copies only the listed files into `/usr/share/techo5/owner-ene` in that slot. Staging checks the header, not model behavior. The runtime validates plans before advertising words. Keep the staging directory, temporary build outputs and finished image private. Changing plans means rebuilding the slot, not overwriting shared device state.
+Set `WEDDLE_MODELS` to that directory's absolute path alongside `WEDDLE_NATIVE=1` in the [local image commands](README.md#local-images). **The whole directory is copied** to `/usr/share/techo5/owner-ene` in the slot. Use a dedicated directory, not a firmware tree or a folder containing unrelated files. Staging checks required filenames and rejects links and special files. The runtime validates the model before advertising words. Keep inputs, temporary build outputs and finished images private. Rebuild the slot to change models.
 
 After boot, select **Computer (Native)** in the wake picker. The saved ID is `ene_computer`; an existing `computer` selection does not switch automatically. Check for an advancing `strict-exclusive` counter in `/run/techo5/voice/health`, confirm the wake selection and test mute, wake and interruption before depending on it. A healthy processor alone doesn't establish that a word was detected.
 

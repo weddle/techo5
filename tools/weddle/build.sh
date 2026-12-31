@@ -58,7 +58,7 @@ const (
     LinkedPairedOptIn = $opt_in
     LinkedWakeQuiet = $quiet
     LinkedWakePlaying = $playing
-    LinkedPlanFamily = "$family"
+    LinkedModelFamily = "$family"
     LinkedDefaultWord = "computer"
 )
 EOF
@@ -92,7 +92,7 @@ if [ "${WEDDLE_TEST:-0}" = 1 ]; then
             -exec=qemu-arm -count=1 -run "$2" "./internal/$1"
     }
     test_package hardware/mic '^Test(LinkedDSPCapturePipeline|ShowRenderIsolation)$'
-    test_package feature/detect '^Test(NativeStopProductionDispatchAndRegression|NativeStopOwnershipGatingAndUnsupportedRejection|OwnSound|ListenerV2)'
+    test_package feature/detect '^Test(NativeStopProductionDispatchAndRegression|NativeStopOwnershipGatingAndUnsupportedRejection|OwnSound|ListenerV2|LinkedFixturePCMToENEReplay)'
     case $board in crown|checkers) test_package feature/display '^TestOdysseyWelcome$' ;; esac
 fi
 cd "$out"

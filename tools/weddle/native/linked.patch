@@ -12,7 +12,7 @@ index 04d0ce3..7a776c2 100644
 +}
 +
 +// nativeStopBackend exposes dual Stop evidence from the same microphone inference pass,
-+// consumed at most once per step, and reports whether the loaded plan declares native Stop.
++// consumed at most once per step, and reports whether the loaded model declares native Stop.
 +type nativeStopBackend interface {
 +	consumeNativeStop() (nativeStopEvidence, bool)
 +	stopConfigured() bool
@@ -393,7 +393,7 @@ index 626e676..0765deb 100644
  	Cutoff float64
  }
  
-+// nativeStopCapability reports whether a wake slot runs ENE and whether its loaded plan
++// nativeStopCapability reports whether a wake slot runs ENE and whether its loaded model
 +// declares a validated native Stop spotter.
 +func (e *Engine) nativeStopCapability() (wakeLoaded, stopConfigured bool) {
 +	e.mu.Lock()
@@ -823,7 +823,7 @@ index 6009507..b9448ce 100644
 -func (l *Library) Ours() []Model {
 +func (l *Library) Ours() []Model { return l.localModels(true) }
 +
-+// Auxiliary excludes wake-only plans from Stop, hang-up and media selectors.
++// Auxiliary excludes wake-only models from Stop, hang-up and media selectors.
 +func (l *Library) Auxiliary() []Model { return l.localModels(false) }
 +
 +func (l *Library) localModels(includeListener bool) []Model {
@@ -883,7 +883,7 @@ index 47c2314..cddfc21 100644
 +	return strings.ReplaceAll(id, "_", " ")
 +}
 +
-+// NativeWords limits plan labels to phrases with known spoken names.
++// NativeWords limits model labels to phrases with known spoken names.
 +var NativeWords = map[string]string{
 +	NativeID: nativePhrase,
 +	"ene_alexa": "Alexa",

@@ -244,7 +244,7 @@ func TestNativeStopOwnershipGatingAndUnsupportedRejection(t *testing.T) {
 		t.Fatalf("rejected native mode must not silently activate: %+v", st)
 	}
 
-	// 2. Load ENE wake word with unbundled plan (stopConfigured == false) -> REJECTED!
+	// 2. A wake model without a validated Stop detector must be rejected.
 	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Odyssey)"}); err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +256,7 @@ func TestNativeStopOwnershipGatingAndUnsupportedRejection(t *testing.T) {
 		t.Fatalf("expected rejection without Stop spotter, got owns=%v reason=%q", owns, reason)
 	}
 
-	// 3. Now mark loaded ENE plan as having validated native Stop -> putStop unloads StopSlot!
+	// 3. With a validated native Stop detector, putStop unloads StopSlot.
 	fb.stopReady = true
 	if err := config.Set().Stop().Threshold(0.6); err == nil {
 		// ignore if config store not initialized in unit test
@@ -283,17 +283,18 @@ func TestNativeStopOwnershipGatingAndUnsupportedRejection(t *testing.T) {
 
 // TestLinkedFixturePCMToENEReplay runs an actual linked cgo PCM -> Rust LFBE -> ENE neural
 // inference -> WakeReducer -> EchoListenerEventV2 -> Engine.score -> nativeStopController replay
-// when TECHO5_ENE_FIXTURE_DIR points to a packed plan directory with spotter_bundle.
+// when TECHO5_ENE_FIXTURE_DIR points to the board's original model directory.
 // This verifies the live Rust/C/Go binary path (distinct from physical room acoustic proof).
 func TestLinkedFixturePCMToENEReplay(t *testing.T) {
-	planDir := os.Getenv("TECHO5_ENE_FIXTURE_DIR")
-	if planDir == "" {
+	modelDir := os.Getenv("TECHO5_ENE_FIXTURE_DIR")
+	if modelDir == "" {
 		t.Skip("set TECHO5_ENE_FIXTURE_DIR to run linked PCM-to-ENE fixture replay")
 	}
-	t.Setenv("TECHO5_ENE_DIR", planDir)
+	t.Setenv("TECHO5_ENE_DIR", modelDir)
 
 	e := New(lastCommandSlot+1, nil)
-	e.nativeStop = newNativeStopController("checkers")
+	defer e.Clear(0)
+	e.nativeStop = newNativeStopController(mic.LinkedTarget)
 	mNative := stopModeNative
 	e.nativeStop.setModeOverride(&mNative)
 	now := time.Unix(1_700_000_000, 0)
@@ -306,15 +307,15 @@ func TestLinkedFixturePCMToENEReplay(t *testing.T) {
 		}
 	}
 
-	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Odyssey)"}); err != nil {
-		t.Fatalf("loading real ENE plan from %s: %v", planDir, err)
+	if err := e.Use(0, wake.Model{ID: wake.NativeID, Kind: wake.KindNative, Phrase: "Computer (Native)"}); err != nil {
+		t.Fatalf("loading model from %s: %v", modelDir, err)
 	}
 	wLoaded, sReady := e.nativeStopCapability()
 	if !wLoaded || !sReady {
-		t.Fatalf("real packed ENE plan must report wakeLoaded=true, stopConfigured=true; got (%v, %v)", wLoaded, sReady)
+		t.Fatalf("model must report wakeLoaded=true, stopConfigured=true; got (%v, %v)", wLoaded, sReady)
 	}
 	if owns, reason := e.nativeStop.resolveOwnership(wLoaded, sReady); !owns || reason != "" {
-		t.Fatalf("resolveOwnership on real ENE plan failed: %v, %q", owns, reason)
+		t.Fatalf("resolveOwnership on loaded model failed: %v, %q", owns, reason)
 	}
 
 	// Feed 1.0 s (50 x 320-sample 20 ms blocks) of deterministic PCM through Engine.score.

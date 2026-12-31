@@ -21,7 +21,7 @@ func TestListenerV2Thresholds(t *testing.T) {
 		for _, base := range []float64{0.573, 0.81} {
 			if stopCutoff(base, anchor-0.10, anchor) != stopCutoff(base, anchor, anchor) ||
 				float64(stopCutoff(base, anchor+0.10, anchor)) <= base {
-				t.Fatalf("Stop preference violated the plan floor or lost stricter settings: %g", base)
+				t.Fatalf("Stop preference violated the model floor or lost stricter settings: %g", base)
 			}
 		}
 	}
