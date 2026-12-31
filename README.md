@@ -6,21 +6,7 @@ This is the source version of the audio integration I use on my first-generation
 
 ### Where the voice processing runs
 
-```mermaid
-flowchart TD
-    M["Show 5 · 2 mics<br/>Show 8 · 4 mics"] --> DSP
-    subgraph device["On the Echo · one echod process"]
-        DSP["Echo DSP · Rust"] -->|Speech| ENE["Echo Neural Engine · Rust"]
-        DSP -->|Speech| Voice["TECHO5 voice session · Go"]
-        ENE -->|Wake or Stop| Voice
-        Player["Audio playback"] -->|Echo reference| DSP
-        Player -.->|Self-speech reference| ENE
-        Voice -->|Interrupt| Player
-    end
-    Voice -->|Command audio| HA["Home Assistant Assist"]
-    HA -->|Spoken reply| Player
-    Player --> Speaker["Speaker"]
-```
+![Inside echod, Rust processes microphone audio and detects wake and Stop. The Go voice session sends commands to Home Assistant. Playback feeds both echo cancellation and self-speech checks.](docs/architecture.png)
 
 With local wake detection selected, the Echo listens for the wake word itself. Home Assistant handles the conversation. The playback references let the Echo distinguish your voice from its own reply.
 

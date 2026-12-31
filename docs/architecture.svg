@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="554" viewBox="0 0 400 554">
+<defs><marker id="tip" markerWidth="5" markerHeight="6" refX="4" refY="3" orient="auto"><path d="M0 0 L5 3 L0 6 Z" fill="#48667d"/></marker></defs>
+<rect width="400" height="554" fill="#ffffff"/>
+<rect x="45" y="12" width="310" height="63" rx="10" fill="#f1f4f8" stroke="#a7b8c7" stroke-width="1.4"/>
+<text x="200" y="36" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">Microphone array</text>
+<text x="200" y="57" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#142e46">Show 5: 2 mics   /   Show 8: 4 mics</text>
+<path d="M200 75 V127" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<text x="104" y="109" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="700" fill="#396380">ON DEVICE · echod</text>
+<rect x="41" y="130" width="244" height="63" rx="10" fill="#ebf3ff" stroke="#7aa6da" stroke-width="1.4"/>
+<text x="163" y="154" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">Echo DSP · Rust</text>
+<text x="163" y="175" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#142e46">Clean up microphone audio</text>
+<path d="M163 193 V219" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<rect x="41" y="222" width="244" height="63" rx="10" fill="#ebf3ff" stroke="#7aa6da" stroke-width="1.4"/>
+<text x="163" y="246" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">Echo Neural Engine · Rust</text>
+<text x="163" y="267" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#142e46">Detect wake words and Stop</text>
+<path d="M163 285 V311" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<rect x="41" y="314" width="244" height="63" rx="10" fill="#ebf3ff" stroke="#7aa6da" stroke-width="1.4"/>
+<text x="163" y="338" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">TECHO5 voice session · Go</text>
+<text x="163" y="359" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#142e46">Start a turn or interrupt a reply</text>
+<path d="M41 161 H20 V333 H38" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<path d="M285 425 H304 V161 H288" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<path d="M304 253 H288" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#tip)"/>
+<text x="351" y="192" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">Echo</text>
+<text x="351" y="209" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">reference</text>
+<text x="351" y="278" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">Self-</text>
+<text x="351" y="295" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">speech</text>
+<text x="351" y="312" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">check</text>
+<path d="M163 377 V400" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<text x="207" y="395" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">Stop</text>
+<rect x="41" y="403" width="244" height="44" rx="10" fill="#dff5ee" stroke="#54ac96" stroke-width="1.4"/>
+<text x="163" y="431" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">Speaker playback</text>
+<path d="M41 358 H20 V516 H38" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<rect x="41" y="483" width="244" height="63" rx="10" fill="#fff2d9" stroke="#dfa642" stroke-width="1.4"/>
+<text x="163" y="507" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" fill="#142e46">Home Assistant Assist</text>
+<text x="163" y="528" text-anchor="middle" font-family="Arial, sans-serif" font-size="15" font-weight="500" fill="#142e46">Handle the spoken command</text>
+<path d="M163 483 V450" stroke="#48667d" stroke-width="2" fill="none" stroke-linejoin="round"  marker-end="url(#tip)"/>
+<text x="209" y="470" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" font-weight="500" fill="#142e46">Reply</text>
+</svg>
